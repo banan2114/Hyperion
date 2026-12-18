@@ -161,7 +161,7 @@ public class SectionManager {
 
             this.section2index.put(sectionKey, indexDataAddress);
 
-            long upload = translucencyIndexArena.upload(uploadStream, indexDataAddress);
+            long upload = translucencyIndexArena.upload(uploadStream, indexDataAddress, idxBufferLength);
             uploadIndexBuffer(idxBuffer, quadCountData, upload);
         }
 
@@ -241,7 +241,7 @@ public class SectionManager {
             this.section2terrain.put(sectionKey, terrainAddress);
 
             var geometry = output.geometry();
-            long geometryUpload = terrainAreana.upload(uploadStream, terrainAddress);
+            long geometryUpload = terrainAreana.upload(uploadStream, terrainAddress, quadCount);
             MemoryUtil.memCopy(MemoryUtil.memAddress(geometry.getDirectBuffer()), geometryUpload, geometry.getLength());
         }
 

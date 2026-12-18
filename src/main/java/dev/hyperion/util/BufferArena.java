@@ -98,8 +98,21 @@ public class BufferArena {
     }
 
     public long upload(UploadingBufferStream stream, int addr) {
+        return upload(stream, addr, (int) segments.getSize(addr));
+    }
+
+    /**
+     * Uploads only the live quad range. The allocation may have a larger
+     * capacity after a previous rebuild, but stale tail data is not uploaded.
+     */
+    public long upload(UploadingBufferStream stream, int addr, int quads) {
+        int capacity = (int) segments.getSize(addr);
+        if (!canReuseCapacity(capacity, quads)) {
+            throw new IllegalArgumentException("Quad range exceeds allocation capacity");
+        }
         ensureBuffer();
-        return stream.upload(buffer, Integer.toUnsignedLong(addr)*4L*vertexFormatSize, (int) segments.getSize(addr)*4*vertexFormatSize);
+        return stream.upload(buffer, Integer.toUnsignedLong(addr) * 4L * vertexFormatSize,
+                uploadSize(quads, vertexFormatSize));
     }
 
     public void delete() {
@@ -151,6 +164,17 @@ public class BufferArena {
     }
 
     public boolean canReuse(int addr, int quads) {
-        return this.segments.getSize(addr) == quads;
+        return canReuseCapacity(this.segments.getSize(addr), quads);
+    }
+
+    static boolean canReuseCapacity(long capacity, int quads) {
+        return quads > 0 && capacity >= quads;
+    }
+
+    static long uploadSize(int quads, int vertexFormatSize) {
+        if (quads <= 0 || vertexFormatSize <= 0) {
+            throw new IllegalArgumentException("Quad count and vertex format size must be positive");
+        }
+        return quads * 4L * vertexFormatSize;
     }
 }

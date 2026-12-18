@@ -17,6 +17,7 @@ public class SodiumResultCompatibility {
     // Build workers reuse this small scratch array instead of allocating one
     // per chunk. ThreadLocal keeps concurrent chunk builds isolated.
     private static final ThreadLocal<long[]> SRC_POINTERS = ThreadLocal.withInitial(() -> new long[7]);
+    private static final ThreadLocal<long[]> SORTING_DATA = ThreadLocal.withInitial(() -> new long[256]);
 
     public static RepackagedSectionOutput repackage(ChunkBuildOutput result) {
         int formatSize = Hyperion.config.use_sodium_vertex_format ? ChunkMeshFormats.COMPACT.getVertexFormat().getStride() : HyperionCompactChunkVertex.STRIDE;
@@ -30,7 +31,6 @@ public class SodiumResultCompatibility {
         var max = new Vector3i(-2000);
         packageSectionGeometry(formatSize, output, offsets, result, min, max);
 
-        Vector3i size;
         {
             min.x = Math.max(min.x, 0);
             min.y = Math.max(min.y, 0);
@@ -46,26 +46,28 @@ public class SodiumResultCompatibility {
             max.y = Math.max(max.y, 0);
             max.z = Math.max(max.z, 0);
 
-            size =  new Vector3i(max.x - min.x - 1, max.y - min.y - 1, max.z - min.z - 1);
-
-            size.x = Math.min(15, Math.max(size.x, 0));
-            size.y = Math.min(15, Math.max(size.y, 0));
-            size.z = Math.min(15, Math.max(size.z, 0));
+            // max is no longer needed after calculating the size. Reuse it
+            // instead of allocating a second Vector3i for every rebuild.
+            max.x = max.x - min.x - 1;
+            max.y = max.y - min.y - 1;
+            max.z = max.z - min.z - 1;
+            max.x = Math.min(15, Math.max(max.x, 0));
+            max.y = Math.min(15, Math.max(max.y, 0));
+            max.z = Math.min(15, Math.max(max.z, 0));
         }
-        var repackagedGeometry = new RepackagedSectionOutput((geometryBytes/formatSize)/4, output, offsets, min, size);
+        var repackagedGeometry = new RepackagedSectionOutput((geometryBytes/formatSize)/4, output, offsets, min, max);
         //HyperionGeometryReencoder.transpileGeometry(repackagedGeometry);
         return repackagedGeometry;
     }
 
 
     private static void copyQuad(long from, long too) {
-        //Quads are 64 bytes big using HyperionCompactChunkVertex otherwise 80 bytes using CompactChunkVertex
+        // Quads are 64 bytes big using HyperionCompactChunkVertex otherwise 80
+        // bytes using CompactChunkVertex. Both sizes are multiples of eight.
         long quadSize = Hyperion.config.use_sodium_vertex_format ?
                 CompactChunkVertex.STRIDE * 4 :
                 HyperionCompactChunkVertex.STRIDE * 4;
-        for (long i = 0; i < quadSize; i+=8) {
-            MemoryUtil.memPutLong(too + i, MemoryUtil.memGetLong(from + i));
-        }
+        MemoryUtil.memCopy(from, too, quadSize);
     }
 
     //Everything is /6*4 cause its in indices and we want verticies
@@ -123,7 +125,11 @@ public class SodiumResultCompatibility {
                 quadCount += part/4;
             }
             int quadId = 0;
-            long[] sortingData = new long[quadCount];
+            long[] sortingData = SORTING_DATA.get();
+            if (sortingData.length < quadCount) {
+                sortingData = new long[Math.max(quadCount, sortingData.length * 2)];
+                SORTING_DATA.set(sortingData);
+            }
             long[] srcs = SRC_POINTERS.get();
             var partOffset = 0;
             for (int i = 0; i < 7; i++) {
@@ -186,15 +192,15 @@ public class SodiumResultCompatibility {
                 partOffset += part;
             }
 
-            if (quadId != sortingData.length) {
+            if (quadId != quadCount) {
                 throw new IllegalStateException();
             }
 
-            LongArrays.radixSort(sortingData);
+            LongArrays.radixSort(sortingData, 0, quadCount);
 
-            for (int i = 0; i < sortingData.length; i++) {
+            for (int i = 0; i < quadCount; i++) {
                 long data = sortingData[i];
-                copyQuad(srcs[(int) (data&7)] + ((data>>3)&((1L<<29)-1))*4*formatSize, outPtr + ((sortingData.length-1)-i) * 4L * formatSize);
+                copyQuad(srcs[(int) (data&7)] + ((data>>3)&((1L<<29)-1))*4*formatSize, outPtr + ((quadCount-1)-i) * 4L * formatSize);
             }
 
 
