@@ -68,7 +68,7 @@ class SegmentedManagerTest {
                 long previousEnd = 0;
                 for (var entry : live.entrySet()) {
                     assertTrue(entry.getKey() >= previousEnd, "overlapping allocations");
-                    assertEquals(entry.getValue(), manager.getSize(entry.getKey()));
+                    assertEquals(entry.getValue().longValue(), manager.getSize(entry.getKey()));
                     previousEnd = entry.getKey() + entry.getValue();
                 }
                 assertTrue(previousEnd <= manager.getSize());
