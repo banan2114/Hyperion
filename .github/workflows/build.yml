@@ -80,7 +80,8 @@ jobs:
 
       - name: Verify packaged mod and tests
         run: |
-          python3 - <<'PY'
+          set +e
+          python3 - <<'PY' > /tmp/hyperion-verify.log 2>&1
           from pathlib import Path
           import json
           import xml.etree.ElementTree as ET
@@ -152,6 +153,15 @@ jobs:
           assert failures == 0 and errors == 0, (failures, errors)
           print(f"JUnit XML OK: {tests} tests, {failures} failures, {errors} errors, {skipped} skipped")
           PY
+          status=$?
+          cat /tmp/hyperion-verify.log
+          if [ $status -ne 0 ]; then
+            echo "::error::Packaged verification failed with status $status"
+            grep -E 'AssertionError|Error|missing|experimental|JUnit|Packaged|Traceback|File "' /tmp/hyperion-verify.log | head -80 | while IFS= read -r line; do
+              echo "::error::$line"
+            done
+          fi
+          exit $status
 
       - name: Upload mod jar
         uses: actions/upload-artifact@v4
