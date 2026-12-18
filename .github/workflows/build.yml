@@ -1,0 +1,55 @@
+name: Build
+
+on:
+  push:
+    branches:
+      - arena/13f17031-hyperion
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10'
+
+      - name: Build Hyperion
+        run: gradle clean build --no-daemon --console=plain --no-build-cache
+
+      - name: Package mod jar
+        run: |
+          mkdir -p artifact
+          tar -cf artifact/hyperion-jar.tar -C build/libs .
+          echo '--- class files ---'
+          find build/classes -type f | head -20
+          echo '--- devlibs ---'
+          find build/devlibs -type f -ls
+          echo '--- dev jar entries ---'
+          jar tf build/devlibs/hyperion-1.6.0-dev.jar | head -40
+          echo '--- remapped jar entries ---'
+          jar tf build/libs/hyperion-1.6.0.jar | head -40
+          ls -lh build/libs artifact/hyperion-jar.tar
+          {
+            echo '## Build outputs'
+            echo '```'
+            ls -lh build/libs
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload mod jar
+        uses: actions/upload-artifact@v4
+        with:
+          name: hyperion-jar
+          path: artifact/hyperion-jar.tar
+          if-no-files-found: error
