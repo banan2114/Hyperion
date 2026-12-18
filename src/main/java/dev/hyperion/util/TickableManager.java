@@ -1,37 +1,56 @@
 package dev.hyperion.util;
 
-import java.lang.ref.WeakReference;
-import java.util.Iterator;
-import java.util.LinkedHashSet;
-import java.util.LinkedList;
+import dev.hyperion.gl.buffers.PersistentSparseAddressableBuffer;
+
+import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
 
 public class TickableManager {
-    private static final Set<UploadingBufferStream> UPLOADERS = new LinkedHashSet<>();
-    private static final Set<DownloadTaskStream> DOWNLOADERS = new LinkedHashSet<>();
+    private static final List<UploadingBufferStream> UPLOADERS = new ArrayList<>();
+    private static final List<DownloadTaskStream> DOWNLOADERS = new ArrayList<>();
+    private static final List<PersistentSparseAddressableBuffer> SPARSE_BUFFERS = new ArrayList<>();
+
     public static void register(UploadingBufferStream stream) {
-        UPLOADERS.add(stream);
+        if (!UPLOADERS.contains(stream)) {
+            UPLOADERS.add(stream);
+        }
     }
+
     public static void register(DownloadTaskStream stream) {
-        DOWNLOADERS.add(stream);
+        if (!DOWNLOADERS.contains(stream)) {
+            DOWNLOADERS.add(stream);
+        }
     }
+
     public static void remove(UploadingBufferStream stream) {
         UPLOADERS.remove(stream);
     }
+
     public static void remove(DownloadTaskStream stream) {
         DOWNLOADERS.remove(stream);
     }
 
+    public static void register(PersistentSparseAddressableBuffer buffer) {
+        if (!SPARSE_BUFFERS.contains(buffer)) {
+            SPARSE_BUFFERS.add(buffer);
+        }
+    }
+
+    public static void remove(PersistentSparseAddressableBuffer buffer) {
+        SPARSE_BUFFERS.remove(buffer);
+    }
+
     public static void TickAll() {//Should be called at the very end of the frame
-        var iter = UPLOADERS.iterator();
-        while (iter.hasNext()) {
-            iter.next().tick();
+        for (int i = 0; i < UPLOADERS.size(); i++) {
+            UPLOADERS.get(i).tick();
         }
 
-        var iter2 = DOWNLOADERS.iterator();
-        while (iter2.hasNext()) {
-            iter2.next().tick();
+        for (int i = 0; i < DOWNLOADERS.size(); i++) {
+            DOWNLOADERS.get(i).tick();
+        }
+
+        for (int i = 0; i < SPARSE_BUFFERS.size(); i++) {
+            SPARSE_BUFFERS.get(i).tick();
         }
     }
 }

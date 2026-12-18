@@ -13,6 +13,7 @@ import org.lwjgl.system.MemoryUtil;
 
 import java.util.ArrayDeque;
 import java.util.Arrays;
+import java.util.BitSet;
 import java.util.function.Consumer;
 
 //8x4x8
@@ -22,11 +23,13 @@ public class RegionManager {
 
     private static final boolean SAFETY_CHECKS = Hyperion.IS_DEBUG;
     public static final int META_SIZE = 16;
+    private static final int MAX_SECTION_UPLOAD_RUNS = 8;
 
     private static final int TOTAL_SECTION_META_SIZE = SectionManager.SECTION_SIZE * 256;
 
     private final IDeviceMappedBuffer regionBuffer;
-    private final IDeviceMappedBuffer sectionBuffer;
+    private IDeviceMappedBuffer sectionBuffer;
+    private final long sectionBufferSize;
     private final RenderDevice device;
     private final UploadingBufferStream uploadStream;
 
@@ -43,15 +46,25 @@ public class RegionManager {
         this.regionMap.defaultReturnValue(-1);
         this.device = device;
         this.regionBuffer = device.createDeviceOnlyMappedBuffer((long) maxRegions * META_SIZE);
-        this.sectionBuffer = device.createDeviceOnlyMappedBuffer((long) maxSections * SectionManager.SECTION_SIZE);
+        this.sectionBufferSize = (long) maxSections * SectionManager.SECTION_SIZE;
         this.uploadStream = uploadStream;
         this.regions = new Region[maxRegions];
         this.regionUploadCallback = regionUploaded;
     }
 
+    private IDeviceMappedBuffer ensureSectionBuffer() {
+        if (this.sectionBuffer == null) {
+            this.sectionBuffer = this.device.createDeviceOnlyMappedBuffer(this.sectionBufferSize);
+        }
+        return this.sectionBuffer;
+    }
+
     public void delete() {
         this.regionBuffer.delete();
-        this.sectionBuffer.delete();
+        if (this.sectionBuffer != null) {
+            this.sectionBuffer.delete();
+            this.sectionBuffer = null;
+        }
     }
 
     //Commits all the pending region changes to the gpu
@@ -72,57 +85,109 @@ public class RegionManager {
                     long regionUpload = this.uploadStream.upload(this.regionBuffer, (long) region.id * META_SIZE, META_SIZE);
                     MemoryUtil.memSet(regionUpload, -1, META_SIZE);
 
-                    long sectionUpload = this.uploadStream.upload(this.sectionBuffer,
+                    long sectionUpload = this.uploadStream.upload(this.ensureSectionBuffer(),
                             (long) region.id * TOTAL_SECTION_META_SIZE,
                             TOTAL_SECTION_META_SIZE);
                     MemoryUtil.memSet(sectionUpload, 0, TOTAL_SECTION_META_SIZE);
                 }
             } else {
-                //It is just a normal region update
-                long regionUpload = this.uploadStream.upload(this.regionBuffer, (long) region.id * META_SIZE, META_SIZE);
-                this.setRegionMetadata(regionUpload, region);
+                // Upload only metadata and section slots that actually changed.
+                if (region.metadataDirty) {
+                    long regionUpload = this.uploadStream.upload(this.regionBuffer, (long) region.id * META_SIZE, META_SIZE);
+                    this.setRegionMetadata(regionUpload, region);
+                    region.metadataDirty = false;
+                }
 
-                long sectionUpload = this.uploadStream.upload(this.sectionBuffer,
-                        (long) region.id * TOTAL_SECTION_META_SIZE,
-                        TOTAL_SECTION_META_SIZE);
-                MemoryUtil.memCopy(region.sectionData, sectionUpload, TOTAL_SECTION_META_SIZE);
+                if (region.sectionsDirty) {
+                    if (region.dirtySections == null
+                            || region.dirtySections.cardinality() == 256
+                            || countSectionRuns(region.dirtySections) > MAX_SECTION_UPLOAD_RUNS) {
+                        // A full upload is cheaper than dozens of tiny, scattered GL copies.
+                        this.uploadSections(region, 0, 255);
+                    } else {
+                        int first = region.dirtySections.nextSetBit(0);
+                        while (first >= 0) {
+                            int last = first;
+                            while (last + 1 < 256 && region.dirtySections.get(last + 1)) {
+                                last++;
+                            }
+                            this.uploadSections(region, first, last);
+                            region.dirtySections.clear(first, last + 1);
+                            first = region.dirtySections.nextSetBit(0);
+                        }
+                    }
+                    region.sectionsDirty = false;
+                }
 
                 this.regionUploadCallback.accept(region.id);
+            }
+            region.metadataDirty = false;
+            region.sectionsDirty = false;
+            if (region.dirtySections != null) {
+                region.dirtySections.clear();
             }
         }
     }
 
+    private void uploadSections(Region region, int first, int last) {
+        long sectionOffset = (long) first * SectionManager.SECTION_SIZE;
+        long size = (long) (last - first + 1) * SectionManager.SECTION_SIZE;
+        long sectionUpload = this.uploadStream.upload(this.ensureSectionBuffer(),
+                (long) region.id * TOTAL_SECTION_META_SIZE + sectionOffset,
+                size);
+        MemoryUtil.memCopy(region.sectionData + sectionOffset, sectionUpload, size);
+    }
+
+    private static int countSectionRuns(BitSet sections) {
+        int runs = 0;
+        int first = sections.nextSetBit(0);
+        while (first >= 0) {
+            runs++;
+            int last = first;
+            while (last + 1 < 256 && sections.get(last + 1)) {
+                last++;
+            }
+            first = sections.nextSetBit(last + 1);
+        }
+        return runs;
+    }
+
     private void setRegionMetadata(long upload, Region region) {
-        int minX = Integer.MAX_VALUE;
-        int maxX = Integer.MIN_VALUE;
-        int minY = Integer.MAX_VALUE;
-        int maxY = Integer.MIN_VALUE;
-        int minZ = Integer.MAX_VALUE;
-        int maxZ = Integer.MIN_VALUE;
-        int lastIdx = 0;
-        for (int i = 0; i < 256; i++) {
-            if (region.pos2id[i] == -1) continue;//Skip over empty sections
-            int x = i&7;
-            int y = i>>>6;
-            int z = (i>>>3)&7;
-            minX = Math.min(minX, x);
-            minY = Math.min(minY, y);
-            minZ = Math.min(minZ, z);
-            maxX = Math.max(maxX, x);
-            maxY = Math.max(maxY, y);
-            maxZ = Math.max(maxZ, z);
-            lastIdx = i;
+        if (region.geometryDirty) {
+            int minX = Integer.MAX_VALUE;
+            int maxX = Integer.MIN_VALUE;
+            int minY = Integer.MAX_VALUE;
+            int maxY = Integer.MIN_VALUE;
+            int minZ = Integer.MAX_VALUE;
+            int maxZ = Integer.MIN_VALUE;
+            int lastIdx = 0;
+            for (int i = 0; i < 256; i++) {
+                if (region.pos2id[i] == -1) continue;//Skip over empty sections
+                int x = i&7;
+                int y = i>>>6;
+                int z = (i>>>3)&7;
+                minX = Math.min(minX, x);
+                minY = Math.min(minY, y);
+                minZ = Math.min(minZ, z);
+                maxX = Math.max(maxX, x);
+                maxY = Math.max(maxY, y);
+                maxZ = Math.max(maxZ, z);
+                lastIdx = i;
+            }
+
+            long size = (long)(maxY-minY)<<62 | (long)(maxX-minX)<<59 | (long)(maxZ-minZ)<<56;
+            long count = (long)(lastIdx)<<48;
+            long x = ((((long) region.rx <<3)+minX)&((1<<24)-1))<<24;
+            long y = ((((long) region.ry <<2)+minY)&((1<<24)-1))<<0;
+            long z = ((((long) region.rz <<3)+minZ)&((1<<24)-1))<<(64-24);
+            region.metadataA = size|count|x|y;
+            region.metadataZ = z;
+            region.geometryDirty = false;
         }
 
-
-        long size = (long)(maxY-minY)<<62 | (long)(maxX-minX)<<59 | (long)(maxZ-minZ)<<56;
-        long count = (long)(lastIdx)<<48;
-        long x = ((((long) region.rx <<3)+minX)&((1<<24)-1))<<24;
-        long y = ((((long) region.ry <<2)+minY)&((1<<24)-1))<<0;//Can shrink y from needing to be 24 bits large if bits are needed for other data
-        long z = ((((long) region.rz <<3)+minZ)&((1<<24)-1))<<(64-24);
         long transformationId = (((long)region.transformationId)<<(64-24-MAX_TRANSFORMATION_SIZE_BITS));
-        MemoryUtil.memPutLong(upload, size|count|x|y);
-        MemoryUtil.memPutLong(upload+8, z | transformationId);
+        MemoryUtil.memPutLong(upload, region.metadataA);
+        MemoryUtil.memPutLong(upload+8, region.metadataZ | transformationId);
     }
 
     public int getSectionRefId(int section) {
@@ -144,7 +209,7 @@ public class RegionManager {
         if (sectionId<0 || sectionId>=256) {
             throw new IllegalStateException();
         }
-        this.markDirty(region);
+        this.markSectionDirty(region, sectionId);
         return region.sectionData + (sectionId * SectionManager.SECTION_SIZE);
     }
 
@@ -159,8 +224,8 @@ public class RegionManager {
 
         //Set the metadata of the section to empty
         MemoryUtil.memSet(region.sectionData + (long) sectionId * SectionManager.SECTION_SIZE, 0, SectionManager.SECTION_SIZE);
-        region.pos2id[sectionPos] = -1;
-        region.id2pos[sectionId] = -1;
+        region.pos2id[sectionPos] = (short) -1;
+        region.id2pos[sectionId] = (short) -1;
         region.verifyIntegrity();
 
         int endId = --region.count;
@@ -178,10 +243,10 @@ public class RegionManager {
                 throw new IllegalStateException();
             }
 
-            region.id2pos[endId] = -1;
-            region.pos2id[oldPos] = -1;
-            region.id2pos[sectionId] = oldPos;
-            region.pos2id[oldPos] = sectionId;
+            region.id2pos[endId] = (short) -1;
+            region.pos2id[oldPos] = (short) -1;
+            region.id2pos[sectionId] = (short) oldPos;
+            region.pos2id[oldPos] = (short) sectionId;
 
 
             //TODO:FIXME! the issue is that the internal tracking id needs to be updated, that is the id to the section
@@ -199,6 +264,7 @@ public class RegionManager {
 
 
 
+        region.geometryDirty = true;
         if (region.count == 0) {
             //Remove the region and mark it as removed
             region.isRemoved = true;
@@ -206,16 +272,24 @@ public class RegionManager {
             this.regions[region.id] = null;
             this.idProvider.release(region.id);
             this.regionMap.remove(region.key);
+            this.markDirty(region);
+        } else {
+            this.markRegionMetadataDirty(region);
+            this.markSectionDirty(region, sectionId);
+            if (endId != sectionId) {
+                this.markSectionDirty(region, endId);
+            }
         }
-
-
-        this.markDirty(region);
         region.verifyIntegrity();
     }
 
     public int allocateSection(int sectionX, int sectionY, int sectionZ) {
         long regionKey = SectionPos.asLong(sectionX>>3, sectionY>>2, sectionZ>>3);
-        int regionId = this.regionMap.computeIfAbsent(regionKey, k -> this.idProvider.provide());
+        int regionId = this.regionMap.get(regionKey);
+        if (regionId == -1) {
+            regionId = this.idProvider.provide();
+            this.regionMap.put(regionKey, regionId);
+        }
 
         //The region doesnt exist so we must create a new one
         if (this.regions[regionId] == null) {
@@ -230,22 +304,49 @@ public class RegionManager {
             throw new IllegalStateException("Section id not free!");
         }
 
-        region.pos2id[sectionKey] = sectionId;
-        region.id2pos[sectionId] = sectionKey;
+        region.pos2id[sectionKey] = (short) sectionId;
+        region.id2pos[sectionId] = (short) sectionKey;
+        region.geometryDirty = true;
 
 
-        this.markDirty(region);
+        this.markRegionMetadataDirty(region);
+        this.markSectionDirty(region, sectionId);
 
         region.verifyIntegrity();
         return sectionKey | (regionId << 8);
     }
 
-    //Adds the region to the dirty list if it wasnt already in it
-    private void markDirty(Region region) {
+    // Adds the region to the dirty list if it wasnt already in it.
+    private void enqueueDirty(Region region) {
         if (region.isDirty)
             return;
         region.isDirty = true;
         this.dirtyRegions.add(region);
+    }
+
+    // Full-region dirty state, used when a region is removed.
+    private void markDirty(Region region) {
+        region.metadataDirty = true;
+        region.sectionsDirty = true;
+        if (region.dirtySections == null) {
+            region.dirtySections = new BitSet(256);
+        }
+        region.dirtySections.set(0, 256);
+        this.enqueueDirty(region);
+    }
+
+    private void markRegionMetadataDirty(Region region) {
+        region.metadataDirty = true;
+        this.enqueueDirty(region);
+    }
+
+    private void markSectionDirty(Region region, int sectionId) {
+        region.sectionsDirty = true;
+        if (region.dirtySections == null) {
+            region.dirtySections = new BitSet(256);
+        }
+        region.dirtySections.set(sectionId);
+        this.enqueueDirty(region);
     }
 
     public int regionCount() {
@@ -293,10 +394,9 @@ public class RegionManager {
     public boolean isRegionInACameraAxis(int regionId, double camX, double camY, double camZ) {
         var region = this.regions[regionId];
         //TODO: also account for region area instead of entire region
-        return (region.rx<<7 <= camX && camX <= ((region.rx+1)<<7))||
-               (region.ry<<6 <= camY && camY <= ((region.ry+1)<<6))||
-               (region.rz<<7 <= camZ && camZ <= ((region.rz+1)<<7))
-                ;
+        return (region.rx<<7 <= camX && camX <= ((region.rx+1)<<7)) ||
+               (region.ry<<6 <= camY && camY <= ((region.ry+1)<<6)) ||
+               (region.rz<<7 <= camZ && camZ <= ((region.rz+1)<<7));
     }
 
     public long getRegionBufferAddress() {
@@ -304,7 +404,7 @@ public class RegionManager {
     }
 
     public long getSectionBufferAddress() {
-        return this.sectionBuffer.getDeviceAddress();
+        return this.sectionBuffer == null ? 0 : this.sectionBuffer.getDeviceAddress();
     }
 
     public long regionIdToKey(int regionId) {
@@ -329,7 +429,7 @@ public class RegionManager {
             }
             var region = this.regions[regionId];
             region.transformationId = id;
-            this.markDirty(region);
+            this.markRegionMetadataDirty(region);
         }
     }
 
@@ -343,19 +443,29 @@ public class RegionManager {
         public int transformationId = 0;
 
         private int count;
-        private final int[] pos2id = new int[256];//Can be a short in all honesty
-        private final int[] id2pos = new int[256];//Can be a short in all honesty
+        // Both maps contain only -1..255, so signed shorts are sufficient.
+        private final short[] pos2id = new short[256];
+        private final short[] id2pos = new short[256];
 
         private boolean isDirty;
         private boolean isRemoved;
+        private boolean metadataDirty = true;
+        private boolean sectionsDirty = true;
+        private boolean geometryDirty = true;
+        private long metadataA;
+        private long metadataZ;
+        private BitSet dirtySections;
 
         //Contains also all the metadata about the sections within, then on commit, upload the entire regions metadata
         // this should :tm: _drastically_ improve performance when mass edits are done to the world and the section metadata
         private final long sectionData = MemoryUtil.nmemAlloc(8*4*8*SectionManager.SECTION_SIZE);
 
         private Region(int id, int rx, int ry, int rz) {
-            Arrays.fill(this.pos2id, -1);
-            Arrays.fill(this.id2pos, -1);
+            Arrays.fill(this.pos2id, (short) -1);
+            Arrays.fill(this.id2pos, (short) -1);
+            // A new region may reuse an id whose old GPU data has not been cleared yet.
+            this.dirtySections = new BitSet(256);
+            this.dirtySections.set(0, 256);
 
             MemoryUtil.memSet(sectionData, 0, 256 * SectionManager.SECTION_SIZE);
             // Init translucencyIndex to -1
@@ -389,7 +499,10 @@ public class RegionManager {
     }
 
     public void destroy() {
-        this.sectionBuffer.delete();
+        if (this.sectionBuffer != null) {
+            this.sectionBuffer.delete();
+            this.sectionBuffer = null;
+        }
         this.regionBuffer.delete();
     }
 }

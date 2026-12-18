@@ -14,9 +14,16 @@ import org.lwjgl.system.MemoryUtil;
 
 public class SodiumResultCompatibility {
 
+    // Build workers reuse this small scratch array instead of allocating one
+    // per chunk. ThreadLocal keeps concurrent chunk builds isolated.
+    private static final ThreadLocal<long[]> SRC_POINTERS = ThreadLocal.withInitial(() -> new long[7]);
+
     public static RepackagedSectionOutput repackage(ChunkBuildOutput result) {
         int formatSize = Hyperion.config.use_sodium_vertex_format ? ChunkMeshFormats.COMPACT.getVertexFormat().getStride() : HyperionCompactChunkVertex.STRIDE;
-        int geometryBytes = result.meshes.values().stream().mapToInt(a->a.getVertexData().getLength()).sum();
+        int geometryBytes = 0;
+        for (var mesh : result.meshes.values()) {
+            geometryBytes += mesh.getVertexData().getLength();
+        }
         var output = new NativeBuffer(geometryBytes);
         var offsets = new short[8];
         var min = new Vector3i(2000);
@@ -117,7 +124,7 @@ public class SodiumResultCompatibility {
             }
             int quadId = 0;
             long[] sortingData = new long[quadCount];
-            long[] srcs = new long[7];
+            long[] srcs = SRC_POINTERS.get();
             var partOffset = 0;
             for (int i = 0; i < 7; i++) {
                 var part = translucentData.getVertexCounts()[i];

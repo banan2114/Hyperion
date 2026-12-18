@@ -7,6 +7,9 @@ import dev.hyperion.util.DownloadTaskStream;
 import net.minecraft.resources.ResourceLocation;
 import org.lwjgl.system.MemoryUtil;
 
+import java.util.ArrayDeque;
+import java.util.Deque;
+
 import static dev.hyperion.gl.shader.ShaderType.FRAGMENT;
 import static dev.hyperion.gl.shader.ShaderType.MESH;
 import static org.lwjgl.opengl.GL42.glMemoryBarrier;
@@ -22,8 +25,12 @@ public class RegionVisibilityTracker {
     private final DownloadTaskStream downStream;
     private final int[] frustum;
     private final int[] visible;
+    private final int maxRegions;
+    private final Deque<short[]> mappingPool = new ArrayDeque<>();
+
     public RegionVisibilityTracker(DownloadTaskStream downStream, int maxRegions) {
         this.downStream = downStream;
+        this.maxRegions = maxRegions;
         visible = new int[maxRegions];
         frustum = new int[maxRegions];
         for (int i = 0; i < maxRegions; i++) {
@@ -37,18 +44,30 @@ public class RegionVisibilityTracker {
     public void computeVisibility(int regionCount, Buffer regionVisibilityBuffer, short[] regionMapping) {
         shader.bind();
         fram++;
+        final int visibilityFrame = fram;
         glDrawMeshTasksNV(0,regionCount);
         glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT);
+
+        // The download callback can run several frames later. Give it an owned snapshot
+        // and recycle that snapshot only after the callback has finished.
+        short[] mapping = this.mappingPool.poll();
+        if (mapping == null) {
+            mapping = new short[this.maxRegions];
+        }
+        System.arraycopy(regionMapping, 0, mapping, 0, regionCount);
+        final short[] callbackMapping = mapping;
+
         downStream.download(regionVisibilityBuffer, 0, regionCount, ptr -> {
-            for (int i = 0; i < regionMapping.length; i++) {
-                if (MemoryUtil.memGetByte(ptr + i) == 1) {
-                    //System.out.println(regionMapping[i] + " was visible");
-                    frustum[regionMapping[i]]++;
-                    visible[regionMapping[i]] = fram;
-                } else {
-                    //System.out.println(regionMapping[i] + " was not visible");
-                    frustum[regionMapping[i]]++;
+            try {
+                for (int i = 0; i < regionCount; i++) {
+                    int regionId = callbackMapping[i] & 0xFFFF;
+                    frustum[regionId]++;
+                    if (MemoryUtil.memGetByte(ptr + i) == 1) {
+                        visible[regionId] = visibilityFrame;
+                    }
                 }
+            } finally {
+                mappingPool.offer(callbackMapping);
             }
         });
     }

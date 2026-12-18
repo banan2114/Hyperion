@@ -3,7 +3,7 @@ package dev.hyperion.gl.shader;
 import dev.hyperion.gl.GlObject;
 import org.lwjgl.opengl.GL20C;
 
-import java.util.HashMap;
+import java.util.EnumMap;
 import java.util.Map;
 
 import static org.lwjgl.opengl.GL20.glDeleteProgram;
@@ -37,7 +37,7 @@ public class Shader extends GlObject {
     }
 
     public static class Builder {
-        private final Map<ShaderType, String> sources = new HashMap<>();
+        private final Map<ShaderType, String> sources = new EnumMap<>(ShaderType.class);
         private final IShaderProcessor processor;
         private Builder(IShaderProcessor processor) {
             this.processor = processor;
@@ -49,7 +49,11 @@ public class Shader extends GlObject {
 
         public Shader compile() {
             int program = GL20C.glCreateProgram();
-            int[] shaders = sources.entrySet().stream().mapToInt(a->createShader(a.getKey(), a.getValue())).toArray();
+            int[] shaders = new int[sources.size()];
+            int shaderIndex = 0;
+            for (var entry : sources.entrySet()) {
+                shaders[shaderIndex++] = createShader(entry.getKey(), entry.getValue());
+            }
 
             for (int i : shaders) {
                 GL20C.glAttachShader(program, i);

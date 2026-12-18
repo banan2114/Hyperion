@@ -7,20 +7,62 @@ import net.caffeinemc.mods.sodium.client.gl.shader.ShaderConstants;
 import net.caffeinemc.mods.sodium.client.gl.shader.ShaderParser;
 import net.minecraft.resources.ResourceLocation;
 import java.util.function.Consumer;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
 
 public class ShaderLoader {
+    private static final StatisticsLoggingLevel[] STATISTICS_LEVELS = StatisticsLoggingLevel.values();
+    private static final ConcurrentMap<CacheKey, String> PARSED_SOURCES = new ConcurrentHashMap<>();
+
+    private record CacheKey(
+            ResourceLocation path,
+            int statisticsLevel,
+            int translucencySortingLevel,
+            int textureMaxScale,
+            boolean debug,
+            boolean renderFog,
+            boolean sodiumVertexFormat,
+            boolean cullDegenerateTriangles,
+            boolean barycentric
+    ) {}
+
     public static String parse(ResourceLocation path) {
-        return parse(path, shaderConstants -> {});
+        CacheKey key = new CacheKey(
+                path,
+                Hyperion.config.statistics_level.ordinal(),
+                Hyperion.config.translucency_sorting_level.ordinal(),
+                HyperionCompactChunkVertex.TEXTURE_MAX_VALUE,
+                Hyperion.IS_DEBUG,
+                Hyperion.config.render_fog,
+                Hyperion.config.use_sodium_vertex_format,
+                Hyperion.config.cull_degenerate_triangles,
+                Hyperion.config.use_nv_fragment_shader_barycentric
+        );
+        String cached = PARSED_SOURCES.get(key);
+        if (cached != null) {
+            return cached;
+        }
+        String parsed = parseUncached(path, shaderConstants -> {});
+        String existing = PARSED_SOURCES.putIfAbsent(key, parsed);
+        return existing == null ? parsed : existing;
     }
 
     public static String parse(ResourceLocation path, Consumer<ShaderConstants.Builder> constantBuilder) {
+        return parseUncached(path, constantBuilder);
+    }
+
+    public static void clearCache() {
+        PARSED_SOURCES.clear();
+    }
+
+    private static String parseUncached(ResourceLocation path, Consumer<ShaderConstants.Builder> constantBuilder) {
         var builder = ShaderConstants.builder();
         if (Hyperion.IS_DEBUG) {
             builder.add("DEBUG");
         }
 
         for (int i = 1; i <= Hyperion.config.statistics_level.ordinal(); i++) {
-            builder.add("STATISTICS_"+StatisticsLoggingLevel.values()[i].name());
+            builder.add("STATISTICS_" + STATISTICS_LEVELS[i].name());
         }
 
 

@@ -9,17 +9,20 @@ import dev.hyperion.gl.buffers.Buffer;
 import dev.hyperion.gl.buffers.PersistentClientMappedBuffer;
 import dev.hyperion.util.SegmentedManager;
 
-import java.util.ArrayList;
-import java.util.List;
-import java.util.function.Consumer;
+import java.util.ArrayDeque;
+import java.util.Deque;
 
 //Download stream from gpu to cpu
 public class DownloadTaskStream {
     public interface IDownloadFinishedCallback {void accept(long addr);}
 
-    private record Download(long addr, IDownloadFinishedCallback callback) {}
+    private static final class Download {
+        private long addr;
+        private IDownloadFinishedCallback callback;
+    }
 
     private final SegmentedManager allocator = new SegmentedManager();
+    private final Deque<Download> downloadPool = new ArrayDeque<>();
     private final RenderDevice device;
     private PersistentClientMappedBuffer buffer;
 
@@ -39,7 +42,13 @@ public class DownloadTaskStream {
     public void download(Buffer source, long offset, int size, IDownloadFinishedCallback callback) {
         long addr = allocator.alloc(size);
         device.copyBuffer(source, buffer, offset, addr, size);
-        allocations[cidx].add(new Download(addr, callback));
+        Download download = this.downloadPool.poll();
+        if (download == null) {
+            download = new Download();
+        }
+        download.addr = addr;
+        download.callback = callback;
+        allocations[cidx].add(download);
     }
 
     void tick() {
@@ -47,6 +56,8 @@ public class DownloadTaskStream {
         for (var download : allocations[cidx]) {
             download.callback.accept(download.addr + buffer.clientAddress());
             allocator.free(download.addr);
+            download.callback = null;
+            this.downloadPool.offer(download);
         }
         allocations[cidx].clear();
     }

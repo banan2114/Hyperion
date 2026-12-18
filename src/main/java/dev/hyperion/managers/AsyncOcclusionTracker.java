@@ -18,7 +18,9 @@ import net.minecraft.world.level.Level;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.*;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static java.lang.Thread.MAX_PRIORITY;
@@ -34,9 +36,22 @@ public class AsyncOcclusionTracker {
 
     private final Semaphore framesAhead = new Semaphore(0);
 
+    private static final TextureAtlasSprite[] EMPTY_SPRITES = new TextureAtlasSprite[0];
+
     private final AtomicReference<List<RenderSection>> atomicBfsResult = new AtomicReference<>();
-    private final AtomicReference<List<RenderSection>> blockEntitySectionsRef = new AtomicReference<>(new ArrayList<>());
+    private final AtomicReference<List<RenderSection>> blockEntitySectionsRef = new AtomicReference<>(Collections.emptyList());
     private final AtomicReference<TextureAtlasSprite[]> visibleAnimatedSpritesRef = new AtomicReference<>();
+
+    private final ConcurrentLinkedQueue<List<RenderSection>> chunkUpdatesPool = new ConcurrentLinkedQueue<>();
+    private final Set<TextureAtlasSprite> animatedSpriteSet = new HashSet<>();
+    private final OcclusionCuller.Visitor visitor = this::visitSection;
+    private int visibleGeometryCount;
+
+    private Viewport visitorViewport;
+    private List<RenderSection> visitorChunkUpdates;
+    private List<RenderSection> visitorBlockEntitySections;
+    private Set<TextureAtlasSprite> visitorAnimatedSprites;
+    private List<RenderSection> blockEntitySectionsBuffer = new ArrayList<>();
 
     private final Map<ChunkUpdateType, ArrayDeque<RenderSection>> outputRebuildQueue;
 
@@ -59,49 +74,35 @@ public class AsyncOcclusionTracker {
     }
 
     private void run() {
-
         while (running) {
             framesAhead.acquireUninterruptibly();
             if (!running) break;
-            long startTime = System.currentTimeMillis();
+            long startTime = System.nanoTime();
 
             final boolean animateVisibleSpritesOnly = SodiumClientMod.options().performance.animateOnlyVisibleTextures;
-            //The reason for batching is so that ordering is strongly defined
-            List<RenderSection> chunkUpdates = new ArrayList<>();
-            List<RenderSection> blockEntitySections = new ArrayList<>();
-            Set<TextureAtlasSprite> animatedSpriteSet = animateVisibleSpritesOnly?new HashSet<>():null;
-            int[] visibleGeometryCounter = new int[1];
-            final OcclusionCuller.Visitor visitor = (section) -> {
-                if (section.getPendingUpdate() != null && section.getTaskCancellationToken() == null) {
-                    if ((!((IRenderSectionExtension)section).isSubmittedRebuild()) && !((IRenderSectionExtension)section).isSeen()) {//If it is in submission queue or seen dont enqueue
-                        //Set that the section has been seen
-                        ((IRenderSectionExtension)section).isSeen(true);
-                        chunkUpdates.add(section);
-                    }
-                }
+            List<RenderSection> chunkUpdates = chunkUpdatesPool.poll();
+            if (chunkUpdates == null) {
+                chunkUpdates = new ArrayList<>();
+            } else {
+                chunkUpdates.clear();
+            }
+            List<RenderSection> blockEntitySections = blockEntitySectionsBuffer;
+            blockEntitySections.clear();
+            if (animateVisibleSpritesOnly) {
+                animatedSpriteSet.clear();
+            }
 
-                if ((section.getFlags()&(1<<RenderSectionFlags.HAS_BLOCK_GEOMETRY))!=0) {
-                    visibleGeometryCounter[0]++;
-                }
-
-                if ((section.getFlags()&(1<<RenderSectionFlags.HAS_BLOCK_ENTITIES))!=0 &&
-                        section.getPosition().closerThan(viewport.getChunkCoord(),33)) {//32 rd max chunk distance
-                    blockEntitySections.add(section);
-                }
-                if (animateVisibleSpritesOnly && (section.getFlags()&(1<<RenderSectionFlags.HAS_ANIMATED_SPRITES)) != 0 &&
-                        section.getPosition().closerThan(viewport.getChunkCoord(),33)) {//32 rd max chunk distance (i.e. only animate sprites up to 32 chunks away)
-                    var animatedSprites = section.getAnimatedSprites();
-                    if (animatedSprites != null) {
-                        animatedSpriteSet.addAll(List.of(animatedSprites));
-                    }
-                }
-            };
+            visitorViewport = viewport;
+            visitorChunkUpdates = chunkUpdates;
+            visitorBlockEntitySections = blockEntitySections;
+            visitorAnimatedSprites = animateVisibleSpritesOnly ? animatedSpriteSet : null;
+            visibleGeometryCount = 0;
 
             frame++;
             float searchDistance = this.getSearchDistance();
             boolean useOcclusionCulling = this.shouldUseOcclusionCulling;
             try {
-                this.occlusionCuller.findVisible(visitor, viewport, searchDistance, useOcclusionCulling, frame);
+                this.occlusionCuller.findVisible(visitor, visitorViewport, searchDistance, useOcclusionCulling, frame);
             } catch (Throwable e) {
                 System.err.println("Error doing traversal");
                 e.printStackTrace();
@@ -110,19 +111,60 @@ public class AsyncOcclusionTracker {
             if (!chunkUpdates.isEmpty()) {
                 var previous = atomicBfsResult.getAndSet(chunkUpdates);
                 if (previous != null) {
-                    //We need to cleanup our state from a previous iteration
+                    // The previous result was never consumed by update(), so it is safe to recycle it.
                     for (var section : previous) {
                         if (section.isDisposed())
                             continue;
-                        //Reset that it hasnt been seen
                         ((IRenderSectionExtension) section).isSeen(false);
                     }
+                    previous.clear();
+                    chunkUpdatesPool.offer(previous);
                 }
+            } else {
+                chunkUpdatesPool.offer(chunkUpdates);
             }
-            this.chunkVisibilityCount = visibleGeometryCounter[0];
-            blockEntitySectionsRef.set(blockEntitySections);
-            visibleAnimatedSpritesRef.set(animatedSpriteSet==null?null:animatedSpriteSet.toArray(new TextureAtlasSprite[0]));
-            iterationTimeMillis = System.currentTimeMillis() - startTime;
+            this.chunkVisibilityCount = visibleGeometryCount;
+            if (blockEntitySections.isEmpty()) {
+                blockEntitySectionsRef.set(Collections.emptyList());
+            } else {
+                blockEntitySectionsRef.set(blockEntitySections);
+                // Do not reuse a published list: the render thread may still be reading it.
+                blockEntitySectionsBuffer = new ArrayList<>();
+            }
+            if (animateVisibleSpritesOnly) {
+                visibleAnimatedSpritesRef.set(animatedSpriteSet.isEmpty()
+                        ? EMPTY_SPRITES
+                        : animatedSpriteSet.toArray(EMPTY_SPRITES));
+            } else {
+                visibleAnimatedSpritesRef.set(null);
+            }
+            iterationTimeMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startTime);
+        }
+    }
+
+    private void visitSection(RenderSection section) {
+        if (section.getPendingUpdate() != null && section.getTaskCancellationToken() == null) {
+            if (!((IRenderSectionExtension) section).isSubmittedRebuild() && !((IRenderSectionExtension) section).isSeen()) {
+                ((IRenderSectionExtension) section).isSeen(true);
+                visitorChunkUpdates.add(section);
+            }
+        }
+
+        if ((section.getFlags() & (1 << RenderSectionFlags.HAS_BLOCK_GEOMETRY)) != 0) {
+            visibleGeometryCount++;
+        }
+
+        if ((section.getFlags() & (1 << RenderSectionFlags.HAS_BLOCK_ENTITIES)) != 0 &&
+                section.getPosition().closerThan(visitorViewport.getChunkCoord(), 33)) {
+            visitorBlockEntitySections.add(section);
+        }
+        if (visitorAnimatedSprites != null &&
+                (section.getFlags() & (1 << RenderSectionFlags.HAS_ANIMATED_SPRITES)) != 0 &&
+                section.getPosition().closerThan(visitorViewport.getChunkCoord(), 33)) {
+            var animatedSprites = section.getAnimatedSprites();
+            if (animatedSprites != null) {
+                Collections.addAll(visitorAnimatedSprites, animatedSprites);
+            }
         }
     }
 
@@ -151,6 +193,8 @@ public class AsyncOcclusionTracker {
                 //Reset that the section has not been seen (whether its been submitted to the queue or not)
                 ((IRenderSectionExtension) section).isSeen(false);
             }
+            bfsResult.clear();
+            chunkUpdatesPool.offer(bfsResult);
         }
     }
 

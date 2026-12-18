@@ -18,7 +18,6 @@ import net.caffeinemc.mods.sodium.client.render.chunk.terrain.DefaultTerrainRend
 import net.caffeinemc.mods.sodium.client.util.NativeBuffer;
 import net.minecraft.core.SectionPos;
 import org.joml.Vector3i;
-import org.joml.Vector4i;
 import org.lwjgl.system.MemoryUtil;
 
 import java.nio.IntBuffer;
@@ -52,8 +51,11 @@ public class SectionManager {
         this.uploadStream = uploadStream;
 
         this.terrainAreana = new BufferArena(device, fallbackMemorySize, quadVertexSize);
-        // TODO adapt fallbackMemorySize
-        this.translucencyIndexArena = new BufferArena(device, fallbackMemorySize, 1);
+        // A terrain quad occupies 4 * quadVertexSize bytes, while an index
+        // quad occupies only 4 bytes. Give the index arena the same quad
+        // capacity instead of allocating a second full geometry-sized buffer.
+        long indexMemorySize = fallbackMemorySize / Math.max(1, quadVertexSize);
+        this.translucencyIndexArena = new BufferArena(device, Math.max(4L, indexMemorySize), 1);
         this.regionManager = new RegionManager(device, maxRegions, maxRegions * 200, uploadStream, worldRenderer::enqueueRegionSort);
 
         this.section2id.defaultReturnValue(-1);
@@ -65,7 +67,7 @@ public class SectionManager {
 
     public void uploadIndexBuffer(IntBuffer indexBuffer, int[] quadCountData, long upload) {
         int quadOffset = 0;
-        for (var facing : ModelQuadFacing.values()) {
+        for (var facing : ModelQuadFacing.VALUES) {
             for (int i = 0; i < quadCountData[facing.ordinal()]; i++) {
                 // We only need 1 index out of 6 because we are working with quad indexes, also /4 because we have 4 vertices per quad
                 int idx = (indexBuffer.get((quadOffset + i) * 6) / 4) + quadOffset;
@@ -91,7 +93,7 @@ public class SectionManager {
 
         // Quick dirty integrity check to prevent race condition crash because translucencyQuadCounts can be overridden by an already reprocessed chunk
         var totalQuads = 0;
-        for (var facing : ModelQuadFacing.values()) {
+        for (var facing : ModelQuadFacing.VALUES) {
             totalQuads += quadCountData[facing.ordinal()];
         }
         if (totalQuads * 6 * 4 != indexBuffer.getLength()) {
@@ -191,10 +193,12 @@ public class SectionManager {
 
 
         //Get the section id or allocate a new instance for it
-        int sectionIdx = this.section2id.computeIfAbsent(
-                sectionKey,
-                key -> this.regionManager.allocateSection(SectionPos.x(key), SectionPos.y(key), SectionPos.z(key))
-        );
+        int sectionIdx = this.section2id.get(sectionKey);
+        if (sectionIdx == -1) {
+            sectionIdx = this.regionManager.allocateSection(
+                    SectionPos.x(sectionKey), SectionPos.y(sectionKey), SectionPos.z(sectionKey));
+            this.section2id.put(sectionKey, sectionIdx);
+        }
 
 
         long metadata = regionManager.setSectionData(sectionIdx);
@@ -209,7 +213,10 @@ public class SectionManager {
         int py = (section.getChunkY()&0x1FF)<<8 | size.y<<4 | min.y | (hideSectionBitSet?1<<17:0) | ((regionManager.getSectionRefId(sectionIdx))<<18);
         int pz = section.getChunkZ()<<8 | size.z<<4 | min.z;
         int pw = terrainAddress;
-        new Vector4i(px, py, pz, pw).getToAddress(metadata);
+        MemoryUtil.memPutInt(metadata, px);
+        MemoryUtil.memPutInt(metadata + 4, py);
+        MemoryUtil.memPutInt(metadata + 8, pz);
+        MemoryUtil.memPutInt(metadata + 12, pw);
         metadata += 4*4;
 
         //Write the geometry offsets, packed into ints
