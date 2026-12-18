@@ -9,23 +9,35 @@ import java.util.Arrays;
  * a dense id. Removing a section moves the last dense entry into the hole;
  * callers must use the returned {@link Removal} to update every external
  * mapping and every GPU visibility slot.</p>
+ *
+ * <p>Spatial bounds are maintained independently for X, Y and Z. Small
+ * per-coordinate occupancy counters let a boundary removal recompute only the
+ * affected axis instead of scanning all 256 positions.</p>
  */
 public final class SectionSlotTable {
     public static final int CAPACITY = 256;
+    private static final int X_SIZE = 8;
+    private static final int Y_SIZE = 4;
+    private static final int Z_SIZE = 8;
+    private static final int Y_COUNT_OFFSET = X_SIZE;
+    private static final int Z_COUNT_OFFSET = Y_COUNT_OFFSET + Y_SIZE;
+    private static final int COUNT_SIZE = Z_COUNT_OFFSET + Z_SIZE;
 
     private final short[] pos2id = new short[CAPACITY];
     private final short[] id2pos = new short[CAPACITY];
+    // At most 64 sections share one Y coordinate; shorts keep this compact.
+    private final short[] coordinateCounts = new short[COUNT_SIZE];
     private int count;
 
-    // Cached spatial bounds avoid scanning all 256 positions whenever region
-    // metadata is rebuilt. They are invalidated only when a boundary is removed.
     private int minX;
     private int maxX;
     private int minY;
     private int maxY;
     private int minZ;
     private int maxZ;
-    private boolean boundsValid;
+    private boolean xBoundsValid;
+    private boolean yBoundsValid;
+    private boolean zBoundsValid;
 
     public SectionSlotTable() {
         Arrays.fill(pos2id, (short) -1);
@@ -48,21 +60,34 @@ public final class SectionSlotTable {
         int id = count++;
         pos2id[sectionPos] = (short) id;
         id2pos[id] = (short) sectionPos;
+
+        int x = sectionPos & 7;
+        int y = sectionPos >>> 6;
+        int z = (sectionPos >>> 3) & 7;
+        coordinateCounts[x]++;
+        coordinateCounts[Y_COUNT_OFFSET + y]++;
+        coordinateCounts[Z_COUNT_OFFSET + z]++;
+
         if (id == 0) {
-            minX = maxX = sectionPos & 7;
-            minY = maxY = sectionPos >>> 6;
-            minZ = maxZ = (sectionPos >>> 3) & 7;
-            boundsValid = true;
-        } else if (boundsValid) {
-            int x = sectionPos & 7;
-            int y = sectionPos >>> 6;
-            int z = (sectionPos >>> 3) & 7;
-            minX = Math.min(minX, x);
-            maxX = Math.max(maxX, x);
-            minY = Math.min(minY, y);
-            maxY = Math.max(maxY, y);
-            minZ = Math.min(minZ, z);
-            maxZ = Math.max(maxZ, z);
+            minX = maxX = x;
+            minY = maxY = y;
+            minZ = maxZ = z;
+            xBoundsValid = true;
+            yBoundsValid = true;
+            zBoundsValid = true;
+        } else {
+            if (xBoundsValid) {
+                minX = Math.min(minX, x);
+                maxX = Math.max(maxX, x);
+            }
+            if (yBoundsValid) {
+                minY = Math.min(minY, y);
+                maxY = Math.max(maxY, y);
+            }
+            if (zBoundsValid) {
+                minZ = Math.min(minZ, z);
+                maxZ = Math.max(maxZ, z);
+            }
         }
         return id;
     }
@@ -82,7 +107,7 @@ public final class SectionSlotTable {
         int previousLastId = --count;
         pos2id[sectionPos] = (short) -1;
         id2pos[removedId] = (short) -1;
-        invalidateBoundsAfterRemoval(sectionPos);
+        updateBoundsAfterRemoval(sectionPos);
 
         if (previousLastId == removedId) {
             return new Removal(removedId, -1, -1, -1);
@@ -148,6 +173,7 @@ public final class SectionSlotTable {
 
     public void verifyIntegrity() {
         int occupied = 0;
+        short[] expectedCounts = new short[COUNT_SIZE];
         for (int pos = 0; pos < CAPACITY; pos++) {
             int id = pos2id[pos];
             if (id == -1) {
@@ -157,6 +183,9 @@ public final class SectionSlotTable {
             if (id < 0 || id >= count || id2pos[id] != pos) {
                 throw new IllegalStateException("Invalid position/id mapping at position " + pos);
             }
+            expectedCounts[pos & 7]++;
+            expectedCounts[Y_COUNT_OFFSET + (pos >>> 6)]++;
+            expectedCounts[Z_COUNT_OFFSET + ((pos >>> 3) & 7)]++;
         }
         for (int id = 0; id < CAPACITY; id++) {
             int pos = id2pos[id];
@@ -170,61 +199,97 @@ public final class SectionSlotTable {
         if (occupied != count) {
             throw new IllegalStateException("Dense count does not match occupied positions");
         }
+        if (!Arrays.equals(expectedCounts, coordinateCounts)) {
+            throw new IllegalStateException("Spatial occupancy counters do not match section mappings");
+        }
     }
 
-    private void invalidateBoundsAfterRemoval(int sectionPos) {
-        if (!boundsValid) {
-            return;
-        }
-        if (count == 0) {
-            boundsValid = false;
-            return;
-        }
+    private void updateBoundsAfterRemoval(int sectionPos) {
         int x = sectionPos & 7;
         int y = sectionPos >>> 6;
         int z = (sectionPos >>> 3) & 7;
-        if (x == minX || x == maxX || y == minY || y == maxY || z == minZ || z == maxZ) {
-            boundsValid = false;
+        coordinateCounts[x]--;
+        coordinateCounts[Y_COUNT_OFFSET + y]--;
+        coordinateCounts[Z_COUNT_OFFSET + z]--;
+
+        if (count == 0) {
+            resetBounds();
+            return;
+        }
+        if (xBoundsValid && (x == minX || x == maxX)) {
+            xBoundsValid = false;
+        }
+        if (yBoundsValid && (y == minY || y == maxY)) {
+            yBoundsValid = false;
+        }
+        if (zBoundsValid && (z == minZ || z == maxZ)) {
+            zBoundsValid = false;
         }
     }
 
     private void ensureBounds() {
-        if (boundsValid) {
-            return;
-        }
         if (count == 0) {
-            minX = maxX = minY = maxY = minZ = maxZ = 0;
-            boundsValid = true;
+            resetBounds();
             return;
         }
-
-        int newMinX = 7;
-        int newMaxX = 0;
-        int newMinY = 3;
-        int newMaxY = 0;
-        int newMinZ = 7;
-        int newMaxZ = 0;
-        for (int pos = 0; pos < CAPACITY; pos++) {
-            if (pos2id[pos] == -1) {
-                continue;
-            }
-            int x = pos & 7;
-            int y = pos >>> 6;
-            int z = (pos >>> 3) & 7;
-            newMinX = Math.min(newMinX, x);
-            newMaxX = Math.max(newMaxX, x);
-            newMinY = Math.min(newMinY, y);
-            newMaxY = Math.max(newMaxY, y);
-            newMinZ = Math.min(newMinZ, z);
-            newMaxZ = Math.max(newMaxZ, z);
+        if (!xBoundsValid) {
+            recomputeXBounds();
         }
-        minX = newMinX;
-        maxX = newMaxX;
-        minY = newMinY;
-        maxY = newMaxY;
-        minZ = newMinZ;
-        maxZ = newMaxZ;
-        boundsValid = true;
+        if (!yBoundsValid) {
+            recomputeYBounds();
+        }
+        if (!zBoundsValid) {
+            recomputeZBounds();
+        }
+    }
+
+    private void recomputeXBounds() {
+        int newMin = X_SIZE - 1;
+        int newMax = 0;
+        for (int x = 0; x < X_SIZE; x++) {
+            if (coordinateCounts[x] != 0) {
+                newMin = Math.min(newMin, x);
+                newMax = Math.max(newMax, x);
+            }
+        }
+        minX = newMin;
+        maxX = newMax;
+        xBoundsValid = true;
+    }
+
+    private void recomputeYBounds() {
+        int newMin = Y_SIZE - 1;
+        int newMax = 0;
+        for (int y = 0; y < Y_SIZE; y++) {
+            if (coordinateCounts[Y_COUNT_OFFSET + y] != 0) {
+                newMin = Math.min(newMin, y);
+                newMax = Math.max(newMax, y);
+            }
+        }
+        minY = newMin;
+        maxY = newMax;
+        yBoundsValid = true;
+    }
+
+    private void recomputeZBounds() {
+        int newMin = Z_SIZE - 1;
+        int newMax = 0;
+        for (int z = 0; z < Z_SIZE; z++) {
+            if (coordinateCounts[Z_COUNT_OFFSET + z] != 0) {
+                newMin = Math.min(newMin, z);
+                newMax = Math.max(newMax, z);
+            }
+        }
+        minZ = newMin;
+        maxZ = newMax;
+        zBoundsValid = true;
+    }
+
+    private void resetBounds() {
+        minX = maxX = minY = maxY = minZ = maxZ = 0;
+        xBoundsValid = true;
+        yBoundsValid = true;
+        zBoundsValid = true;
     }
 
     private static void checkPosition(int sectionPos) {
