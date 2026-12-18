@@ -67,6 +67,8 @@ dependencies {
     modImplementation(fabricApi.module("fabric-rendering-fluids-v1", project.fabric_version))
     modImplementation(fabricApi.module("fabric-renderer-api-v1", project.fabric_version))
     modImplementation(fabricApi.module("fabric-resource-loader-v0", project.fabric_version))
+    // Lithium uses Transfer API only when the optional module is installed.
+    modCompileOnly(fabricApi.module("fabric-transfer-api-v1", project.fabric_version))
     // Экспериментальный модуль, которого может не быть в стабильном fabric-api
     modImplementation "net.fabricmc.fabric-api:fabric-rendering-data-attachment-v1:0.3.40+73761d2e3b"
 
