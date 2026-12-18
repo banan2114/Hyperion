@@ -13,6 +13,7 @@ import org.lwjgl.system.MemoryUtil;
 import java.util.ArrayDeque;
 import java.util.BitSet;
 import java.util.function.Consumer;
+import java.util.function.LongConsumer;
 
 // 8x4x8 sections per region.
 public class RegionManager {
@@ -398,6 +399,15 @@ public class RegionManager {
 
     public boolean regionExists(int regionId) {
         return regionId >= 0 && regionId < regions.length && this.regions[regionId] != null;
+    }
+
+    /** Visits each occupied section key without mutating the dense-id table. */
+    public void forEachSectionKey(int regionId, LongConsumer consumer) {
+        Region region = requireRegion(regionId);
+        for (int denseId = 0; denseId < region.sections.size(); denseId++) {
+            int sectionPos = region.sections.getSectionPos(denseId);
+            consumer.accept(sectionKey(region, sectionPos));
+        }
     }
 
     public boolean isRegionVisible(Viewport frustum, int regionId) {

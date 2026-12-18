@@ -649,7 +649,10 @@ public class RenderPipeline {
     }
 
     void enqueueRegionSort(int regionId) {
-        if (regionId < 0 || regionId >= this.regionSortList.length || this.regionSortMembership.get(regionId)) {
+        if (regionId < 0 || regionId >= this.regionSortList.length
+                || this.regionSortMembership.get(regionId)
+                || Hyperion.config.translucency_sorting_level == TranslucencySortingLevel.NONE
+                || !this.sectionManager.hasTranslucentSections(regionId)) {
             return;
         }
         this.regionSortMembership.set(regionId);
