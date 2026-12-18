@@ -78,6 +78,81 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Verify packaged mod and tests
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import json
+          import xml.etree.ElementTree as ET
+          import zipfile
+
+          jar_path = Path("build/libs/hyperion-1.6.0.jar")
+          assert jar_path.is_file(), f"missing packaged mod: {jar_path}"
+          with zipfile.ZipFile(jar_path) as jar:
+              names = set(jar.namelist())
+              required = {
+                  "fabric.mod.json",
+                  "lithium.mixins.json",
+                  "lithium-fabric.mixins.json",
+                  "hyperion.accesswidener",
+                  "assets/lithium/lithium-mixin-config-default.properties",
+                  "assets/lithium/lithium-mixin-config-dependencies.properties",
+                  "net/caffeinemc/mods/lithium/common/LithiumMod.class",
+                  "net/caffeinemc/mods/lithium/fabric/LithiumFabricMod.class",
+                  "net/caffeinemc/mods/lithium/mixin/minimal_nonvanilla/collisions/empty_space/BitSetDiscreteVoxelShapeAccessor.class",
+                  "dev/hyperion/mem/mixin/accessors/BitSetDVSAccess.class",
+              }
+              assert not required - names, f"missing JAR entries: {sorted(required - names)}"
+              experimental = sorted(name for name in names if "/experimental/" in name)
+              assert not experimental, f"experimental classes packaged: {experimental}"
+
+              common = json.loads(jar.read("lithium.mixins.json"))
+              fabric = json.loads(jar.read("lithium-fabric.mixins.json"))
+              common_entries = common.get("mixins", []) + common.get("client", []) + common.get("server", [])
+              fabric_entries = fabric.get("mixins", []) + fabric.get("client", []) + fabric.get("server", [])
+              assert len(common_entries) == 230, len(common_entries)
+              assert len(fabric_entries) == 6, len(fabric_entries)
+              assert not any("experimental" in entry for entry in common_entries + fabric_entries)
+
+              metadata = json.loads(jar.read("fabric.mod.json"))
+              assert metadata["custom"]["lithium:version"] == "0.15.4+mc1.21.1"
+              assert metadata["entrypoints"]["main"] == ["net.caffeinemc.mods.lithium.fabric.LithiumFabricMod"]
+              assert "lithium.mixins.json" in metadata["mixins"]
+              assert "lithium-fabric.mixins.json" in metadata["mixins"]
+
+              services = {
+                  "net.caffeinemc.mods.lithium.common.services.PlatformMappingInformation": "net.caffeinemc.mods.lithium.fabric.FabricMappingInformation",
+                  "net.caffeinemc.mods.lithium.common.services.PlatformMixinOverrides": "net.caffeinemc.mods.lithium.fabric.FabricMixinOverrides",
+                  "net.caffeinemc.mods.lithium.common.services.PlatformModCompat": "net.caffeinemc.mods.lithium.fabric.FabricModCompat",
+                  "net.caffeinemc.mods.lithium.common.services.PlatformRuntimeInformation": "net.caffeinemc.mods.lithium.fabric.FabricRuntimeInformation",
+              }
+              for service, provider in services.items():
+                  path = "META-INF/services/" + service
+                  assert path in names, path
+                  assert jar.read(path).decode().strip() == provider, path
+
+              widener = jar.read("hyperion.accesswidener").decode()
+              lithium_aw = widener.split("# === Lithium 0.15.4", 1)[1]
+              directives = [line for line in lithium_aw.splitlines() if line.strip() and not line.lstrip().startswith("#")]
+              assert len(directives) == 22, len(directives)
+              assert b"lithium$getStorage" in jar.read("net/caffeinemc/mods/lithium/common/shapes/VoxelShapeHelper.class")
+              assert b"lithium$getStorage" in jar.read("net/caffeinemc/mods/lithium/mixin/minimal_nonvanilla/collisions/empty_space/BitSetDiscreteVoxelShapeAccessor.class")
+              assert b"getStorage" in jar.read("dev/hyperion/mem/mixin/accessors/BitSetDVSAccess.class")
+              print(f"Packaged JAR OK: {len(names)} entries, 230 common + 6 Fabric mixin entries, 22 Lithium AW directives")
+
+          result_files = sorted(Path("build/test-results/test").glob("TEST-*.xml"))
+          assert result_files, "no JUnit XML results found"
+          tests = failures = errors = skipped = 0
+          for result_file in result_files:
+              suite = ET.parse(result_file).getroot()
+              tests += int(suite.attrib.get("tests", 0))
+              failures += int(suite.attrib.get("failures", 0))
+              errors += int(suite.attrib.get("errors", 0))
+              skipped += int(suite.attrib.get("skipped", 0))
+          assert failures == 0 and errors == 0, (failures, errors)
+          print(f"JUnit XML OK: {tests} tests, {failures} failures, {errors} errors, {skipped} skipped")
+          PY
+
       - name: Upload mod jar
         uses: actions/upload-artifact@v4
         with:

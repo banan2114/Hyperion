@@ -49,6 +49,8 @@ Supported scope is the Minecraft client with the integrated server. Dedicated
 server support is not claimed. Experimental Lithium modules are intentionally
 not a fallback or partial compatibility port.
 
-CI must compile and test the integrated source set. Runtime/FPS validation on a
-real Minecraft client is still required; no FPS result is inferred from this
-source integration.
+CI compiles and tests the integrated source set, then inspects the packaged
+JAR for the stable Lithium classes/resources, filtered mixin configs, service
+providers, access-widener directives, and the split shape accessor. Runtime/FPS
+validation on a real Minecraft client is still required; a successful JAR build
+or artifact check is not a runtime or FPS result.
