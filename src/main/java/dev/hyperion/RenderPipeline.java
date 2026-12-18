@@ -10,6 +10,7 @@ import dev.hyperion.gl.buffers.IDeviceMappedBuffer;
 import dev.hyperion.managers.RegionManager;
 import dev.hyperion.managers.RegionVisibilityTracker;
 import dev.hyperion.managers.SectionManager;
+import dev.hyperion.managers.VisibilityLayout;
 import dev.hyperion.mixin.minecraft.TextureAtlasAccessor;
 import dev.hyperion.sodiumCompat.ShaderLoader;
 import dev.hyperion.renderers.*;
