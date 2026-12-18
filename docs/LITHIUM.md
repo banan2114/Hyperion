@@ -39,6 +39,9 @@ upstream itself disables by default. User overrides are read from
   prevent duplicate mixin application.
 - The existing Hyperion Noisium worldgen fast path uses its Lithium-compatible
   variant, including `recalcBlockCounts()` after direct palette writes.
+- The Lithium `BitSetDiscreteVoxelShape` storage accessor is named
+  `lithium$getStorage`, avoiding a duplicate accessor with Hyperion's
+  `BitSetDVSAccess.getStorage()` while preserving both shape-optimization paths.
 
 ## Scope and validation
 

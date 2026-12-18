@@ -104,7 +104,7 @@ public class VoxelShapeHelper {
         bitSetVoxelSet.fill(xSize, ySize, zSize);
         //Clear the values have just written, but without updating min/max x, y, z values. The voxelSet is empty
         // but has the correct min/max values after this
-        BitSet bitSet = ((BitSetDiscreteVoxelShapeAccessor) (Object) bitSetVoxelSet).getStorage();
+        BitSet bitSet = ((BitSetDiscreteVoxelShapeAccessor) (Object) bitSetVoxelSet).lithium$getStorage();
         bitSet.clear();
 
         //Add all points inside the collidingShape, remove all points in other boxes afterward

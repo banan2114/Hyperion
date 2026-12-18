@@ -9,6 +9,6 @@ import java.util.BitSet;
 @Mixin(BitSetDiscreteVoxelShape.class)
 public interface BitSetDiscreteVoxelShapeAccessor {
 
-    @Accessor
-    BitSet getStorage();
+    @Accessor("storage")
+    BitSet lithium$getStorage();
 }
