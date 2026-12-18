@@ -1,0 +1,21 @@
+{
+  "required": true,
+  "package": "dev.hyperion.mem.mixin",
+  "compatibilityLevel": "JAVA_17",
+  "plugin": "dev.hyperion.HyperionMixinPlugin",
+  "mixins": [
+    "accessors.ArrayVSAccess",
+    "accessors.BitSetDVSAccess",
+    "accessors.DiscreteVSAccess",
+    "accessors.SliceShapeAccess",
+    "accessors.SubShapeAccess",
+    "accessors.VoxelShapeAccess",
+    "blockstatecache.BlockStateBaseMixin",
+    "blockstatecache.BlockStateCacheMixin",
+    "datacomponents.PatchedDataComponentMapMixin",
+    "fastmap.FastMapStateHolderMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

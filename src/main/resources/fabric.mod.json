@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "id": "hyperion",
+  "version": "${version}",
+  "custom": {
+    "commit": "${commit}",
+    "buildtime": "${buildtime}"
+  },
+  "name": "Hyperion",
+  "description": "GPU-driven terrain renderer for Sodium: mesh shaders, GPU occlusion culling and indirect draws. Fork of Nvidium with own improvements.",
+  "authors": [
+    "Cortex (original Nvidium)",
+    "Hyperion Team"
+  ],
+  "contributors": [
+    "Drouarb"
+  ],
+  "contact": {},
+  "license": "LGPL-3.0",
+  "icon": "assets/hyperion/hyperion.png",
+  "environment": "client",
+  "entrypoints": {},
+  "accessWidener": "hyperion.accesswidener",
+  "mixins": [
+    "hyperion.mixins.json",
+    "hyperion.mem.mixins.json",
+    "hyperion.exit.mixins.json",
+    "hyperion.worldgen.mixins.json",
+    "hyperion.ui.mixins.json"
+  ],
+  "depends": {
+    "fabricloader": ">=0.15",
+    "minecraft": ["1.21", "1.21.1"],
+    "sodium": "=0.6.13"
+  }
+}

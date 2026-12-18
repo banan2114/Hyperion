@@ -1,0 +1,84 @@
+plugins {
+    id 'fabric-loom' version '1.8.13'
+}
+
+// Hyperion build: git commit hash в fabric.mod.json, с фолбэком если git недоступен
+def gitCommitHash = {
+    try {
+        def stdout = new ByteArrayOutputStream()
+        exec {
+            commandLine 'git', 'rev-parse', '--short', 'HEAD'
+            standardOutput = stdout
+            errorOutput = new ByteArrayOutputStream()
+        }
+        def hash = stdout.toString().trim()
+        return hash.isEmpty() ? "local" : hash
+    } catch (Exception ignored) {
+        return "local"
+    }
+}
+def buildtime = System.currentTimeSeconds()
+
+version = project.mod_version
+group = project.maven_group
+
+loom {
+    // Access widener: шире приватные API ванильных классов для FastUI
+    accessWidenerPath = file("src/main/resources/hyperion.accesswidener")
+    mixin {
+        // Современный режим (как у Sodium): loom сам переписывает все
+        // миксин-аннотации (@Overwrite, @Shadow, method=, @Mixin targets)
+        // при remapJar — legacy AP не генерирует записи для @Overwrite/@Shadow.
+        useLegacyMixinAp.set(false)
+    }
+}
+
+processResources {
+    inputs.properties("version": project.version, "commit": gitCommitHash(), "buildtime": buildtime)
+    filesMatching("fabric.mod.json") {
+        expand "commit": gitCommitHash(), "version": project.version, "buildtime": buildtime
+    }
+}
+
+repositories {
+    exclusiveContent {
+        forRepository {
+            maven {
+                name = "Modrinth"
+                url = "https://api.modrinth.com/maven"
+            }
+        }
+        filter {
+            includeGroup "maven.modrinth"
+        }
+    }
+}
+
+dependencies {
+    minecraft "com.mojang:minecraft:${project.minecraft_version}"
+    mappings loom.officialMojangMappings()
+
+    modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
+
+    // Только нужные модули Fabric API (как у оригинила) — полный fabric-api
+    // даёт 51 модуль для remap и убивает память на этой машине (2 ГБ)
+    modImplementation(fabricApi.module("fabric-api-base", project.fabric_version))
+    modImplementation(fabricApi.module("fabric-block-view-api-v2", project.fabric_version))
+    modImplementation(fabricApi.module("fabric-rendering-fluids-v1", project.fabric_version))
+    modImplementation(fabricApi.module("fabric-renderer-api-v1", project.fabric_version))
+    modImplementation(fabricApi.module("fabric-resource-loader-v0", project.fabric_version))
+    // Экспериментальный модуль, которого может не быть в стабильном fabric-api
+    modImplementation "net.fabricmc.fabric-api:fabric-rendering-data-attachment-v1:0.3.40+73761d2e3b"
+
+    modImplementation "maven.modrinth:sodium:mc1.21.1-0.6.13-fabric"
+    modCompileOnly "maven.modrinth:iris:1.8.8+1.21.1-fabric"
+}
+
+tasks.withType(JavaCompile).configureEach {
+    it.options.release = 21
+    it.options.encoding = "UTF-8"
+}
+
+base {
+    archivesName = project.archives_base_name
+}

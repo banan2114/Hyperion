@@ -1,0 +1,41 @@
+{
+  "required": true,
+  "package": "dev.hyperion.ui.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "accessors.GuiGraphicsAccessor",
+    "core.MixinDebugHud",
+    "core.MixinGameRenderer",
+    "core.MixinGlDebug",
+    "core.MixinRenderLayer",
+    "core.MixinTextureManager",
+    "core.MixinVertexConsumerProvider",
+    "core.MixinWindow",
+    "core.compat.MixinGameRendererResourcePackConflict",
+    "core.compat.MixinTextDisplayEntityRenderer",
+    "core.compat.iris.MixinIris_ShadowRenderer",
+    "core.compat.rei.MixinRei_BatchedEntryRendererManager",
+    "core.compat.rei.MixinRei_EntryDefinition_EntryRenderer",
+    "font.MixinGlyphAtlasTexture",
+    "hud.MixinGameRenderer",
+    "hud.MixinItemRenderer",
+    "hud.MixinLayeredDrawer",
+    "hud.compat.MixinBufferRenderer",
+    "hud.compat.MixinDebugHud",
+    "hud.compat.MixinDrawContext",
+    "hud.compat.MixinFramebuffer",
+    "hud.compat.MixinRenderSystem",
+    "hud.compat.appleskin.MixinAppleSkin_HUDOverlayHandler",
+    "hud.compat.journeymap.MixinJourneyMap_MiniMap",
+    "hud.compat.xaerominimap.MixinXaerosMinimap_ClientEvents",
+    "hud.consumer.MixinDrawContext",
+    "map.MixinMapRenderer",
+    "map.MixinMapRenderer_MapTexture",
+    "text.MixinTextRenderer_Drawer",
+    "upload.MixinVertexBuffer"
+  ],
+  "client": [],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

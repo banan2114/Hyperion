@@ -1,0 +1,60 @@
+# Hyperion — NOTICE (LGPL-3.0 attribution)
+
+Hyperion is a fork of the Nvidium mod.
+
+Original project: Nvidium
+  Author:  Cortex (MCRcortex)
+  Contributors: Drouarb
+  Source:  https://github.com/MCRcortex/nvidium
+  License: LGPL-3.0 (see LICENSE.txt)
+
+This project is licensed under the GNU Lesser General Public License v3.0,
+inherited from the original Nvidium project.
+
+Changes made in this fork (Hyperion):
+  - Full rebrand: mod id, packages (me.cortex.nvidium -> dev.hyperion),
+    class names, assets and resource locations renamed to Hyperion.
+  - Rewritten build configuration (Loom 1.8.13, official Mojang mappings
+    without Parchment, plain Fabric API coordinates, guarded git hash
+    extraction, memory-safe Gradle settings).
+  - Rewritten capability detection with a detailed per-extension diagnostic
+    report (GL renderer/vendor logging, explicit list of missing features).
+  - MERGED with the MoreFPS mod (same author, MIT license): all vanilla-side
+    frame optimizations are now part of this mod under the "boost" config
+    section (particle budget/distance, entity and block-entity render distance
+    caps, animation throttling, entity shadow disabling), including their own
+    mixins under dev.hyperion.mixin.boost and a Sodium options GUI tab.
+  - Added a first-run config save (defaults are written to
+    config/hyperion-config.json so all options are visible immediately).
+  - Ported memory optimizations from FerriteCore (MIT, copyright malte0811,
+    github.com/malte0811/FerriteCore, branch 1.21.1): FastMap blockstate
+    neighbour lookup, blockstate cache deduplication and data component patch
+    compression. Automatically disabled when the real FerriteCore mod is
+    installed (HyperionMixinPlugin); includes the StateHolder.values field
+    type rewrite from FerriteMixinConfig.
+  - Ported spawn chunk skipping from Ksyxis (MIT, copyright VidTu,
+    github.com/VidTu/Ksyxis): spawn chunks are no longer loaded on world
+    join. Automatically disabled when the real Ksyxis mod is installed.
+    Config: skip_spawn_chunks.
+  - Ported background world saving from FastQuit (MIT, copyright
+    KingContaria/contaria, github.com/KingContaria/FastQuit): leaving a
+    singleplayer world returns to the title screen immediately while the
+    world keeps saving in the background; saves are awaited on game exit
+    and crash. Automatically disabled when the real FastQuit mod is
+    installed. Config: fast_exit*.
+  - Ported world generation optimizations from Noisium (LGPL-3.0, copyright
+    Steveplays28, github.com/coredex-source/noisium): direct palette writes
+    during noise population, biome fill axis order and faster section
+    locking. Automatically disabled when the real Noisium mod is installed;
+    uses a Lithium-compatible variant when Lithium is present.
+  - Metadata, README and documentation updated for this fork.
+
+All original copyright notices in LICENSE.txt are preserved.
+If you modify Hyperion further, state your changes and keep this notice.
+
+FastUI (dev.hyperion.ui.*) is a port of ImmediatelyFast:
+  https://github.com/RaphiMC/ImmediatelyFast
+  Copyright (c) RK_01/RaphiMC and contributors
+  License: LGPL-3.0-only (see LICENSE.txt)
+  Ported with modifications; automatically disabled when the real
+  ImmediatelyFast mod is installed.
