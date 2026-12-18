@@ -285,7 +285,7 @@ public class RegionManager {
             data |= to << 18;
             MemoryUtil.memPutInt(ptr, data);
 
-            long movedKey = sectionKey(region, removal.movedSectionPos());
+            long movedKey = SectionKeyUtils.sectionKey(region.rx, region.ry, region.rz, removal.movedSectionPos());
             int oldPackedId = (region.id << 8) | from;
             int newPackedId = (region.id << 8) | to;
             this.sectionMoveListener.onSectionMoved(movedKey, oldPackedId, newPackedId);
@@ -404,10 +404,7 @@ public class RegionManager {
     /** Fills occupied section keys without mutating the dense-id table. */
     public void collectSectionKeys(int regionId, LongArrayList keys) {
         Region region = requireRegion(regionId);
-        for (int denseId = 0; denseId < region.sections.size(); denseId++) {
-            int sectionPos = region.sections.getSectionPos(denseId);
-            keys.add(sectionKey(region, sectionPos));
-        }
+        SectionKeyUtils.collectSectionKeys(region.sections, region.rx, region.ry, region.rz, keys);
     }
 
     public boolean isRegionVisible(Viewport frustum, int regionId) {
@@ -477,13 +474,6 @@ public class RegionManager {
             throw new IllegalStateException("Region does not exist: " + regionId);
         }
         return this.regions[regionId];
-    }
-
-    private static long sectionKey(Region region, int sectionPos) {
-        int x = (region.rx << 3) + (sectionPos & 7);
-        int y = (region.ry << 2) + (sectionPos >>> 6);
-        int z = (region.rz << 3) + ((sectionPos >>> 3) & 7);
-        return SectionPos.asLong(x, y, z);
     }
 
     private static class Region {

@@ -2,6 +2,9 @@ package dev.hyperion.managers;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.Arrays;
+import java.util.Random;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 class TranslucencyRegionTrackerTest {
@@ -46,5 +49,50 @@ class TranslucencyRegionTrackerTest {
         assertTrue(tracker.hasTranslucentSections(2));
         tracker.clear();
         assertFalse(tracker.hasTranslucentSections(2));
+    }
+
+    @Test
+    void randomizedUpdatesMatchNaiveSectionTotals() {
+        final int regions = 8;
+        final int sectionsPerRegion = 12;
+        for (int seed = 0; seed < 12; seed++) {
+            Random random = new Random(seed);
+            TranslucencyRegionTracker tracker = new TranslucencyRegionTracker(regions);
+            int[][] sections = new int[regions][sectionsPerRegion];
+
+            for (int step = 0; step < 400; step++) {
+                int region = random.nextInt(regions);
+                int section = random.nextInt(sectionsPerRegion);
+                int operation = random.nextInt(10);
+                if (operation < 6) {
+                    int oldCount = sections[region][section];
+                    int newCount = random.nextInt(40);
+                    tracker.update(region, oldCount, newCount);
+                    sections[region][section] = newCount;
+                } else if (operation < 9) {
+                    int oldCount = sections[region][section];
+                    tracker.remove(region, oldCount);
+                    sections[region][section] = 0;
+                } else {
+                    tracker.clearRegion(region);
+                    Arrays.fill(sections[region], 0);
+                }
+
+                for (int r = 0; r < regions; r++) {
+                    int expected = 0;
+                    for (int count : sections[r]) {
+                        expected += count;
+                    }
+                    String message = "seed " + seed + ", step " + step + ", region " + r;
+                    assertEquals(expected, tracker.getQuadCount(r), message);
+                    assertEquals(expected > 0, tracker.hasTranslucentSections(r), message);
+                }
+            }
+
+            tracker.clear();
+            for (int region = 0; region < regions; region++) {
+                assertEquals(0, tracker.getQuadCount(region));
+            }
+        }
     }
 }
