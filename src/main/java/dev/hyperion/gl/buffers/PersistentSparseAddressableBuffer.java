@@ -82,7 +82,7 @@ public class PersistentSparseAddressableBuffer extends GlObject implements IDevi
         return (int) (size / PAGE_SIZE);
     }
 
-    private int[] pageRange(long address, long length) {
+    private long pageRange(long address, long length) {
         if (address < 0 || length <= 0 || address > size || length > size - address) {
             throw new IllegalArgumentException("Sparse page range is outside the buffer");
         }
@@ -91,7 +91,10 @@ public class PersistentSparseAddressableBuffer extends GlObject implements IDevi
         if (last >= totalPages()) {
             throw new IllegalArgumentException("Sparse page range is outside the buffer");
         }
-        return new int[]{(int) first, (int) (last - first + 1)};
+        long count = last - first + 1;
+        // Pack first/count instead of allocating a two-element array for every
+        // sparse allocation or deallocation.
+        return (first << 32) | count;
     }
 
     private void allocatePages(int page, int pageCount) {
@@ -218,16 +221,16 @@ public class PersistentSparseAddressableBuffer extends GlObject implements IDevi
         if (size <= 0) {
             return;
         }
-        int[] range = pageRange(addr, size);
-        allocatePages(range[0], range[1]);
+        long range = pageRange(addr, size);
+        allocatePages((int) (range >>> 32), (int) range);
     }
 
     public void deallocate(long addr, long size) {
         if (size <= 0) {
             return;
         }
-        int[] range = pageRange(addr, size);
-        deallocatePages(range[0], range[1]);
+        long range = pageRange(addr, size);
+        deallocatePages((int) (range >>> 32), (int) range);
     }
 
     @Override

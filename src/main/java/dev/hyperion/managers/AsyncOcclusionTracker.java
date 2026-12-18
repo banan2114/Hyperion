@@ -13,6 +13,7 @@ import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.SectionPos;
 import net.minecraft.util.Mth;
 import net.minecraft.world.level.Level;
 import org.jetbrains.annotations.Nullable;
@@ -50,7 +51,7 @@ public class AsyncOcclusionTracker {
     private int visibleGeometryCount;
 
     private Viewport visitorViewport;
-    private BlockPos visitorChunkCoord;
+    private SectionPos visitorChunkCoord;
     private List<RenderSection> visitorChunkUpdates;
     private List<RenderSection> visitorBlockEntitySections;
     private Set<TextureAtlasSprite> visitorAnimatedSprites;
@@ -162,7 +163,7 @@ public class AsyncOcclusionTracker {
         boolean checkBlockEntities = (flags & (1 << RenderSectionFlags.HAS_BLOCK_ENTITIES)) != 0;
         boolean checkAnimatedSprites = visitorAnimatedSprites != null
                 && (flags & (1 << RenderSectionFlags.HAS_ANIMATED_SPRITES)) != 0;
-        BlockPos position = checkBlockEntities || checkAnimatedSprites ? section.getPosition() : null;
+        SectionPos position = checkBlockEntities || checkAnimatedSprites ? section.getPosition() : null;
         if (checkBlockEntities && position.closerThan(visitorChunkCoord, 33)) {
             visitorBlockEntitySections.add(section);
         }

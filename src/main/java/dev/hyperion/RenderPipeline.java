@@ -148,6 +148,7 @@ public class RenderPipeline {
     }
 
     private final Statistics stats;
+    private final DownloadTaskStream.IDownloadFinishedCallback statisticsCallback = this::readStatistics;
     private final FrameTimeProfiler primaryFrameTimeProfiler = new FrameTimeProfiler(100);
     private final FrameTimeProfiler transluscentFrameTimeProfiler = new FrameTimeProfiler(100);
 
@@ -698,6 +699,13 @@ public class RenderPipeline {
         glClearNamedBufferSubData(regionVisibility.getId(), GL_R8UI, rid, 1, GL_RED_INTEGER, GL_UNSIGNED_BYTE, new int[]{(byte)(1)});
     }*/
 
+    private void readStatistics(long addr) {
+        stats.regionCount = MemoryUtil.memGetInt(addr);
+        stats.sectionCount = MemoryUtil.memGetInt(addr + 4);
+        stats.quadCount = MemoryUtil.memGetInt(addr + 8);
+        stats.cullCount = MemoryUtil.memGetInt(addr + 12);
+    }
+
     //Translucency is rendered in a very cursed and incorrect way
     // it hijacks the unassigned indirect command dispatch and uses that to dispatch the translucent chunks as well
     public void renderTranslucent() {
@@ -731,12 +739,7 @@ public class RenderPipeline {
 
         //Download statistics
         if (Hyperion.config.statistics_level.ordinal() > StatisticsLoggingLevel.FRUSTUM.ordinal()){
-            downloadStream.download(statisticsBuffer, 0, 4*4, (addr)-> {
-                stats.regionCount = MemoryUtil.memGetInt(addr);
-                stats.sectionCount = MemoryUtil.memGetInt(addr+4);
-                stats.quadCount = MemoryUtil.memGetInt(addr+8);
-                stats.cullCount = MemoryUtil.memGetInt(addr+12);
-            });
+            downloadStream.download(statisticsBuffer, 0, 4*4, statisticsCallback);
         }
 
 
