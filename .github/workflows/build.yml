@@ -155,7 +155,7 @@ jobs:
               assert len(source_lithium_directives) == 22, len(source_lithium_directives)
               source_directives = aw_directives(source_aw)
               packaged_aw = jar.read("hyperion.accesswidener").decode()
-              assert packaged_aw.splitlines()[0].startswith("accessWidener v1 intermediary"), packaged_aw.splitlines()[0]
+              assert packaged_aw.splitlines()[0].split() == ["accessWidener", "v1", "intermediary"], packaged_aw.splitlines()[0]
               packaged_directives = aw_directives(packaged_aw)
               assert len(packaged_directives) == len(source_directives), (len(packaged_directives), len(source_directives))
               assert b"lithium$getStorage" in jar.read("net/caffeinemc/mods/lithium/common/shapes/VoxelShapeHelper.class")
