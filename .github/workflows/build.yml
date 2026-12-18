@@ -160,7 +160,10 @@ jobs:
               assert len(packaged_directives) == len(source_directives), (len(packaged_directives), len(source_directives))
               assert b"lithium$getStorage" in jar.read("net/caffeinemc/mods/lithium/common/shapes/VoxelShapeHelper.class")
               assert b"lithium$getStorage" in jar.read("net/caffeinemc/mods/lithium/mixin/minimal_nonvanilla/collisions/empty_space/BitSetDiscreteVoxelShapeAccessor.class")
-              assert b"getStorage" in jar.read("dev/hyperion/mem/mixin/accessors/BitSetDVSAccess.class")
+              dev_jar_path = Path("build/devlibs/hyperion-1.6.0-dev.jar")
+              assert dev_jar_path.is_file(), f"missing development mod: {dev_jar_path}"
+              with zipfile.ZipFile(dev_jar_path) as dev_jar:
+                  assert b"getStorage" in dev_jar.read("dev/hyperion/mem/mixin/accessors/BitSetDVSAccess.class")
               print(f"Packaged JAR OK: {len(names)} entries, 230 common + 6 Fabric mixin entries, {len(source_lithium_directives)} Lithium AW directives; {len(packaged_directives)} remapped directives")
 
           result_files = sorted(Path("build/test-results/test").glob("TEST-*.xml"))
