@@ -214,9 +214,15 @@ particles 0, shadows false.
 ## Сборка
 
 ```bash
-gradle build     # JDK 21 + интернет
+gradle build     # JDK 21 + интернет, также запускает unit-тесты
+gradle benchmark --args='500000 123456789'  # детерминированный CPU-бенчмарк
 # jar: build/libs/hyperion-1.1.0.jar
 ```
+
+Матрица runtime-совместимости и procedura GPU-измерений:
+[docs/RUNTIME_COMPATIBILITY.md](docs/RUNTIME_COMPATIBILITY.md) и
+[docs/BENCHMARK.md](docs/BENCHMARK.md). Успешная CI-сборка не заменяет проверку
+на реальном OpenGL context и замер FPS.
 
 ## Лицензия и атрибуция
 

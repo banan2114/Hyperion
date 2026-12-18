@@ -34,6 +34,7 @@ public class UploadingBufferStream {
     private final ObjectArrayList<UploadData> uploadList = new ObjectArrayList<>();
     private final Deque<UploadData> uploadDataPool = new ArrayDeque<>();
     private final LongArrayList flushList = new LongArrayList();
+    private boolean deleted;
 
     public UploadingBufferStream(RenderDevice device, long size) {
         this.allocationArena.setLimit(size);
@@ -68,6 +69,9 @@ public class UploadingBufferStream {
     }
 
     public long upload(Buffer buffer, long destOffset, long size) {
+        if (deleted) {
+            throw new IllegalStateException("Upload stream is deleted");
+        }
         if (size > Integer.MAX_VALUE || size == 0 || size < 0) {
             throw new IllegalArgumentException();
         }
@@ -77,8 +81,8 @@ public class UploadingBufferStream {
         if (destOffset < 0) {
             throw new IllegalStateException();
         }
-        if (destOffset+size > buffer.getSize()) {
-            throw new IllegalStateException();
+        if (destOffset > buffer.getSize() - size) {
+            throw new IllegalStateException("Destination range is outside the buffer");
         }
 
         long addr;
@@ -131,6 +135,9 @@ public class UploadingBufferStream {
 
 
     public void commit() {
+        if (deleted) {
+            throw new IllegalStateException("Upload stream is deleted");
+        }
         if (this.uploadList.isEmpty() && this.flushList.isEmpty()) {
             this.caddr = -1;
             this.offset = 0;
@@ -200,6 +207,9 @@ public class UploadingBufferStream {
     }
 
     public void tick() {
+        if (deleted) {
+            return;
+        }
         this.commit();
         if (!this.thisFrameAllocations.isEmpty()) {
             UploadFrame frame = this.framePool.poll();
@@ -233,9 +243,29 @@ public class UploadingBufferStream {
     }
 
     public void delete() {
+        if (deleted) {
+            return;
+        }
         TickableManager.remove(this);
+        // Submit anything still mapped, create its fence, and wait for every
+        // outstanding copy before deleting the persistent staging buffer.
+        this.commit();
+        this.tick();
+        while (!this.frames.isEmpty()) {
+            this.frames.peek().fence.await();
+            this.tick();
+        }
+        deleted = true;
         this.uploadBuffer.delete();
-        this.frames.forEach(frame->frame.fence.free());
+        this.frames.clear();
+        this.framePool.clear();
+        this.thisFrameAllocations.clear();
+        this.flushList.clear();
+        for (int i = 0; i < this.uploadList.size(); i++) {
+            this.uploadList.get(i).target = null;
+            this.uploadDataPool.offer(this.uploadList.get(i));
+        }
+        this.uploadList.clear();
     }
 
     private static final class UploadFrame {

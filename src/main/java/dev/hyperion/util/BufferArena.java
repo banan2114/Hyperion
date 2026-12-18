@@ -50,23 +50,40 @@ public class BufferArena {
     }
 
     public int allocQuads(int quadCount) {
-        ensureBuffer();
+        if (quadCount <= 0) {
+            throw new IllegalArgumentException("Quad count must be positive");
+        }
         int addr = (int) segments.alloc(quadCount);
         if (addr == SegmentedManager.SIZE_LIMIT) {
             return addr;
         }
-        totalQuads += quadCount;
-        if (buffer instanceof PersistentSparseAddressableBuffer psab) {
-            psab.ensureAllocated(Integer.toUnsignedLong(addr) * 4L * vertexFormatSize, quadCount * 4L * vertexFormatSize);
+        try {
+            // Do not reserve a GPU buffer for an allocation which did not fit.
+            ensureBuffer();
+            if (buffer instanceof PersistentSparseAddressableBuffer psab) {
+                psab.ensureAllocated(Integer.toUnsignedLong(addr) * 4L * vertexFormatSize,
+                        quadCount * 4L * vertexFormatSize);
+            }
+        } catch (RuntimeException | Error e) {
+            segments.free(addr);
+            throw e;
         }
+        totalQuads += quadCount;
         return addr;
     }
 
     public void free(int addr) {
-        int count = segments.free(addr);
-        totalQuads -= count;
+        int count = (int) segments.getSize(addr);
+        // Deallocate GPU pages first. If that fails, the CPU allocation remains
+        // tracked and the failure is visible instead of causing a double free.
         if (buffer instanceof PersistentSparseAddressableBuffer psab) {
-            psab.deallocate(Integer.toUnsignedLong(addr) * 4L * vertexFormatSize, count * 4L * vertexFormatSize);
+            psab.deallocate(Integer.toUnsignedLong(addr) * 4L * vertexFormatSize,
+                    count * 4L * vertexFormatSize);
+        }
+        int freed = segments.free(addr);
+        totalQuads -= freed;
+        if (totalQuads < 0) {
+            throw new IllegalStateException("Arena quad count underflow");
         }
     }
 
@@ -80,6 +97,8 @@ public class BufferArena {
             this.buffer.delete();
             this.buffer = null;
         }
+        this.segments.clear();
+        this.totalQuads = 0;
     }
 
     public int getAllocatedMB() {

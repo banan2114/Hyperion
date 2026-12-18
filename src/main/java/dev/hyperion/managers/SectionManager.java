@@ -30,6 +30,8 @@ public class SectionManager {
     //Sections should be grouped and batched into sizes of the count of sections in a region
     private final RegionManager regionManager;
 
+    // Packed dense ids: (regionId << 8) | denseSectionSlot. Swap-remove updates
+    // this map through RegionManager's SectionMoveListener.
     private final Long2IntOpenHashMap section2id = new Long2IntOpenHashMap();
     private final Long2IntOpenHashMap section2terrain = new Long2IntOpenHashMap();
     private final Long2IntOpenHashMap section2index = new Long2IntOpenHashMap();
@@ -41,6 +43,7 @@ public class SectionManager {
     private final Long2ObjectOpenHashMap<int[]> translucencyQuadCounts = new Long2ObjectOpenHashMap<int[]>();
 
     private final RenderDevice device;
+    private final HyperionWorldRenderer worldRenderer;
 
     private final LongSet hiddenSectionKeys = new LongOpenHashSet();
 
@@ -49,6 +52,7 @@ public class SectionManager {
 
         this.device = device;
         this.uploadStream = uploadStream;
+        this.worldRenderer = worldRenderer;
 
         this.terrainAreana = new BufferArena(device, fallbackMemorySize, quadVertexSize);
         // A terrain quad occupies 4 * quadVertexSize bytes, while an index
@@ -63,6 +67,24 @@ public class SectionManager {
         this.section2index.defaultReturnValue(-1);
 
         this.translucencyQuadCounts.defaultReturnValue(null);
+
+        // A swap-remove changes only the dense id, not the world-space key.
+        // Keep the external map in sync and invalidate both visibility slots so
+        // temporal history cannot leak from the removed section to the moved one.
+        this.regionManager.setSectionMoveListener((key, oldId, newId) -> {
+            remapSectionId(this.section2id, key, oldId, newId);
+            if (this.worldRenderer != null) {
+                this.worldRenderer.invalidateSectionVisibility(oldId, newId);
+            }
+        });
+    }
+
+    static void remapSectionId(Long2IntOpenHashMap section2id, long key, int oldId, int newId) {
+        // Do not resurrect a mapping which was already deleted during region
+        // removal; only update the entry which still refers to the old slot.
+        if (oldId >= 0 && section2id.get(key) == oldId) {
+            section2id.put(key, newId);
+        }
     }
 
     public void uploadIndexBuffer(IntBuffer indexBuffer, int[] quadCountData, long upload) {
@@ -115,6 +137,10 @@ public class SectionManager {
 
             if (indexDataAddress == -1) {
                 indexDataAddress = this.translucencyIndexArena.allocQuads(idxBufferLength);
+                if (indexDataAddress == SegmentedManager.SIZE_LIMIT) {
+                    LOGGER.error("Translucency index arena is out of memory; skipping section sort data");
+                    return;
+                }
             }
 
             this.section2index.put(sectionKey, indexDataAddress);
@@ -198,6 +224,9 @@ public class SectionManager {
             sectionIdx = this.regionManager.allocateSection(
                     SectionPos.x(sectionKey), SectionPos.y(sectionKey), SectionPos.z(sectionKey));
             this.section2id.put(sectionKey, sectionIdx);
+            if (this.worldRenderer != null) {
+                this.worldRenderer.invalidateSectionVisibility(sectionIdx, sectionIdx);
+            }
         }
 
 
@@ -256,23 +285,32 @@ public class SectionManager {
 
     private void deleteSection(long sectionKey) {
         int sectionIdx = this.section2id.remove(sectionKey);
+        // Free arena entries even if another mapping is already inconsistent;
+        // otherwise a stale map entry leaks GPU memory permanently.
+        int terrainIndex = this.section2terrain.remove(sectionKey);
+        if (terrainIndex != -1) {
+            this.terrainAreana.free(terrainIndex);
+        }
+        int indexIdx = this.section2index.remove(sectionKey);
+        if (indexIdx != -1) {
+            this.translucencyIndexArena.free(indexIdx);
+        }
+        this.translucencyQuadCounts.remove(sectionKey);
         if (sectionIdx != -1) {
-            int terrainIndex = this.section2terrain.remove(sectionKey);
-            if (terrainIndex != -1) {
-                this.terrainAreana.free(terrainIndex);
-            }
-            int indexIdx = this.section2index.remove(sectionKey);
-            if (indexIdx != -1) {
-                this.translucencyIndexArena.free(indexIdx);
-            }
-            this.translucencyQuadCounts.remove(sectionKey);
-            //Clear the segment
             this.regionManager.removeSection(sectionIdx);
+            if (this.worldRenderer != null) {
+                this.worldRenderer.invalidateSectionVisibility(sectionIdx, sectionIdx);
+            }
         }
     }
 
     public void destroy() {
         this.regionManager.destroy();
+        this.section2id.clear();
+        this.section2terrain.clear();
+        this.section2index.clear();
+        this.translucencyQuadCounts.clear();
+        this.hiddenSectionKeys.clear();
         this.terrainAreana.delete();
         this.translucencyIndexArena.delete();
     }

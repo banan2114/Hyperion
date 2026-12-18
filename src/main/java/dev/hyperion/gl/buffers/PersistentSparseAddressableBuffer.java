@@ -2,6 +2,7 @@ package dev.hyperion.gl.buffers;
 
 import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap;
 import dev.hyperion.Hyperion;
+import dev.hyperion.gl.GlFence;
 import dev.hyperion.gl.GlObject;
 import dev.hyperion.util.TickableManager;
 import org.lwjgl.opengl.ARBSparseBuffer;
@@ -18,33 +19,44 @@ import static org.lwjgl.opengl.NVShaderBufferLoad.*;
 
 import java.util.BitSet;
 
+/** Sparse buffer with page refcounts and fence-delayed decommit. */
 public class PersistentSparseAddressableBuffer extends GlObject implements IDeviceMappedBuffer {
     public static long alignUp(long number, long alignment) {
+        if (number < 0 || alignment <= 0) {
+            throw new IllegalArgumentException("Invalid alignment");
+        }
         long delta = number % alignment;
-        return delta == 0?number: number + (alignment - delta);
+        if (delta == 0) {
+            return number;
+        }
+        return Math.addExact(number, alignment - delta);
     }
 
     public final long addr;
     public final long size;
 
-    //The reason the page size is now 1mb is cause the nv driver doesnt defrag the sparse allocations easily
-    // meaning smaller pages result in more fragmented memory and not happy for the driver
-    // 1mb seems to work well
-    public static final long PAGE_SIZE = 1<<20;//16
+    // One MiB pages are intentional: smaller pages fragment NVIDIA's sparse
+    // allocator and make deferred decommit more expensive.
+    public static final long PAGE_SIZE = 1 << 20;
 
     public PersistentSparseAddressableBuffer(long size) {
         super(glCreateBuffers());
-        if (!Hyperion.SUPPORTS_PERSISTENT_SPARSE_ADDRESSABLE_BUFFER) {
-            throw new IllegalStateException();
+        if (!Hyperion.SUPPORTS_PERSISTENT_SPARSE_ADDRESSABLE_BUFFER || size <= 0) {
+            glDeleteBuffers(id);
+            super.free0();
+            throw new IllegalStateException("Sparse buffers are not supported or size is invalid");
         }
         this.size = alignUp(size, PAGE_SIZE);
-        glNamedBufferStorage(id, size, GL_SPARSE_STORAGE_BIT_ARB);
+        glNamedBufferStorage(id, this.size, GL_SPARSE_STORAGE_BIT_ARB);
         long[] holder = new long[1];
         glMakeNamedBufferResidentNV(id, GL_READ_WRITE);
         glGetNamedBufferParameterui64vNV(id, GL_BUFFER_GPU_ADDRESS_NV, holder);
         addr = holder[0];
         if (addr == 0) {
-            throw new IllegalStateException();
+            glMakeNamedBufferNonResidentNV(id);
+            glDeleteBuffers(id);
+            super.free0();
+            throw new IllegalStateException("Could not make sparse buffer resident");
         }
         TickableManager.register(this);
     }
@@ -60,19 +72,38 @@ public class PersistentSparseAddressableBuffer extends GlObject implements IDevi
     }
 
     private final Int2IntOpenHashMap allocationCount = new Int2IntOpenHashMap();
-    // Zero-refcount pages stay resident for one frame. pendingRelease is
-    // moved to readyRelease at tick; ready pages are decommited at the next
-    // tick, after the draw commands which could still reference them.
+    // A zero-refcount page remains resident until a fence created after the
+    // draws which could reference it has signaled.
     private final BitSet pendingRelease = new BitSet();
     private final BitSet readyRelease = new BitSet();
+    private GlFence releaseFence;
+
+    private int totalPages() {
+        return (int) (size / PAGE_SIZE);
+    }
+
+    private int[] pageRange(long address, long length) {
+        if (address < 0 || length <= 0 || address > size || length > size - address) {
+            throw new IllegalArgumentException("Sparse page range is outside the buffer");
+        }
+        long first = address / PAGE_SIZE;
+        long last = (address + length - 1) / PAGE_SIZE;
+        if (last >= totalPages()) {
+            throw new IllegalArgumentException("Sparse page range is outside the buffer");
+        }
+        return new int[]{(int) first, (int) (last - first + 1)};
+    }
 
     private void allocatePages(int page, int pageCount) {
         if (pageCount <= 0) {
             return;
         }
+        if (page < 0 || page + pageCount > totalPages()) {
+            throw new IllegalArgumentException("Invalid sparse page range");
+        }
 
         // Commit only physically uncommitted pages. A deferred page is still
-        // resident, so reallocating it just cancels its pending decommit.
+        // resident, so reallocating it cancels its pending decommit.
         int commitStart = -1;
         for (int i = 0; i < pageCount; i++) {
             int currentPage = page + i;
@@ -81,6 +112,9 @@ public class PersistentSparseAddressableBuffer extends GlObject implements IDevi
             if (deferred) {
                 pendingRelease.clear(currentPage);
                 readyRelease.clear(currentPage);
+            }
+            if (count == Integer.MAX_VALUE) {
+                throw new IllegalStateException("Sparse page refcount overflow");
             }
             if (count == 0 && !deferred) {
                 if (commitStart < 0) {
@@ -103,13 +137,15 @@ public class PersistentSparseAddressableBuffer extends GlObject implements IDevi
         if (pageCount <= 0) {
             return;
         }
+        if (page < 0 || page + pageCount > totalPages()) {
+            throw new IllegalArgumentException("Invalid sparse page range");
+        }
 
         for (int i = 0; i < pageCount; i++) {
             int currentPage = page + i;
             int count = allocationCount.get(currentPage);
-            // Ignore a duplicate free instead of underflowing the refcount.
             if (count <= 0) {
-                continue;
+                throw new IllegalStateException("Duplicate sparse page deallocation at page " + currentPage);
             }
             int newCount = count - 1;
             allocationCount.put(currentPage, newCount);
@@ -128,7 +164,17 @@ public class PersistentSparseAddressableBuffer extends GlObject implements IDevi
     private void flushReadyReleases() {
         int first = readyRelease.nextSetBit(0);
         while (first >= 0) {
-            int end = readyRelease.nextClearBit(first);
+            if (allocationCount.get(first) != 0) {
+                // Defensive check for a stale marker: a live page is never
+                // decommited and must not be discarded from the refcount map.
+                readyRelease.clear(first);
+                first = readyRelease.nextSetBit(first + 1);
+                continue;
+            }
+            int end = first + 1;
+            while (end < totalPages() && readyRelease.get(end) && allocationCount.get(end) == 0) {
+                end++;
+            }
             doCommit(id, PAGE_SIZE * first, PAGE_SIZE * (end - first), false);
             for (int page = first; page < end; page++) {
                 allocationCount.remove(page);
@@ -139,14 +185,32 @@ public class PersistentSparseAddressableBuffer extends GlObject implements IDevi
     }
 
     public void tick() {
-        flushReadyReleases();
+        if (isFreed()) {
+            return;
+        }
+        if (releaseFence != null) {
+            if (!releaseFence.signaled()) {
+                return;
+            }
+            releaseFence.free();
+            releaseFence = null;
+            flushReadyReleases();
+        } else if (!readyRelease.isEmpty()) {
+            flushReadyReleases();
+        }
+
         if (!pendingRelease.isEmpty()) {
             readyRelease.or(pendingRelease);
             pendingRelease.clear();
+            // This fence is submitted after the current frame's draw commands.
+            // Decommit happens only after a later tick observes it signaled.
+            releaseFence = new GlFence();
         }
     }
 
     public int getPagesCommitted() {
+        // Zero-refcount pages remain in the map until their deferred decommit,
+        // so this is also the physical resident-page count during the delay.
         return allocationCount.size();
     }
 
@@ -154,18 +218,16 @@ public class PersistentSparseAddressableBuffer extends GlObject implements IDevi
         if (size <= 0) {
             return;
         }
-        int pstart = (int) (addr/PAGE_SIZE);
-        int pend   = (int) ((addr+size+PAGE_SIZE-1)/PAGE_SIZE);
-        allocatePages(pstart, pend-pstart);
+        int[] range = pageRange(addr, size);
+        allocatePages(range[0], range[1]);
     }
 
     public void deallocate(long addr, long size) {
         if (size <= 0) {
             return;
         }
-        int pstart = (int) (addr/PAGE_SIZE);
-        int pend   = (int) ((addr+size+PAGE_SIZE-1)/PAGE_SIZE);
-        deallocatePages(pstart, pend-pstart);
+        int[] range = pageRange(addr, size);
+        deallocatePages(range[0], range[1]);
     }
 
     @Override
@@ -174,7 +236,20 @@ public class PersistentSparseAddressableBuffer extends GlObject implements IDevi
     }
 
     public void delete() {
+        if (isFreed()) {
+            return;
+        }
         TickableManager.remove(this);
+        // Wait for the last fence (or submit one if this buffer was disposed
+        // between ticks) before making the object non-resident and deleting it.
+        GlFence fence = releaseFence;
+        if (fence == null) {
+            fence = new GlFence();
+        } else {
+            releaseFence = null;
+        }
+        fence.await();
+        fence.free();
         pendingRelease.clear();
         readyRelease.clear();
         allocationCount.clear();

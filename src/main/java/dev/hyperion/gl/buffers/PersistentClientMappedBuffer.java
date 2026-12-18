@@ -18,6 +18,11 @@ public class PersistentClientMappedBuffer extends GlObject implements IClientMap
         this.size = size;
         glNamedBufferStorage(id, size, GL_MAP_PERSISTENT_BIT| (GL_CLIENT_STORAGE_BIT|GL_MAP_WRITE_BIT));
         addr = nglMapNamedBufferRange(id, 0, size, GL_MAP_PERSISTENT_BIT|(GL_MAP_UNSYNCHRONIZED_BIT|GL_MAP_FLUSH_EXPLICIT_BIT|GL_MAP_WRITE_BIT));
+        if (addr == 0) {
+            glDeleteBuffers(id);
+            super.free0();
+            throw new IllegalStateException("Could not map client buffer");
+        }
     }
 
     @Override
@@ -27,6 +32,9 @@ public class PersistentClientMappedBuffer extends GlObject implements IClientMap
 
     @Override
     public void delete() {
+        if (isFreed()) {
+            return;
+        }
         super.free0();
         glUnmapNamedBuffer(id);
         glDeleteBuffers(id);

@@ -21,12 +21,17 @@ public class DeviceOnlyMappedBuffer extends GlObject implements IDeviceMappedBuf
         glMakeNamedBufferResidentNV(id, GL_READ_WRITE);
         addr = holder[0];
         if (addr == 0) {
-            throw new IllegalStateException();
+            glDeleteBuffers(id);
+            super.free0();
+            throw new IllegalStateException("Could not make device buffer resident");
         }
     }
 
     @Override
     public void delete() {
+        if (isFreed()) {
+            return;
+        }
         super.free0();
         glMakeNamedBufferNonResidentNV(id);
         glDeleteBuffers(id);

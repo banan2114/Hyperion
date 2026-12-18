@@ -40,11 +40,16 @@ public class RegionVisibilityTracker {
     }
 
     private int fram = 0;
+    private long epoch = 0;
     //This is kind of evil in the fact that it just reuses the visibility buffer
     public void computeVisibility(int regionCount, Buffer regionVisibilityBuffer, short[] regionMapping) {
+        if (regionCount <= 0 || regionCount > maxRegions || regionMapping.length < regionCount) {
+            throw new IllegalArgumentException("Invalid visibility snapshot size");
+        }
         shader.bind();
         fram++;
         final int visibilityFrame = fram;
+        final long callbackEpoch = epoch;
         glDrawMeshTasksNV(0,regionCount);
         glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT);
 
@@ -59,8 +64,17 @@ public class RegionVisibilityTracker {
 
         downStream.download(regionVisibilityBuffer, 0, regionCount, ptr -> {
             try {
+                // A reset can recycle a region id before this callback runs.
+                // Dropping the whole snapshot is conservative and prevents an
+                // old download from updating the new region's statistics.
+                if (callbackEpoch != epoch) {
+                    return;
+                }
                 for (int i = 0; i < regionCount; i++) {
                     int regionId = callbackMapping[i] & 0xFFFF;
+                    if (regionId >= maxRegions) {
+                        continue;
+                    }
                     frustum[regionId]++;
                     if (MemoryUtil.memGetByte(ptr + i) == 1) {
                         visible[regionId] = visibilityFrame;
@@ -78,6 +92,10 @@ public class RegionVisibilityTracker {
     }
 
     public void resetRegion(int id) {
+        if (id < 0 || id >= maxRegions) {
+            return;
+        }
+        epoch++;
         frustum[id] = 0;
         visible[id] = 0;
     }

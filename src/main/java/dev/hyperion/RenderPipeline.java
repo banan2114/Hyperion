@@ -29,6 +29,7 @@ import org.lwjgl.opengl.GL11C;
 import org.lwjgl.system.MemoryUtil;
 
 import java.lang.Math;
+import java.nio.ByteBuffer;
 import java.util.Arrays;
 import java.util.BitSet;
 import java.util.List;
@@ -48,6 +49,15 @@ import static org.lwjgl.opengl.NVVertexBufferUnifiedMemory.*;
 public class RenderPipeline {
     public static final int GL_DRAW_INDIRECT_UNIFIED_NV = 0x8F40;
     public static final int GL_DRAW_INDIRECT_ADDRESS_NV = 0x8F41;
+
+    // A clear operation needs a pointer to one value, not a null pointer.
+    // Keeping a direct buffer alive also avoids a native allocation per clear.
+    private static final ByteBuffer ZERO_BYTE = ByteBuffer.allocateDirect(1);
+    private static final long ZERO_BYTE_ADDRESS;
+    static {
+        ZERO_BYTE.put(0, (byte) 0);
+        ZERO_BYTE_ADDRESS = MemoryUtil.memAddress(ZERO_BYTE);
+    }
 
     private final RenderDevice device;
     private final UploadingBufferStream uploadStream;
@@ -104,6 +114,10 @@ public class RenderPipeline {
     private final IDeviceMappedBuffer originOffsetArray;
 
     private final BitSet regionVisibilityTracker;
+    // Region visibility is indexed by the current visible-list slot, whereas
+    // section visibility is indexed by region id. Keep both mappings explicit.
+    private final int[] regionSlots;
+    private final BitSet currentRegionIds;
 
     // Reused render-thread scratch objects. Avoid allocating these every frame.
     private final int[] visibleRegionKeys;
@@ -154,7 +168,7 @@ public class RenderPipeline {
 
         sceneUniform = device.createDeviceOnlyMappedBuffer(SCENE_SIZE + maxRegions*2L);
         regionVisibility = device.createDeviceOnlyMappedBuffer(maxRegions);
-        sectionVisibility = device.createDeviceOnlyMappedBuffer(maxRegions * 256L);
+        sectionVisibility = device.createDeviceOnlyMappedBuffer(VisibilityLayout.bufferSize(maxRegions));
         terrainCommandBuffer = device.createDeviceOnlyMappedBuffer(maxRegions*8L);
         translucencyCommandBuffer = device.createDeviceOnlyMappedBuffer(maxRegions*8L);
         regionSortingList = device.createDeviceOnlyMappedBuffer(maxRegions*2L);
@@ -162,6 +176,9 @@ public class RenderPipeline {
         this.originOffsetArray = device.createDeviceOnlyMappedBuffer(RegionManager.MAX_TRANSFORMATION_COUNT * 8);
 
         regionVisibilityTracker = new BitSet(maxRegions);
+        regionSlots = new int[maxRegions];
+        Arrays.fill(regionSlots, -1);
+        currentRegionIds = new BitSet(maxRegions);
         regionVisibilityTracking = new RegionVisibilityTracker(downloadStream, maxRegions);
 
         statisticsBuffer = device.createDeviceOnlyMappedBuffer(4*4);
@@ -177,8 +194,11 @@ public class RenderPipeline {
                 ptr += 4*4*4;
             }
         }
-        //Clear the origin offset
-        nglClearNamedBufferData(this.originOffsetArray.getId(), GL_R8UI, GL_RED_INTEGER, GL_UNSIGNED_BYTE, 0);
+        // Clear all persistent visibility state. In particular, a reused region
+        // id must never inherit the previous region's temporal history.
+        nglClearNamedBufferData(this.originOffsetArray.getId(), GL_R8UI, GL_RED_INTEGER, GL_UNSIGNED_BYTE, ZERO_BYTE_ADDRESS);
+        nglClearNamedBufferData(this.regionVisibility.getId(), GL_R8UI, GL_RED_INTEGER, GL_UNSIGNED_BYTE, ZERO_BYTE_ADDRESS);
+        nglClearNamedBufferData(this.sectionVisibility.getId(), GL_R8UI, GL_RED_INTEGER, GL_UNSIGNED_BYTE, ZERO_BYTE_ADDRESS);
 
         ShaderLoader.clearCache();
     }
@@ -205,14 +225,16 @@ public class RenderPipeline {
     }
 
     private int prevRegionCount;
+    private boolean deleted;
     private int frameId;
     private boolean compiledForFog = false;
 
-    //TODO FIXME: regions that where in frustum but are now out of frustum must have the visibility data cleared
-    // this is due to funny issue of pain where the section was "visible" last frame cause it didnt get ticked
+    // Frustum transitions invalidate GPU history before the next draw. Temporal
+    // coherence is an optimization, not a reason to leave stale visibility behind.
     public void renderFrame(Viewport frustum, ChunkRenderMatrices crm, double px, double py, double pz) {//NOTE: can use any of the command list rendering commands to basicly draw X indirects using the same shader, thus allowing for terrain to be rendered very efficently
 
         if (sectionManager.getRegionManager().regionCount() == 0) {
+            invalidateAllVisibility();
             tickWithoutRender();
             return;//Dont render anything if there is nothing to render
         }
@@ -250,8 +272,8 @@ public class RenderPipeline {
         float subTexelHeight = (float)(subTexelOffset - (((1.0D / textureAtlas.hyperion$getHeight()) / subTexelPrecision)));
 
         int visibleRegions = 0;
+        currentRegionIds.clear();
 
-        long queryAddr = 0;
         var rm = sectionManager.getRegionManager();
 
         //Enqueue all the visible regions
@@ -270,7 +292,9 @@ public class RenderPipeline {
                 if (rm.isRegionVisible(frustum, i)) {
                     //Note, its sorted like this because of overdraw, also the translucency command buffer is written to
                     // in a reverse order to this in the section_raster/task.glsl shader
-                    this.visibleRegionKeys[visibleRegions++] = ((rm.distance(i, chunkPos.x, chunkPos.y, chunkPos.z))<<16)|i;
+                    int slot = visibleRegions++;
+                    this.visibleRegionKeys[slot] = ((rm.distance(i, chunkPos.x, chunkPos.y, chunkPos.z))<<16)|i;
+                    currentRegionIds.set(i);
                     regionVisibilityTracker.set(i);
 
                     if (rm.isRegionInACameraAxis(i, px, py, pz)) {
@@ -278,11 +302,9 @@ public class RenderPipeline {
                     }
 
                 } else {
-                    if (regionVisibilityTracker.get(i)) {//Going from visible to non visible
-                        //Clear the visibility bits
-                        if (Hyperion.config.enable_temporal_coherence) {
-                            nglClearNamedBufferSubData(sectionVisibility.getId(), GL_R8UI, (long) i << 8, 255, GL_RED_INTEGER, GL_UNSIGNED_BYTE, 0);
-                        }
+                    if (regionVisibilityTracker.get(i)) {// Going from visible to non-visible.
+                        // Clear all 256 bytes, including the last temporal-history slot.
+                        clearSectionVisibility(i, 0, VisibilityLayout.SECTIONS_PER_REGION);
                     }
                     regionVisibilityTracker.clear(i);
                 }
@@ -290,18 +312,19 @@ public class RenderPipeline {
             }
 
             if (visibleRegions == 0) {
+                updateRegionSlots(rm, 0);
                 tickWithoutRender();
                 return;
             }
             Arrays.sort(this.visibleRegionKeys, 0, visibleRegions);
             long addr = uploadStream.upload(sceneUniform, SCENE_SIZE, visibleRegions*2);
-            queryAddr = addr;//This is ungodly hacky
             for (int j = 0; j < visibleRegions; j++) {
                 // High bits are only the overdraw sort key; mappings need the region id.
                 int regionId = this.visibleRegionKeys[j] & 0xFFFF;
                 regionMap[j] = (short) regionId;
                 MemoryUtil.memPutShort(addr+((long) j <<1), (short) regionId);
             }
+            updateRegionSlots(rm, visibleRegions);
 
             if (Hyperion.config.statistics_level != StatisticsLoggingLevel.NONE) {
                 stats.frustumCount = visibleRegions;
@@ -505,7 +528,87 @@ public class RenderPipeline {
         //}
     }
 
+    private void clearSectionVisibility(int regionId, int firstSlot, int count) {
+        if (regionId < 0 || regionId >= regionSlots.length
+                || firstSlot < 0 || count <= 0
+                || firstSlot + count > VisibilityLayout.SECTIONS_PER_REGION) {
+            throw new IllegalArgumentException("Invalid section visibility clear range");
+        }
+        nglClearNamedBufferSubData(sectionVisibility.getId(), GL_R8UI,
+                VisibilityLayout.sectionOffset(regionId, firstSlot), count,
+                GL_RED_INTEGER, GL_UNSIGNED_BYTE, ZERO_BYTE_ADDRESS);
+    }
+
+    private void clearRegionVisibilitySlot(int slot) {
+        if (slot < 0 || slot >= regionVisibility.getSize()) {
+            return;
+        }
+        nglClearNamedBufferSubData(regionVisibility.getId(), GL_R8UI, slot, 1,
+                GL_RED_INTEGER, GL_UNSIGNED_BYTE, ZERO_BYTE_ADDRESS);
+    }
+
+    private void updateRegionSlots(RegionManager rm, int visibleRegions) {
+        // Slots belonging to regions which left the frustum are no longer
+        // queried. Clear them before the current region rasterizer refills the
+        // visible-list prefix.
+        for (int i = 0; i < regionSlots.length; i++) {
+            if (!rm.regionExists(i) && (regionVisibilityTracker.get(i) || regionSlots[i] >= 0)) {
+                invalidateRegionVisibility(i);
+            } else if (!currentRegionIds.get(i) && regionSlots[i] >= 0) {
+                clearRegionVisibilitySlot(regionSlots[i]);
+                regionSlots[i] = -1;
+            }
+        }
+        Arrays.fill(regionSlots, -1);
+        for (int i = 0; i < visibleRegions; i++) {
+            int regionId = regionMap[i] & 0xFFFF;
+            if (regionId < regionSlots.length) {
+                regionSlots[regionId] = i;
+            }
+        }
+    }
+
+    private void invalidateRegionVisibility(int regionId) {
+        if (regionId < 0 || regionId >= regionSlots.length) {
+            return;
+        }
+        clearSectionVisibility(regionId, 0, VisibilityLayout.SECTIONS_PER_REGION);
+        int slot = regionSlots[regionId];
+        if (slot >= 0) {
+            clearRegionVisibilitySlot(slot);
+            regionSlots[regionId] = -1;
+        }
+        regionVisibilityTracker.clear(regionId);
+        regionVisibilityTracking.resetRegion(regionId);
+    }
+
+    private void invalidateAllVisibility() {
+        for (int i = 0; i < regionSlots.length; i++) {
+            if (regionVisibilityTracker.get(i) || regionSlots[i] >= 0) {
+                invalidateRegionVisibility(i);
+            }
+        }
+        prevRegionCount = 0;
+    }
+
+    /** Clears history for a deleted section and for both sides of a swap-remove. */
+    public void invalidateSectionVisibility(int oldSectionId, int newSectionId) {
+        invalidateOneSectionVisibility(oldSectionId);
+        if (newSectionId != oldSectionId) {
+            invalidateOneSectionVisibility(newSectionId);
+        }
+    }
+
+    private void invalidateOneSectionVisibility(int sectionId) {
+        int regionId = sectionId >>> 8;
+        int slot = sectionId & 0xFF;
+        if (regionId >= 0 && regionId < regionSlots.length) {
+            clearSectionVisibility(regionId, slot, 1);
+        }
+    }
+
     private void tickWithoutRender() {
+        prevRegionCount = 0;
         sectionManager.commitChanges();
         clearRegionsToSort();
         uploadStream.commit();
@@ -526,12 +629,30 @@ public class RenderPipeline {
     }
 
     private void removeRegion(int id) {
-        sectionManager.removeRegionById(id);
-        regionVisibilityTracking.resetRegion(id);
+        invalidateRegionVisibility(id);
+        if (sectionManager.getRegionManager().regionExists(id)) {
+            sectionManager.removeRegionById(id);
+        }
     }
 
-    public void removeARegion() {
-        removeRegion(regionVisibilityTracking.findMostLikelyLeastSeenRegion(sectionManager.getRegionManager().maxRegionIndex()));
+    /** Returns false when there is no region left to evict. */
+    public boolean removeARegion() {
+        var rm = sectionManager.getRegionManager();
+        int id = regionVisibilityTracking.findMostLikelyLeastSeenRegion(rm.maxRegionIndex());
+        if (id < 0 || !rm.regionExists(id)) {
+            id = -1;
+            for (int i = 0; i < rm.maxRegionIndex(); i++) {
+                if (rm.regionExists(i)) {
+                    id = i;
+                    break;
+                }
+            }
+        }
+        if (id < 0) {
+            return false;
+        }
+        removeRegion(id);
+        return true;
     }
 
     /*
@@ -589,6 +710,10 @@ public class RenderPipeline {
     }
 
     public void delete() {
+        if (deleted) {
+            return;
+        }
+        deleted = true;
         regionVisibilityTracking.delete();
         primaryFrameTimeProfiler.delete();
         transluscentFrameTimeProfiler.delete();

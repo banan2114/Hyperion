@@ -62,14 +62,22 @@ public class HyperionWorldRenderer {
         this.renderPipeline.enqueueRegionSort(regionId);
     }
 
+    /** Invalidates GPU temporal history when a dense section slot changes. */
+    public void invalidateSectionVisibility(int oldSectionId, int newSectionId) {
+        if (this.renderPipeline != null) {
+            this.renderPipeline.invalidateSectionVisibility(oldSectionId, newSectionId);
+        }
+    }
+
     public void delete() {
-        uploadStream.delete();
-        downloadStream.delete();
-        renderPipeline.delete();
+        // Stop producers first. The streams then drain their GL commands before
+        // any buffer referenced by a pipeline or a download callback is deleted.
         if (asyncChunkTracker != null) {
             asyncChunkTracker.delete();
         }
-
+        uploadStream.delete();
+        downloadStream.delete();
+        renderPipeline.delete();
         sectionManager.destroy();
     }
 
@@ -81,7 +89,9 @@ public class HyperionWorldRenderer {
         renderPipeline.renderFrame(viewport, matrices, x, y, z);
 
         while (sectionManager.terrainAreana.getUsedMB() > (max_geometry_memory - 100)) {
-            renderPipeline.removeARegion();
+            if (!renderPipeline.removeARegion()) {
+                break;
+            }
         }
 
         if (Hyperion.SUPPORTS_PERSISTENT_SPARSE_ADDRESSABLE_BUFFER && (System.currentTimeMillis() - last_sample_time) > 60000) {
