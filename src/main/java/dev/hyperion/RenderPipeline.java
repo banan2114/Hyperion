@@ -261,10 +261,11 @@ public class RenderPipeline {
         //Clear the first gl error, not our fault
         //glGetError();
 
-        int screenWidth = Minecraft.getInstance().getWindow().getWidth();
-        int screenHeight = Minecraft.getInstance().getWindow().getHeight();
+        Minecraft minecraft = Minecraft.getInstance();
+        int screenWidth = minecraft.getWindow().getWidth();
+        int screenHeight = minecraft.getWindow().getHeight();
 
-        var textureAtlas = (TextureAtlasAccessor) Minecraft.getInstance()
+        var textureAtlas = (TextureAtlasAccessor) minecraft
                 .getTextureManager()
                 .getTexture(TextureAtlas.LOCATION_BLOCKS);
 
@@ -278,15 +279,17 @@ public class RenderPipeline {
         currentRegionIds.clear();
 
         var rm = sectionManager.getRegionManager();
+        int keepDistance = Hyperion.config.region_keep_distance;
+        boolean enforceKeepDistance = keepDistance != 257 && keepDistance != 32
+                && keepDistance > minecraft.options.getEffectiveRenderDistance();
 
         //Enqueue all the visible regions
         {
 
             //The region data indicies is located at the end of the sceneUniform
             for (int i = rm.nextActiveRegionId(0); i >= 0; i = rm.nextActiveRegionId(i + 1)) {
-                if ((Hyperion.config.region_keep_distance != 257 && Hyperion.config.region_keep_distance != 32 &&
-                        Hyperion.config.region_keep_distance > Minecraft.getInstance().options.getEffectiveRenderDistance())
-                        && !rm.withinSquare(Hyperion.config.region_keep_distance+4, i, chunkPos.x, chunkPos.y, chunkPos.z)) {
+                if (enforceKeepDistance
+                        && !rm.withinSquare(keepDistance + 4, i, chunkPos.x, chunkPos.y, chunkPos.z)) {
                     removeRegion(i);
                     continue;
                 }
