@@ -1,6 +1,7 @@
 package dev.hyperion.managers;
 
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
+import it.unimi.dsi.fastutil.longs.LongArrayList;
 import dev.hyperion.Hyperion;
 import dev.hyperion.gl.RenderDevice;
 import dev.hyperion.gl.buffers.IDeviceMappedBuffer;
@@ -13,7 +14,6 @@ import org.lwjgl.system.MemoryUtil;
 import java.util.ArrayDeque;
 import java.util.BitSet;
 import java.util.function.Consumer;
-import java.util.function.LongConsumer;
 
 // 8x4x8 sections per region.
 public class RegionManager {
@@ -401,12 +401,12 @@ public class RegionManager {
         return regionId >= 0 && regionId < regions.length && this.regions[regionId] != null;
     }
 
-    /** Visits each occupied section key without mutating the dense-id table. */
-    public void forEachSectionKey(int regionId, LongConsumer consumer) {
+    /** Fills occupied section keys without mutating the dense-id table. */
+    public void collectSectionKeys(int regionId, LongArrayList keys) {
         Region region = requireRegion(regionId);
         for (int denseId = 0; denseId < region.sections.size(); denseId++) {
             int sectionPos = region.sections.getSectionPos(denseId);
-            consumer.accept(sectionKey(region, sectionPos));
+            keys.add(sectionKey(region, sectionPos));
         }
     }
 

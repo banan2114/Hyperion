@@ -248,7 +248,8 @@ public class RenderPipeline {
     // coherence is an optimization, not a reason to leave stale visibility behind.
     public void renderFrame(Viewport frustum, ChunkRenderMatrices crm, double px, double py, double pz) {//NOTE: can use any of the command list rendering commands to basicly draw X indirects using the same shader, thus allowing for terrain to be rendered very efficently
 
-        if (sectionManager.getRegionManager().regionCount() == 0) {
+        var rm = sectionManager.getRegionManager();
+        if (rm.regionCount() == 0) {
             invalidateAllVisibility();
             tickWithoutRender();
             return;//Dont render anything if there is nothing to render
@@ -288,7 +289,6 @@ public class RenderPipeline {
         int visibleRegions = 0;
         currentRegionIds.clear();
 
-        var rm = sectionManager.getRegionManager();
         int keepDistance = Hyperion.config.region_keep_distance;
         boolean enforceKeepDistance = keepDistance != 257 && keepDistance != 32
                 && keepDistance > minecraft.options.getEffectiveRenderDistance();
@@ -374,9 +374,9 @@ public class RenderPipeline {
             addr += 16;
             MemoryUtil.memPutLong(addr, sceneUniform.getDeviceAddress() + SCENE_SIZE);//Put in the location of the region indexs
             addr += 8;
-            MemoryUtil.memPutLong(addr, sectionManager.getRegionManager().getRegionBufferAddress());
+            MemoryUtil.memPutLong(addr, rm.getRegionBufferAddress());
             addr += 8;
-            MemoryUtil.memPutLong(addr, sectionManager.getRegionManager().getSectionBufferAddress());
+            MemoryUtil.memPutLong(addr, rm.getSectionBufferAddress());
             addr += 8;
             MemoryUtil.memPutLong(addr, regionVisibility.getDeviceAddress());
             addr += 8;
@@ -675,7 +675,8 @@ public class RenderPipeline {
 
     private void removeRegion(int id) {
         invalidateRegionVisibility(id);
-        if (sectionManager.getRegionManager().regionExists(id)) {
+        var rm = sectionManager.getRegionManager();
+        if (rm.regionExists(id)) {
             sectionManager.removeRegionById(id);
         }
     }

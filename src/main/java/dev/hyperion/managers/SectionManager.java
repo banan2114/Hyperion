@@ -21,7 +21,6 @@ import org.joml.Vector3i;
 import org.lwjgl.system.MemoryUtil;
 
 import java.nio.IntBuffer;
-import java.util.function.LongConsumer;
 
 import static dev.hyperion.Hyperion.LOGGER;
 
@@ -44,7 +43,6 @@ public class SectionManager {
     private final Long2ObjectOpenHashMap<int[]> translucencyQuadCounts = new Long2ObjectOpenHashMap<int[]>();
     private final TranslucencyRegionTracker translucencyRegionTracker;
     private final LongArrayList regionRemovalKeys = new LongArrayList();
-    private final LongConsumer regionRemovalCollector = key -> regionRemovalKeys.add(key);
 
     private final RenderDevice device;
     private final HyperionWorldRenderer worldRenderer;
@@ -104,12 +102,17 @@ public class SectionManager {
     public void uploadIndexBuffer(IntBuffer indexBuffer, int[] quadCountData, long upload) {
         int quadOffset = 0;
         for (var facing : ModelQuadFacing.VALUES) {
-            for (int i = 0; i < quadCountData[facing.ordinal()]; i++) {
+            int facingQuadCount = quadCountData[facing.ordinal()];
+            int sourceIndex = quadOffset * 6;
+            long destination = upload + (long) quadOffset * 4;
+            for (int i = 0; i < facingQuadCount; i++) {
                 // We only need 1 index out of 6 because we are working with quad indexes, also /4 because we have 4 vertices per quad
-                int idx = (indexBuffer.get((quadOffset + i) * 6) / 4) + quadOffset;
-                MemoryUtil.memPutInt(upload + (long)(quadOffset + i) * 4, idx);
+                int idx = (indexBuffer.get(sourceIndex) / 4) + quadOffset;
+                MemoryUtil.memPutInt(destination, idx);
+                sourceIndex += 6;
+                destination += 4;
             }
-            quadOffset += quadCountData[facing.ordinal()];
+            quadOffset += facingQuadCount;
         }
     }
 
@@ -178,9 +181,17 @@ public class SectionManager {
         var output = ((IRepackagedResult)result).getOutput();
 
         RenderSection section = result.render;
-        long sectionKey = SectionPos.asLong(section.getChunkX(), section.getChunkY(), section.getChunkZ());
+        int chunkX = section.getChunkX();
+        int chunkY = section.getChunkY();
+        int chunkZ = section.getChunkZ();
+        long sectionKey = SectionPos.asLong(chunkX, chunkY, chunkZ);
 
-        if (output == null || output.quads() == 0) {
+        if (output == null) {
+            deleteSection(sectionKey);
+            return;
+        }
+        int quadCount = output.quads();
+        if (quadCount == 0) {
             deleteSection(sectionKey);
             return;
         }
@@ -207,14 +218,14 @@ public class SectionManager {
         {
             //Attempt to reuse the same memory
             terrainAddress = this.section2terrain.get(sectionKey);
-            if (terrainAddress != -1 && !this.terrainAreana.canReuse(terrainAddress, output.quads())) {
+            if (terrainAddress != -1 && !this.terrainAreana.canReuse(terrainAddress, quadCount)) {
                 this.section2terrain.remove(sectionKey);
                 this.terrainAreana.free(terrainAddress);
                 terrainAddress = -1;
             }
 
             if (terrainAddress == -1) {
-                terrainAddress = this.terrainAreana.allocQuads(output.quads());
+                terrainAddress = this.terrainAreana.allocQuads(quadCount);
             }
 
             if (terrainAddress == SegmentedManager.SIZE_LIMIT) {
@@ -229,8 +240,9 @@ public class SectionManager {
 
             this.section2terrain.put(sectionKey, terrainAddress);
 
+            var geometry = output.geometry();
             long geometryUpload = terrainAreana.upload(uploadStream, terrainAddress);
-            MemoryUtil.memCopy(MemoryUtil.memAddress(output.geometry().getDirectBuffer()), geometryUpload, output.geometry().getLength());
+            MemoryUtil.memCopy(MemoryUtil.memAddress(geometry.getDirectBuffer()), geometryUpload, geometry.getLength());
         }
 
 
@@ -258,11 +270,11 @@ public class SectionManager {
 
         //bits 18->26 taken by section id (used for translucency sorting/rendering)
         // 26->32 is free
-        int px = section.getChunkX()<<8 | size.x<<4 | min.x;
+        int px = chunkX<<8 | size.x<<4 | min.x;
         // setSectionData above validated the packed id; the low byte is already
         // the dense section id required by the shader.
-        int py = (section.getChunkY()&0x1FF)<<8 | size.y<<4 | min.y | (hideSectionBitSet?1<<17:0) | ((sectionIdx & 0xFF)<<18);
-        int pz = section.getChunkZ()<<8 | size.z<<4 | min.z;
+        int py = (chunkY&0x1FF)<<8 | size.y<<4 | min.y | (hideSectionBitSet?1<<17:0) | ((sectionIdx & 0xFF)<<18);
+        int pz = chunkZ<<8 | size.z<<4 | min.z;
         int pw = terrainAddress;
         MemoryUtil.memPutInt(metadata, px);
         MemoryUtil.memPutInt(metadata + 4, py);
@@ -271,8 +283,9 @@ public class SectionManager {
         metadata += 4*4;
 
         //Write the geometry offsets, packed into ints
+        var offsets = output.offsets();
         for (int i = 0; i < 4; i++) {
-            int geo = Short.toUnsignedInt(output.offsets()[i*2])|(Short.toUnsignedInt(output.offsets()[i*2+1])<<16);
+            int geo = Short.toUnsignedInt(offsets[i*2])|(Short.toUnsignedInt(offsets[i*2+1])<<16);
             MemoryUtil.memPutInt(metadata, geo);
             metadata += 4;
         }
@@ -360,7 +373,7 @@ public class SectionManager {
         // sections. Collect the real keys first because swap-remove changes the
         // dense ids while the region is being torn down.
         this.regionRemovalKeys.clear();
-        this.regionManager.forEachSectionKey(regionId, this.regionRemovalCollector);
+        this.regionManager.collectSectionKeys(regionId, this.regionRemovalKeys);
         for (int i = 0; i < this.regionRemovalKeys.size(); i++) {
             this.deleteSection(this.regionRemovalKeys.getLong(i));
         }
