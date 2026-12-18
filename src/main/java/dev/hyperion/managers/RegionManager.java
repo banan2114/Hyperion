@@ -47,7 +47,12 @@ public class RegionManager {
         this.regionMap.defaultReturnValue(-1);
         this.device = device;
         this.regionBuffer = device.createDeviceOnlyMappedBuffer((long) maxRegions * META_SIZE);
-        this.sectionBufferSize = (long) maxSections * SectionManager.SECTION_SIZE;
+        // sectionData is addressed as (regionId << 8) + denseSlot. Reserve the
+        // full 256-slot stride even when maxSections is only an average
+        // capacity hint; otherwise high region ids write beyond the buffer.
+        long sectionSlots = Math.max((long) maxSections,
+                (long) maxRegions * SectionSlotTable.CAPACITY);
+        this.sectionBufferSize = sectionSlots * SectionManager.SECTION_SIZE;
         this.uploadStream = uploadStream;
         this.regions = new Region[maxRegions];
         this.regionUploadCallback = regionUploaded;

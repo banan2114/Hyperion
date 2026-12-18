@@ -60,7 +60,8 @@ public class SectionManager {
         // capacity instead of allocating a second full geometry-sized buffer.
         long indexMemorySize = fallbackMemorySize / Math.max(1, quadVertexSize);
         this.translucencyIndexArena = new BufferArena(device, Math.max(4L, indexMemorySize), 1);
-        this.regionManager = new RegionManager(device, maxRegions, maxRegions * 200, uploadStream, worldRenderer::enqueueRegionSort);
+        this.regionManager = new RegionManager(device, maxRegions,
+                maxRegions * SectionSlotTable.CAPACITY, uploadStream, worldRenderer::enqueueRegionSort);
 
         this.section2id.defaultReturnValue(-1);
         this.section2terrain.defaultReturnValue(-1);
@@ -125,7 +126,9 @@ public class SectionManager {
 
         int indexDataAddress;
         {
-            var idxBufferLength = indexBuffer.getLength() / 6;
+            // NativeBuffer length is bytes: six 32-bit indices per source
+            // quad, but uploadIndexBuffer writes one 32-bit index per quad.
+            int idxBufferLength = totalQuads;
             IntBuffer idxBuffer = indexBuffer.getDirectBuffer().asIntBuffer();
 
             indexDataAddress = this.section2index.get(sectionKey);

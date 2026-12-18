@@ -21,6 +21,7 @@ import java.util.*;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static java.lang.Thread.MAX_PRIORITY;
@@ -31,6 +32,7 @@ public class AsyncOcclusionTracker {
     private final Level world;
 
     private volatile boolean running = true;
+    private final AtomicBoolean deleted = new AtomicBoolean();
     private volatile int frame = 0;
     private volatile Viewport viewport = null;
 
@@ -169,6 +171,9 @@ public class AsyncOcclusionTracker {
     }
 
     public final void update(Viewport viewport, Camera camera, boolean spectator) {
+        if (!running) {
+            return;
+        }
         this.shouldUseOcclusionCulling = this.shouldUseOcclusionCulling(camera, spectator);
 
         this.viewport = viewport;
@@ -199,12 +204,56 @@ public class AsyncOcclusionTracker {
     }
 
     public void delete() {
+        if (!deleted.compareAndSet(false, true)) {
+            return;
+        }
         running = false;
+        // Wake a worker waiting for its next frame. A worker already inside
+        // traversal is allowed to finish, then observes running == false.
         framesAhead.release(1000);
-        try {
-            cullThread.join();
-        } catch (InterruptedException e) {
-            e.printStackTrace();
+        boolean interrupted = false;
+        while (true) {
+            try {
+                cullThread.join();
+                break;
+            } catch (InterruptedException e) {
+                // Do not tear down renderer state while this thread is alive.
+                interrupted = true;
+            }
+        }
+        clearPendingResults();
+        if (interrupted) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    private void clearPendingResults() {
+        resetAndClear(atomicBfsResult.getAndSet(null));
+        List<RenderSection> pooled;
+        while ((pooled = chunkUpdatesPool.poll()) != null) {
+            resetAndClear(pooled);
+        }
+        blockEntitySectionsRef.set(Collections.emptyList());
+        visibleAnimatedSpritesRef.set(null);
+        blockEntitySectionsBuffer.clear();
+        animatedSpriteSet.clear();
+        visitorViewport = null;
+        visitorChunkUpdates = null;
+        visitorBlockEntitySections = null;
+        visitorAnimatedSprites = null;
+    }
+
+    private static void resetAndClear(List<RenderSection> sections) {
+        if (sections == null) {
+            return;
+        }
+        for (RenderSection section : sections) {
+            if (!section.isDisposed()) {
+                ((IRenderSectionExtension) section).isSeen(false);
+            }
+        }
+        if (!sections.isEmpty()) {
+            sections.clear();
         }
     }
 
