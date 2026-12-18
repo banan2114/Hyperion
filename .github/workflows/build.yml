@@ -27,9 +27,22 @@ jobs:
       - name: Build Hyperion
         run: gradle build --no-daemon --console=plain
 
+      - name: Package mod jar
+        run: |
+          mkdir -p artifact
+          tar -cf artifact/hyperion-jar.tar -C build/libs .
+          ls -lh build/libs artifact/hyperion-jar.tar
+          {
+            echo '## Build outputs'
+            echo '```'
+            ls -lh build/libs
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Upload mod jar
         uses: actions/upload-artifact@v4
         with:
           name: hyperion-jar
-          path: build/libs/*.jar
+          path: artifact/hyperion-jar.tar
+          archive: false
           if-no-files-found: error
