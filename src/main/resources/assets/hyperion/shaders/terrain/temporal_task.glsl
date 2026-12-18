@@ -36,7 +36,8 @@ void main() {
         return;
     }
 
-    ivec4 header = sectionData[sectionId].header;
+    Section section = sectionData[sectionId];
+    ivec4 header = section.header;
     ivec3 chunk = ivec3(header.xyz)>>8;
     chunk.y &= 0x1ff;
     chunk.y <<= 32-9;
@@ -49,7 +50,7 @@ void main() {
     origin = vec3(chunk<<4);
     baseOffset = (uint)header.w;
 
-    populateTasks(chunk, uvec4(sectionData[sectionId].renderRanges));
+    populateTasks(chunk, uvec4(section.renderRanges));
 
     #ifdef STATISTICS_QUADS
     atomicAdd(statistics_buffer+2, quadCount);

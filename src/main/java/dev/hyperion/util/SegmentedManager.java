@@ -1,238 +1,303 @@
 package dev.hyperion.util;
 
-import it.unimi.dsi.fastutil.longs.LongArrayList;
-import it.unimi.dsi.fastutil.longs.LongBidirectionalIterator;
-import it.unimi.dsi.fastutil.longs.LongList;
-import it.unimi.dsi.fastutil.longs.LongRBTreeSet;
-
+import java.util.Map;
 import java.util.Random;
+import java.util.TreeMap;
 
-//TODO: replace the LongAVLTreeSet with a custom implementation that doesnt cause allocations when searching
-// and see if something like a RBTree is any better
+/**
+ * A bounded, coalescing segment allocator.
+ *
+ * <p>Addresses and sizes use the same packed representation as the original
+ * implementation, but the bookkeeping is kept in two explicit indexes. This
+ * makes the important invariant simple: every byte is either in {@code taken}
+ * or in exactly one free block, and free blocks are coalesced on both sides.</p>
+ */
 public class SegmentedManager {
     public static final long SIZE_LIMIT = -1;
 
-    private final int ADDR_BITS = 34;//This gives max size per allocation of 2^30 and max address of 2^39
-    private final int SIZE_BITS = 64 - ADDR_BITS;
-    private final long SIZE_MSK = (1L<<SIZE_BITS)-1;
-    private final long ADDR_MSK = (1L<<ADDR_BITS)-1;
-    private final LongRBTreeSet FREE = new LongRBTreeSet();//Size Address
-    private final LongRBTreeSet TAKEN = new LongRBTreeSet();//Address Size
+    private static final int ADDR_BITS = 34;
+    private static final int SIZE_BITS = 64 - ADDR_BITS;
+    private static final long SIZE_MSK = (1L << SIZE_BITS) - 1;
+    private static final long ADDR_MSK = (1L << ADDR_BITS) - 1;
+    private static final long ADDRESS_SPACE_SIZE = ADDR_MSK + 1;
+
+    // Address -> allocation size. Address keys are positive and sorted naturally.
+    private final TreeMap<Long, Integer> taken = new TreeMap<>();
+    // Address -> free size, used for coalescing and expansion.
+    private final TreeMap<Long, Integer> freeByAddress = new TreeMap<>();
+    // (size << ADDR_BITS) | address, sorted by unsigned size then address.
+    private final TreeMap<Long, Long> freeBySize = new TreeMap<>(Long::compareUnsigned);
 
     private long sizeLimit = Long.MAX_VALUE;
     private long totalSize;
-    //Flags
-    public boolean resized;//If the required memory of the entire buffer grew
+    /** True when the last operation changed the required address-space size. */
+    public boolean resized;
 
     public long getSize() {
         return totalSize;
     }
-    /*
-    public long allocFromLargest(int size) {//Allocates from the largest avalible block, this is useful for expanding later on
-
-    }*/
 
     public long alloc(int size) {
-        if (size == 0) throw new IllegalArgumentException();
-        //This is stupid, iterator is not inclusive
-        var iter = FREE.iterator(((long) size << ADDR_BITS)-1);
-        if (!iter.hasNext()) {//No free space for allocation
-            //Create new allocation
-            resized = true;
-            long addr = totalSize;
-            if (totalSize+size>sizeLimit) {
-                return SIZE_LIMIT;
+        checkSize(size);
+        resized = false;
+
+        // Find the smallest free block which can satisfy the request. The
+        // unsigned comparator is important for the packed high bits.
+        long searchKey = ((long) size << ADDR_BITS) - 1;
+        Long candidate = freeBySize.ceilingKey(searchKey);
+        if (candidate != null) {
+            int freeSize = (int) (candidate >>> ADDR_BITS);
+            long addr = candidate & ADDR_MSK;
+            if (freeSize < size) {
+                throw new IllegalStateException("Invalid free-block index");
             }
-            totalSize += size;
-            TAKEN.add((addr<<SIZE_BITS)|((long) size));
+            removeFree(addr);
+            taken.put(addr, size);
+            if (freeSize != size) {
+                addFree(addr + size, freeSize - size);
+            }
             return addr;
+        }
+
+        // No suitable free block: extend the address space. Do not leave
+        // resized set when the limit rejects the allocation.
+        if (size > sizeLimit - totalSize || totalSize > ADDRESS_SPACE_SIZE - size) {
+            return SIZE_LIMIT;
+        }
+        long addr = totalSize;
+        totalSize += size;
+        taken.put(addr, size);
+        resized = true;
+        return addr;
+    }
+
+    /** Frees an allocation, coalesces adjacent free blocks, and returns its size. */
+    public int free(long addr) {
+        addr &= ADDR_MSK;
+        Integer allocationSize = taken.remove(addr);
+        if (allocationSize == null) {
+            throw new IllegalStateException("Free of unknown or already freed address: " + addr);
+        }
+        int allocationSizeValue = allocationSize;
+        long start = addr;
+        long length = allocationSizeValue;
+        resized = false;
+
+        // Merge a free block immediately before the released allocation.
+        Map.Entry<Long, Integer> previous = freeByAddress.floorEntry(start);
+        if (previous != null) {
+            long previousStart = previous.getKey();
+            long previousEnd = previousStart + previous.getValue();
+            if (previousEnd == start) {
+                removeFree(previousStart);
+                start = previousStart;
+                length += previous.getValue();
+            } else if (previousStart == start || previousEnd > start) {
+                throw new IllegalStateException("Overlapping free block at " + previousStart);
+            }
+        }
+
+        // Merge a free block immediately after it. If this was the tail of
+        // the address space, shrinking instead of retaining a free block is
+        // what keeps repeated alloc/free cycles from leaking address space.
+        long end = start + length;
+        Integer nextSize = freeByAddress.get(end);
+        if (nextSize != null) {
+            removeFree(end);
+            length += nextSize;
+            end += nextSize;
+        }
+        if (end > totalSize) {
+            throw new IllegalStateException("Freed range exceeds allocated address space");
+        }
+
+        if (end == totalSize) {
+            totalSize = start;
+            resized = true;
         } else {
-            long slot = iter.nextLong();
-            iter.remove();
-            if ((slot >>> ADDR_BITS) == size) {//If the allocation and slot is the same size, just add it to the taken
-                TAKEN.add((slot<<SIZE_BITS)|(slot >>> ADDR_BITS));
-            } else {
-                TAKEN.add(((slot&ADDR_MSK)<<SIZE_BITS)|size);
-                FREE.add((((slot >>> ADDR_BITS)-size)<<ADDR_BITS)|((slot&ADDR_MSK)+size));
-            }
-            resized = false;
-            return slot&ADDR_MSK;
+            addFree(start, length);
         }
+        return allocationSizeValue;
     }
 
-    public int free(long addr) {//Returns size of freed memory
-        addr &= ADDR_MSK;//encase addr stores shit in its upper bits
-        var iter = TAKEN.iterator(addr<<SIZE_BITS);//Dont need to include -1 as size != 0
-        long slot = iter.nextLong();
-        if (slot>>SIZE_BITS != addr) {
-            throw new IllegalStateException();
-        }
-        long size = slot&SIZE_MSK;
-        iter.remove();
-
-        //Note: if there is a previous entry, it means that it is guaranteed for the ending address to either
-        // be the addr, or indicate a free slot that needs to be merged
-        if (iter.hasPrevious()) {
-            long prevSlot = iter.previousLong();
-            long endAddr = (prevSlot>>>SIZE_BITS) + (prevSlot&SIZE_MSK);
-            if (endAddr != addr) {//It means there is a free slot that needs to get merged into
-                long delta = (addr - endAddr);
-                FREE.remove((delta<<ADDR_BITS)|endAddr);//Free the slot to be merged into
-                //Generate a new slot to get put into FREE
-                slot = (endAddr<<SIZE_BITS) | ((slot&SIZE_MSK) + delta);
-            }
-            iter.nextLong();//Need to reset the iter into its state
-        }//If there is no previous it means were at the start of the buffer, we might need to merge with block 0 if we are not block 0
-        else if (!FREE.isEmpty()) {// if free is not empty it means we must merge with block of free starting at 0
-            if (FREE.remove(addr<<ADDR_BITS)) {//Attempt to remove block 0, this is very dodgy as it assumes block zero is 0 addr n size
-                slot = addr + size;//slot at address 0 and size of 0 block + new block
-            }
-        }
-
-        //If there is a next element it is guarenteed to either be the next block, or indicate that there is
-        // a block that needs to be merged into
-        if (iter.hasNext()) {
-            long nextSlot = iter.nextLong();
-            long endAddr = (slot>>>SIZE_BITS) + (slot&SIZE_MSK);
-            if (endAddr != nextSlot>>>SIZE_BITS) {//It means there is a memory block to be merged in FREE
-                long delta = ((nextSlot>>>SIZE_BITS) - endAddr);
-                FREE.remove((delta<<ADDR_BITS)|endAddr);
-                slot = (slot&(ADDR_MSK<<SIZE_BITS)) | ((slot&SIZE_MSK) + delta);
-            }
-        }// if there is no next block it means that we have reached the end of the allocation sections and we can shrink the buffer
-        else {
-            resized = true;
-            totalSize -= (slot&SIZE_MSK);
-            return (int) size;
-        }
-
-        resized = false;
-        //Need to swap around the slot to be in FREE format
-        slot = (slot>>>SIZE_BITS) | (slot<<ADDR_BITS);
-        FREE.add(slot);//Add the free slot into segments
-        return (int) size;
-    }
-
-
-
-    //Attempts to expand an allocation, returns true on success
+    /** Expands an allocation in place when the adjacent space permits it. */
     public boolean expand(long addr, int extra) {
-        addr &= ADDR_MSK;//encase addr stores shit in its upper bits
-        var iter = TAKEN.iterator(addr<<SIZE_BITS);
-        if (!iter.hasNext()) {
-            return false;
+        if (extra < 0) {
+            throw new IllegalArgumentException("Negative expansion");
         }
-        long slot = iter.nextLong();
-        if (slot>>SIZE_BITS != addr) {
-            throw new IllegalStateException();
-        }
-        long updatedSlot = (slot & (ADDR_MSK << SIZE_BITS)) | ((slot & SIZE_MSK) + extra);
-        resized = false;
-        if (iter.hasNext()) {
-            long next = iter.nextLong();
-            long endAddr = (slot>>>SIZE_BITS)+(slot&SIZE_MSK);
-            long delta = (next>>>SIZE_BITS) - endAddr;
-            if (extra <= delta) {
-                FREE.remove((delta<<ADDR_BITS)|endAddr);//Should assert this
-                iter.previousLong();//FOR SOME REASON NEED  TO DO IT TWICE I HAVE NO IDEA WHY
-                iter.previousLong();
-                iter.remove();//Remove the allocation so it can be updated
-                TAKEN.add(updatedSlot);//Update the taken allocation
-                if (extra != delta) {//More space than needed, need to add a new FREE block
-                    FREE.add(((delta-extra)<<ADDR_BITS)|(endAddr+extra));
-                }
-                //else There is exactly enough free space, so removing the free block and updating the allocation is enough
-                return true;
-            } else {
-                return false;//Not enough room to expand
-            }
-        } else {//We are at the end of the buffer, we can expand as we like
-            if (totalSize+extra>sizeLimit)//If expanding and we would exceed the size limit, dont resize
-                return false;
-            iter.remove();
-            TAKEN.add(updatedSlot);
-            totalSize += extra;
-            resized = true;
+        if (extra == 0) {
             return true;
         }
+        checkSize(extra);
+        addr &= ADDR_MSK;
+        Integer oldSize = taken.get(addr);
+        if (oldSize == null) {
+            return false;
+        }
+
+        long end = addr + oldSize;
+        Map.Entry<Long, Integer> next = taken.higherEntry(addr);
+        resized = false;
+
+        if (next != null) {
+            long nextAddress = next.getKey();
+            long gap = nextAddress - end;
+            if (gap < 0) {
+                throw new IllegalStateException("Overlapping allocations");
+            }
+            if (extra > gap) {
+                return false;
+            }
+            if (gap > 0) {
+                Integer freeSize = freeByAddress.get(end);
+                if (freeSize == null || freeSize != gap) {
+                    throw new IllegalStateException("Missing free gap before " + nextAddress);
+                }
+                removeFree(end);
+                if (extra < gap) {
+                    addFree(end + extra, gap - extra);
+                }
+            }
+            taken.put(addr, oldSize + extra);
+            return true;
+        }
+
+        // There is no following allocation. Consume the trailing free block
+        // first, then extend the address space only by the remaining amount.
+        Integer tailSize = freeByAddress.get(end);
+        long tail = tailSize == null ? 0 : tailSize;
+        long limitGrowth = Math.max(0, Math.min(sizeLimit, ADDRESS_SPACE_SIZE) - totalSize);
+        if (extra > tail || extra - tail > limitGrowth) {
+            return false;
+        }
+        if (tailSize != null) {
+            removeFree(end);
+        }
+        long newEnd = end + extra;
+        if (newEnd > totalSize) {
+            totalSize = newEnd;
+            resized = true;
+        }
+        long oldTailEnd = end + tail;
+        if (newEnd < oldTailEnd) {
+            addFree(newEnd, oldTailEnd - newEnd);
+        }
+        taken.put(addr, oldSize + extra);
+        return true;
     }
 
     public long getSize(long addr) {
         addr &= ADDR_MSK;
-        var iter = TAKEN.iterator(addr << SIZE_BITS);
-        if (!iter.hasNext())
-            throw new IllegalArgumentException();
-        long slot = iter.nextLong();
-        if (slot>>SIZE_BITS != addr) {
-            throw new IllegalStateException();
+        Integer size = taken.get(addr);
+        if (size == null) {
+            throw new IllegalArgumentException("Unknown allocation: " + addr);
         }
-        return slot&SIZE_MSK;
-    }
-
-
-    public static void main(String[] args) {
-        /*
-        {
-            SegmentedManager m = new SegmentedManager();
-            long a = m.alloc(10);
-            long b = m.alloc(11);
-            long c = m.alloc(1);
-            System.out.println(m.expand(a, 1));
-            m.free(b);
-            System.out.println(m.expand(a, 1));
-            System.out.println(m.expand(a, 10));
-            System.out.println(m.expand(a, 1));
-            m.free(a);
-            m.free(c);
-            System.out.println(m.getSize());
-        }*/
-        /*
-        Random r = new Random(32);
-        SegmentedManager m = new SegmentedManager();
-        LongList l = new LongArrayList();
-        for (int i = 0; i < 5; i++) {
-            if (r.nextBoolean() || l.isEmpty()) {
-                long a = m.alloc(r.nextInt(1000) + 1);
-                l.add(a);
-            } else {
-                m.free(l.removeLong(r.nextInt(l.size())));
-            }
-        }
-
-        for (long a : l) {
-            m.free(a);
-        }
-        System.out.println(m.getSize());
-        */
-
-
-        for (int j = 0; j < 10000; j++) {
-            Random r = new Random(j);
-            SegmentedManager m = new SegmentedManager();
-            LongList l = new LongArrayList();
-            for (int i = 0; i < 5000; i++) {
-                int ac = r.nextInt(3);
-                if ( ac ==0 || l.isEmpty()) {
-                    long a = m.alloc(r.nextInt(1000) + 1);
-                    l.add(a);
-                } else if (ac == 1) {
-                    m.free(l.removeLong(r.nextInt(l.size())));
-                } else {
-                    m.expand(l.getLong(r.nextInt(l.size())), r.nextInt(10) + 1);
-                }
-            }
-
-            for (long a : l) {
-                m.free(a);
-            }
-            if (m.getSize() != 0) {
-                System.out.println(j);
-                return;
-            }
-        }
+        return size;
     }
 
     public void setLimit(long size) {
+        if (size < 0) {
+            throw new IllegalArgumentException("Negative size limit");
+        }
         this.sizeLimit = size;
+    }
+
+    /** Clears all allocations; useful when an arena is permanently disposed. */
+    public void clear() {
+        taken.clear();
+        freeByAddress.clear();
+        freeBySize.clear();
+        totalSize = 0;
+        resized = false;
+    }
+
+    private static void checkSize(int size) {
+        if (size <= 0 || size > SIZE_MSK) {
+            throw new IllegalArgumentException("Invalid allocation size: " + size);
+        }
+    }
+
+    private static long pack(long addr, int size) {
+        return ((long) size << ADDR_BITS) | addr;
+    }
+
+    private void addFree(long addr, long size) {
+        if (size <= 0) {
+            return;
+        }
+        if (size > Integer.MAX_VALUE || addr < 0 || addr + size > ADDRESS_SPACE_SIZE) {
+            throw new IllegalStateException("Invalid free range");
+        }
+        if (freeByAddress.put(addr, (int) size) != null) {
+            throw new IllegalStateException("Duplicate free block at " + addr);
+        }
+        freeBySize.put(pack(addr, (int) size), addr);
+    }
+
+    private void removeFree(long addr) {
+        Integer size = freeByAddress.remove(addr);
+        if (size == null) {
+            throw new IllegalStateException("Unknown free block at " + addr);
+        }
+        Long packed = pack(addr, size);
+        if (freeBySize.remove(packed) == null) {
+            throw new IllegalStateException("Free-block indexes are inconsistent at " + addr);
+        }
+    }
+
+    /** Small dependency-free randomized self-check, also usable as a smoke test. */
+    public static void main(String[] args) {
+        for (int seed = 0; seed < 100; seed++) {
+            Random random = new Random(seed);
+            SegmentedManager manager = new SegmentedManager();
+            TreeMap<Long, Integer> live = new TreeMap<>();
+            for (int step = 0; step < 2_000; step++) {
+                int operation = random.nextInt(3);
+                if (operation == 0 || live.isEmpty()) {
+                    int size = random.nextInt(1000) + 1;
+                    long address = manager.alloc(size);
+                    if (address != SIZE_LIMIT) {
+                        live.put(address, size);
+                    }
+                } else if (operation == 1) {
+                    long address = live.keySet().toArray(new Long[0])[random.nextInt(live.size())];
+                    int expected = live.remove(address);
+                    if (manager.free(address) != expected) {
+                        throw new AssertionError("Wrong freed size");
+                    }
+                } else {
+                    long address = live.keySet().toArray(new Long[0])[random.nextInt(live.size())];
+                    int extra = random.nextInt(10) + 1;
+                    int oldSize = live.get(address);
+                    if (manager.expand(address, extra)) {
+                        live.put(address, oldSize + extra);
+                    }
+                }
+                manager.verifyForTest(live);
+            }
+            for (long address : live.keySet()) {
+                manager.free(address);
+            }
+            if (manager.getSize() != 0) {
+                throw new AssertionError("Address space was not reclaimed for seed " + seed);
+            }
+        }
+    }
+
+    /* Package-private test hook kept out of the public allocator API. */
+    private void verifyForTest(Map<Long, Integer> expected) {
+        if (!taken.equals(expected)) {
+            throw new AssertionError("Allocator model mismatch");
+        }
+        long previousEnd = 0;
+        for (Map.Entry<Long, Integer> entry : taken.entrySet()) {
+            if (entry.getKey() < previousEnd) {
+                throw new AssertionError("Overlapping allocations");
+            }
+            previousEnd = entry.getKey() + entry.getValue();
+        }
+        if (previousEnd > totalSize) {
+            throw new AssertionError("Allocation exceeds address space");
+        }
     }
 }

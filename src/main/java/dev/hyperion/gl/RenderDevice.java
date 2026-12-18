@@ -12,6 +12,10 @@ public class RenderDevice {
         return new PersistentClientMappedBuffer(size);
     }
 
+    public PersistentClientMappedBuffer createClientMappedBuffer(long size, boolean readable) {
+        return new PersistentClientMappedBuffer(size, readable);
+    }
+
     public void flush(IClientMappedBuffer buffer, long offset, int size) {
         int id = ((GlObject)buffer).getId();
         glFlushMappedNamedBufferRange(id, offset, size);

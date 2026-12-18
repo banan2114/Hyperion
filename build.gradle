@@ -72,11 +72,26 @@ dependencies {
 
     modImplementation "maven.modrinth:sodium:mc1.21.1-0.6.13-fabric"
     modCompileOnly "maven.modrinth:iris:1.8.8+1.21.1-fabric"
+
+    testImplementation "org.junit.jupiter:junit-jupiter:5.10.2"
 }
 
 tasks.withType(JavaCompile).configureEach {
     it.options.release = 21
     it.options.encoding = "UTF-8"
+}
+
+test {
+    useJUnitPlatform()
+}
+
+// Deterministic CPU-side regression/performance benchmark. GPU/FPS numbers
+// require a real Minecraft+OpenGL runtime and are documented separately.
+tasks.register('benchmark', JavaExec) {
+    group = 'verification'
+    description = 'Runs the deterministic SegmentedManager benchmark'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'dev.hyperion.util.SegmentedManagerBenchmark'
 }
 
 base {

@@ -3,6 +3,7 @@ name: Build
 on:
   push:
     branches:
+      - arena/b052adb5-hyperion
       - arena/13f17031-hyperion
   workflow_dispatch:
 
@@ -25,7 +26,37 @@ jobs:
           gradle-version: '8.10'
 
       - name: Build Hyperion
-        run: gradle clean build --no-daemon --console=plain --no-build-cache
+        run: |
+          set +e
+          gradle clean build --no-daemon --console=plain --no-build-cache > /tmp/hyperion-gradle.log 2>&1
+          status=$?
+          tail -200 /tmp/hyperion-gradle.log
+          exit $status
+
+      - name: Report Gradle errors
+        if: failure()
+        run: |
+          grep -E -A 12 -B 2 'error:|FAILURE:|What went wrong|Execution failed|Caused by:|FAILED|AssertionError|expected:|but was:|There were failing tests|tests? failed' /tmp/hyperion-gradle.log | head -240 | while IFS= read -r line; do
+            echo "::error::$line"
+          done
+          echo '--- Gradle log tail ---'
+          tail -80 /tmp/hyperion-gradle.log
+
+      - name: Run allocator benchmark
+        run: |
+          set +e
+          gradle benchmark --args='500000 123456789' --no-daemon --console=plain > /tmp/hyperion-benchmark.log 2>&1
+          status=$?
+          if [ $status -eq 0 ]; then
+            grep 'segments,iterations=' /tmp/hyperion-benchmark.log | while IFS= read -r line; do
+              echo "::notice::$line"
+            done
+          else
+            grep -E -A 12 -B 2 'FAILED|Exception|error:|What went wrong|Caused by:' /tmp/hyperion-benchmark.log | head -120 | while IFS= read -r line; do
+              echo "::error::$line"
+            done
+          fi
+          exit $status
 
       - name: Package mod jar
         run: |

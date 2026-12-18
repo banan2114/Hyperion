@@ -136,6 +136,29 @@ public class HyperionConfig {
         public int los_max_distance = 128;
         /** Период перепроверки видимости, мс. */
         public int los_refresh_ms = 300;
+
+        private void validate() {
+            requireRange("boost.max_particles", max_particles, 0, 2000);
+            requireRange("boost.particle_distance", particle_distance, 0, 256);
+            requireRange("boost.entity_render_distance", entity_render_distance, 0, 256);
+            requireRange("boost.block_entity_render_distance", block_entity_render_distance, 0, 128);
+            requireRange("boost.animation_interval", animation_interval, 1, 1000);
+            requireRange("boost.nametag_distance", nametag_distance, 0, 256);
+            requireRange("boost.beacon_beam_distance", beacon_beam_distance, 0, 256);
+            requireRange("boost.unfocused_fps_limit", unfocused_fps_limit, 0, 60);
+            requireRange("boost.item_entity_distance", item_entity_distance, 0, 256);
+            requireRange("boost.projectile_distance", projectile_distance, 0, 256);
+            requireRange("boost.los_min_distance", los_min_distance, 0, 256);
+            requireRange("boost.los_be_min_distance", los_be_min_distance, 0, 256);
+            requireRange("boost.los_max_distance", los_max_distance, 0, 256);
+            if (los_min_distance > los_max_distance) {
+                throw new IllegalArgumentException("boost.los_min_distance exceeds los_max_distance");
+            }
+            if (los_be_min_distance > los_max_distance) {
+                throw new IllegalArgumentException("boost.los_be_min_distance exceeds los_max_distance");
+            }
+            requireRange("boost.los_refresh_ms", los_refresh_ms, 0, 60_000);
+        }
     }
 
     private static final Gson GSON = new GsonBuilder()
@@ -172,31 +195,76 @@ public class HyperionConfig {
     public boolean fast_ui_debug_gl_errors = false;
 
     private HyperionConfig() {}
+
     public static HyperionConfig loadOrCreate() {
         var path = getConfigPath();
         if (Files.exists(path)) {
             try (FileReader reader = new FileReader(path.toFile())) {
                 var parsed = GSON.fromJson(reader, HyperionConfig.class);
-                if (parsed != null) {
-                    return parsed;
+                if (parsed == null) {
+                    throw new IllegalArgumentException("Config root must be a JSON object");
                 }
-            } catch (IOException e) {
-                Hyperion.LOGGER.error("Could not parse config", e);
+                parsed.validate();
+                return parsed;
+            } catch (IOException | RuntimeException e) {
+                // Do not silently overwrite a malformed user file. Preserve it
+                // beside the config and create a clean default afterwards.
+                Hyperion.LOGGER.error("Could not parse or validate config; preserving the original", e);
+                preserveInvalidConfig(path);
             }
         }
-        // Hyperion: при первом запуске (или ошибке парсинга) сразу пишем дефолты,
-        // чтобы все опции, включая boost, были видны в конфиге.
         HyperionConfig defaults = new HyperionConfig();
         defaults.save();
         return defaults;
     }
 
-    public void save() {
-        //Unsafe, todo: fixme! needs to be atomic!
+    private static void preserveInvalidConfig(Path path) {
         try {
-            Files.createDirectories(getConfigPath().getParent());
-            Files.writeString(getConfigPath(), GSON.toJson(this));
+            Path backup = path.resolveSibling(path.getFileName() + ".invalid");
+            int suffix = 0;
+            while (Files.exists(backup)) {
+                backup = path.resolveSibling(path.getFileName() + ".invalid-" + (++suffix));
+            }
+            Files.move(path, backup);
         } catch (IOException e) {
+            Hyperion.LOGGER.warn("Could not preserve invalid config {}", path, e);
+        }
+    }
+
+    /** Validates values which could otherwise cause huge allocations or bad loops. */
+    public void validate() {
+        if (boost == null) {
+            boost = new Boost();
+        }
+        if (translucency_sorting_level == null) {
+            translucency_sorting_level = TranslucencySortingLevel.SODIUM;
+        }
+        if (statistics_level == null) {
+            statistics_level = StatisticsLoggingLevel.NONE;
+        }
+        requireRange("max_geometry_memory", max_geometry_memory, 256, 32_768);
+        requireRange("region_keep_distance", region_keep_distance, 32, 257);
+        requireRange("fast_exit_background_priority", fast_exit_background_priority, 0, 10);
+        boost.validate();
+    }
+
+    private static void requireRange(String name, long value, long min, long max) {
+        if (value < min || value > max) {
+            throw new IllegalArgumentException(name + " must be in [" + min + ", " + max + "]");
+        }
+    }
+
+    private static void requireRange(String name, double value, double min, double max) {
+        if (!Double.isFinite(value) || value < min || value > max) {
+            throw new IllegalArgumentException(name + " must be in [" + min + ", " + max + "]");
+        }
+    }
+
+    public void save() {
+        try {
+            validate();
+            ConfigFileStore.writeAtomically(getConfigPath(), GSON.toJson(this));
+        } catch (IOException | RuntimeException e) {
             Hyperion.LOGGER.error("Failed to write config file", e);
         }
     }

@@ -13,6 +13,7 @@ import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.SectionPos;
 import net.minecraft.util.Mth;
 import net.minecraft.world.level.Level;
 import org.jetbrains.annotations.Nullable;
@@ -21,6 +22,7 @@ import java.util.*;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static java.lang.Thread.MAX_PRIORITY;
@@ -31,6 +33,7 @@ public class AsyncOcclusionTracker {
     private final Level world;
 
     private volatile boolean running = true;
+    private final AtomicBoolean deleted = new AtomicBoolean();
     private volatile int frame = 0;
     private volatile Viewport viewport = null;
 
@@ -48,6 +51,7 @@ public class AsyncOcclusionTracker {
     private int visibleGeometryCount;
 
     private Viewport visitorViewport;
+    private SectionPos visitorChunkCoord;
     private List<RenderSection> visitorChunkUpdates;
     private List<RenderSection> visitorBlockEntitySections;
     private Set<TextureAtlasSprite> visitorAnimatedSprites;
@@ -93,6 +97,7 @@ public class AsyncOcclusionTracker {
             }
 
             visitorViewport = viewport;
+            visitorChunkCoord = visitorViewport.getChunkCoord();
             visitorChunkUpdates = chunkUpdates;
             visitorBlockEntitySections = blockEntitySections;
             visitorAnimatedSprites = animateVisibleSpritesOnly ? animatedSpriteSet : null;
@@ -150,17 +155,19 @@ public class AsyncOcclusionTracker {
             }
         }
 
-        if ((section.getFlags() & (1 << RenderSectionFlags.HAS_BLOCK_GEOMETRY)) != 0) {
+        int flags = section.getFlags();
+        if ((flags & (1 << RenderSectionFlags.HAS_BLOCK_GEOMETRY)) != 0) {
             visibleGeometryCount++;
         }
 
-        if ((section.getFlags() & (1 << RenderSectionFlags.HAS_BLOCK_ENTITIES)) != 0 &&
-                section.getPosition().closerThan(visitorViewport.getChunkCoord(), 33)) {
+        boolean checkBlockEntities = (flags & (1 << RenderSectionFlags.HAS_BLOCK_ENTITIES)) != 0;
+        boolean checkAnimatedSprites = visitorAnimatedSprites != null
+                && (flags & (1 << RenderSectionFlags.HAS_ANIMATED_SPRITES)) != 0;
+        SectionPos position = checkBlockEntities || checkAnimatedSprites ? section.getPosition() : null;
+        if (checkBlockEntities && position.closerThan(visitorChunkCoord, 33)) {
             visitorBlockEntitySections.add(section);
         }
-        if (visitorAnimatedSprites != null &&
-                (section.getFlags() & (1 << RenderSectionFlags.HAS_ANIMATED_SPRITES)) != 0 &&
-                section.getPosition().closerThan(visitorViewport.getChunkCoord(), 33)) {
+        if (checkAnimatedSprites && position.closerThan(visitorChunkCoord, 33)) {
             var animatedSprites = section.getAnimatedSprites();
             if (animatedSprites != null) {
                 Collections.addAll(visitorAnimatedSprites, animatedSprites);
@@ -169,6 +176,9 @@ public class AsyncOcclusionTracker {
     }
 
     public final void update(Viewport viewport, Camera camera, boolean spectator) {
+        if (!running) {
+            return;
+        }
         this.shouldUseOcclusionCulling = this.shouldUseOcclusionCulling(camera, spectator);
 
         this.viewport = viewport;
@@ -199,12 +209,57 @@ public class AsyncOcclusionTracker {
     }
 
     public void delete() {
+        if (!deleted.compareAndSet(false, true)) {
+            return;
+        }
         running = false;
+        // Wake a worker waiting for its next frame. A worker already inside
+        // traversal is allowed to finish, then observes running == false.
         framesAhead.release(1000);
-        try {
-            cullThread.join();
-        } catch (InterruptedException e) {
-            e.printStackTrace();
+        boolean interrupted = false;
+        while (true) {
+            try {
+                cullThread.join();
+                break;
+            } catch (InterruptedException e) {
+                // Do not tear down renderer state while this thread is alive.
+                interrupted = true;
+            }
+        }
+        clearPendingResults();
+        if (interrupted) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    private void clearPendingResults() {
+        resetAndClear(atomicBfsResult.getAndSet(null));
+        List<RenderSection> pooled;
+        while ((pooled = chunkUpdatesPool.poll()) != null) {
+            resetAndClear(pooled);
+        }
+        blockEntitySectionsRef.set(Collections.emptyList());
+        visibleAnimatedSpritesRef.set(null);
+        blockEntitySectionsBuffer.clear();
+        animatedSpriteSet.clear();
+        visitorViewport = null;
+        visitorChunkCoord = null;
+        visitorChunkUpdates = null;
+        visitorBlockEntitySections = null;
+        visitorAnimatedSprites = null;
+    }
+
+    private static void resetAndClear(List<RenderSection> sections) {
+        if (sections == null) {
+            return;
+        }
+        for (RenderSection section : sections) {
+            if (!section.isDisposed()) {
+                ((IRenderSectionExtension) section).isSeen(false);
+            }
+        }
+        if (!sections.isEmpty()) {
+            sections.clear();
         }
     }
 
@@ -225,15 +280,13 @@ public class AsyncOcclusionTracker {
     }
 
     private boolean shouldUseOcclusionCulling(Camera camera, boolean spectator) {
-        BlockPos origin = camera.getBlockPosition();
-        boolean useOcclusionCulling;
-        if (spectator && this.world.getBlockState(origin).isSolidRender(this.world, origin)) {
-            useOcclusionCulling = false;
-        } else {
-            useOcclusionCulling = Minecraft.getInstance().smartCull;
+        if (spectator) {
+            BlockPos origin = camera.getBlockPosition();
+            if (this.world.getBlockState(origin).isSolidRender(this.world, origin)) {
+                return false;
+            }
         }
-
-        return useOcclusionCulling;
+        return Minecraft.getInstance().smartCull;
     }
 
     private float getEffectiveRenderDistance() {

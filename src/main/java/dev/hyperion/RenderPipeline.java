@@ -10,6 +10,8 @@ import dev.hyperion.gl.buffers.IDeviceMappedBuffer;
 import dev.hyperion.managers.RegionManager;
 import dev.hyperion.managers.RegionVisibilityTracker;
 import dev.hyperion.managers.SectionManager;
+import dev.hyperion.managers.VisibilityLayout;
+import dev.hyperion.mixin.minecraft.LightTextureAccessor;
 import dev.hyperion.mixin.minecraft.TextureAtlasAccessor;
 import dev.hyperion.sodiumCompat.ShaderLoader;
 import dev.hyperion.renderers.*;
@@ -29,6 +31,7 @@ import org.lwjgl.opengl.GL11C;
 import org.lwjgl.system.MemoryUtil;
 
 import java.lang.Math;
+import java.nio.ByteBuffer;
 import java.util.Arrays;
 import java.util.BitSet;
 import java.util.List;
@@ -49,11 +52,22 @@ public class RenderPipeline {
     public static final int GL_DRAW_INDIRECT_UNIFIED_NV = 0x8F40;
     public static final int GL_DRAW_INDIRECT_ADDRESS_NV = 0x8F41;
 
+    // A clear operation needs a pointer to one value, not a null pointer.
+    // Keeping a direct buffer alive also avoids a native allocation per clear.
+    private static final ByteBuffer ZERO_BYTE = ByteBuffer.allocateDirect(1);
+    private static final long ZERO_BYTE_ADDRESS;
+    static {
+        ZERO_BYTE.put(0, (byte) 0);
+        ZERO_BYTE_ADDRESS = MemoryUtil.memAddress(ZERO_BYTE);
+    }
+
     private final RenderDevice device;
     private final UploadingBufferStream uploadStream;
     private final DownloadTaskStream downloadStream;
 
     private final SectionManager sectionManager;
+    private int blockTextureId;
+    private int lightTextureId;
 
     public final RegionVisibilityTracker regionVisibilityTracking;
 
@@ -103,7 +117,27 @@ public class RenderPipeline {
     private final IDeviceMappedBuffer transformationArray;
     private final IDeviceMappedBuffer originOffsetArray;
 
+    // Resident buffer addresses are stable until this pipeline is deleted.
+    private final long sceneUniformAddress;
+    private final long regionVisibilityAddress;
+    private final long sectionVisibilityAddress;
+    private final long terrainCommandBufferAddress;
+    private final long translucencyCommandBufferAddress;
+    private final long regionSortingListAddress;
+    private final long transformationArrayAddress;
+    private final long originOffsetArrayAddress;
+    private final long statisticsBufferAddress;
+    private final long regionBufferAddress;
+    private long sectionBufferAddress;
+    private long terrainBufferAddress;
+    private long translucencyIndexBufferAddress;
+
     private final BitSet regionVisibilityTracker;
+    // Region visibility is indexed by the current visible-list slot, whereas
+    // section visibility is indexed by region id. Keep both mappings explicit.
+    private final int[] regionSlots;
+    private final BitSet regionSlotOwners;
+    private final BitSet currentRegionIds;
 
     // Reused render-thread scratch objects. Avoid allocating these every frame.
     private final int[] visibleRegionKeys;
@@ -129,6 +163,7 @@ public class RenderPipeline {
     }
 
     private final Statistics stats;
+    private final DownloadTaskStream.IDownloadFinishedCallback statisticsCallback = this::readStatistics;
     private final FrameTimeProfiler primaryFrameTimeProfiler = new FrameTimeProfiler(100);
     private final FrameTimeProfiler transluscentFrameTimeProfiler = new FrameTimeProfiler(100);
 
@@ -154,7 +189,7 @@ public class RenderPipeline {
 
         sceneUniform = device.createDeviceOnlyMappedBuffer(SCENE_SIZE + maxRegions*2L);
         regionVisibility = device.createDeviceOnlyMappedBuffer(maxRegions);
-        sectionVisibility = device.createDeviceOnlyMappedBuffer(maxRegions * 256L);
+        sectionVisibility = device.createDeviceOnlyMappedBuffer(VisibilityLayout.bufferSize(maxRegions));
         terrainCommandBuffer = device.createDeviceOnlyMappedBuffer(maxRegions*8L);
         translucencyCommandBuffer = device.createDeviceOnlyMappedBuffer(maxRegions*8L);
         regionSortingList = device.createDeviceOnlyMappedBuffer(maxRegions*2L);
@@ -162,11 +197,25 @@ public class RenderPipeline {
         this.originOffsetArray = device.createDeviceOnlyMappedBuffer(RegionManager.MAX_TRANSFORMATION_COUNT * 8);
 
         regionVisibilityTracker = new BitSet(maxRegions);
+        regionSlots = new int[maxRegions];
+        Arrays.fill(regionSlots, -1);
+        regionSlotOwners = new BitSet(maxRegions);
+        currentRegionIds = new BitSet(maxRegions);
         regionVisibilityTracking = new RegionVisibilityTracker(downloadStream, maxRegions);
 
         statisticsBuffer = device.createDeviceOnlyMappedBuffer(4*4);
         stats = new Statistics();
 
+        this.sceneUniformAddress = sceneUniform.getDeviceAddress();
+        this.regionVisibilityAddress = regionVisibility.getDeviceAddress();
+        this.sectionVisibilityAddress = sectionVisibility.getDeviceAddress();
+        this.terrainCommandBufferAddress = terrainCommandBuffer.getDeviceAddress();
+        this.translucencyCommandBufferAddress = translucencyCommandBuffer.getDeviceAddress();
+        this.regionSortingListAddress = regionSortingList.getDeviceAddress();
+        this.transformationArrayAddress = transformationArray.getDeviceAddress();
+        this.originOffsetArrayAddress = originOffsetArray.getDeviceAddress();
+        this.statisticsBufferAddress = statisticsBuffer.getDeviceAddress();
+        this.regionBufferAddress = sectionManager.getRegionManager().getRegionBufferAddress();
 
         //Initialize the transformationArray buffer to the identity affine transform
         {
@@ -177,8 +226,11 @@ public class RenderPipeline {
                 ptr += 4*4*4;
             }
         }
-        //Clear the origin offset
-        nglClearNamedBufferData(this.originOffsetArray.getId(), GL_R8UI, GL_RED_INTEGER, GL_UNSIGNED_BYTE, 0);
+        // Clear all persistent visibility state. In particular, a reused region
+        // id must never inherit the previous region's temporal history.
+        nglClearNamedBufferData(this.originOffsetArray.getId(), GL_R8UI, GL_RED_INTEGER, GL_UNSIGNED_BYTE, ZERO_BYTE_ADDRESS);
+        nglClearNamedBufferData(this.regionVisibility.getId(), GL_R8UI, GL_RED_INTEGER, GL_UNSIGNED_BYTE, ZERO_BYTE_ADDRESS);
+        nglClearNamedBufferData(this.sectionVisibility.getId(), GL_R8UI, GL_RED_INTEGER, GL_UNSIGNED_BYTE, ZERO_BYTE_ADDRESS);
 
         ShaderLoader.clearCache();
     }
@@ -205,14 +257,46 @@ public class RenderPipeline {
     }
 
     private int prevRegionCount;
+    private boolean deleted;
     private int frameId;
     private boolean compiledForFog = false;
 
-    //TODO FIXME: regions that where in frustum but are now out of frustum must have the visibility data cleared
-    // this is due to funny issue of pain where the section was "visible" last frame cause it didnt get ticked
+    private long getSectionBufferAddress(RegionManager rm) {
+        if (this.sectionBufferAddress == 0) {
+            this.sectionBufferAddress = rm.getSectionBufferAddress();
+        }
+        return this.sectionBufferAddress;
+    }
+
+    private long getTerrainBufferAddress() {
+        if (this.terrainBufferAddress == 0) {
+            this.terrainBufferAddress = this.sectionManager.terrainAreana.getDeviceAddress();
+        }
+        return this.terrainBufferAddress;
+    }
+
+    private long getTranslucencyIndexBufferAddress() {
+        if (this.translucencyIndexBufferAddress == 0) {
+            this.translucencyIndexBufferAddress = this.sectionManager.translucencyIndexArena.getDeviceAddress();
+        }
+        return this.translucencyIndexBufferAddress;
+    }
+
+    private TextureAtlasAccessor refreshTextureBindings(Minecraft minecraft) {
+        var atlas = minecraft.getTextureManager().getTexture(TextureAtlas.LOCATION_BLOCKS);
+        this.blockTextureId = atlas.getId();
+        this.lightTextureId = ((LightTextureAccessor) minecraft.gameRenderer.lightTexture())
+                .getLightTexture().getId();
+        return (TextureAtlasAccessor) atlas;
+    }
+
+    // Frustum transitions invalidate GPU history before the next draw. Temporal
+    // coherence is an optimization, not a reason to leave stale visibility behind.
     public void renderFrame(Viewport frustum, ChunkRenderMatrices crm, double px, double py, double pz) {//NOTE: can use any of the command list rendering commands to basicly draw X indirects using the same shader, thus allowing for terrain to be rendered very efficently
 
-        if (sectionManager.getRegionManager().regionCount() == 0) {
+        var rm = sectionManager.getRegionManager();
+        if (rm.regionCount() == 0) {
+            invalidateAllVisibility();
             tickWithoutRender();
             return;//Dont render anything if there is nothing to render
         }
@@ -236,12 +320,11 @@ public class RenderPipeline {
         //Clear the first gl error, not our fault
         //glGetError();
 
-        int screenWidth = Minecraft.getInstance().getWindow().getWidth();
-        int screenHeight = Minecraft.getInstance().getWindow().getHeight();
+        Minecraft minecraft = Minecraft.getInstance();
+        int screenWidth = minecraft.getWindow().getWidth();
+        int screenHeight = minecraft.getWindow().getHeight();
 
-        var textureAtlas = (TextureAtlasAccessor) Minecraft.getInstance()
-                .getTextureManager()
-                .getTexture(TextureAtlas.LOCATION_BLOCKS);
+        var textureAtlas = refreshTextureBindings(minecraft);
 
         double subTexelPrecision = (1 << GLRenderDevice.INSTANCE.getSubTexelPrecisionBits());
         double subTexelOffset = 1.0f / CompactChunkVertex.TEXTURE_MAX_VALUE;
@@ -250,19 +333,19 @@ public class RenderPipeline {
         float subTexelHeight = (float)(subTexelOffset - (((1.0D / textureAtlas.hyperion$getHeight()) / subTexelPrecision)));
 
         int visibleRegions = 0;
+        currentRegionIds.clear();
 
-        long queryAddr = 0;
-        var rm = sectionManager.getRegionManager();
+        int keepDistance = Hyperion.config.region_keep_distance;
+        boolean enforceKeepDistance = keepDistance != 257 && keepDistance != 32
+                && keepDistance > minecraft.options.getEffectiveRenderDistance();
 
         //Enqueue all the visible regions
         {
 
             //The region data indicies is located at the end of the sceneUniform
-            for (int i = 0; i < rm.maxRegionIndex(); i++) {
-                if (!rm.regionExists(i)) continue;
-                if ((Hyperion.config.region_keep_distance != 257 && Hyperion.config.region_keep_distance != 32 &&
-                        Hyperion.config.region_keep_distance > Minecraft.getInstance().options.getEffectiveRenderDistance())
-                        && !rm.withinSquare(Hyperion.config.region_keep_distance+4, i, chunkPos.x, chunkPos.y, chunkPos.z)) {
+            for (int i = rm.nextActiveRegionId(0); i >= 0; i = rm.nextActiveRegionId(i + 1)) {
+                if (enforceKeepDistance
+                        && !rm.withinSquare(keepDistance + 4, i, chunkPos.x, chunkPos.y, chunkPos.z)) {
                     removeRegion(i);
                     continue;
                 }
@@ -270,7 +353,9 @@ public class RenderPipeline {
                 if (rm.isRegionVisible(frustum, i)) {
                     //Note, its sorted like this because of overdraw, also the translucency command buffer is written to
                     // in a reverse order to this in the section_raster/task.glsl shader
-                    this.visibleRegionKeys[visibleRegions++] = ((rm.distance(i, chunkPos.x, chunkPos.y, chunkPos.z))<<16)|i;
+                    int slot = visibleRegions++;
+                    this.visibleRegionKeys[slot] = ((rm.distance(i, chunkPos.x, chunkPos.y, chunkPos.z))<<16)|i;
+                    currentRegionIds.set(i);
                     regionVisibilityTracker.set(i);
 
                     if (rm.isRegionInACameraAxis(i, px, py, pz)) {
@@ -278,11 +363,9 @@ public class RenderPipeline {
                     }
 
                 } else {
-                    if (regionVisibilityTracker.get(i)) {//Going from visible to non visible
-                        //Clear the visibility bits
-                        if (Hyperion.config.enable_temporal_coherence) {
-                            nglClearNamedBufferSubData(sectionVisibility.getId(), GL_R8UI, (long) i << 8, 255, GL_RED_INTEGER, GL_UNSIGNED_BYTE, 0);
-                        }
+                    if (regionVisibilityTracker.get(i)) {// Going from visible to non-visible.
+                        // Clear all 256 bytes, including the last temporal-history slot.
+                        clearSectionVisibility(i, 0, VisibilityLayout.SECTIONS_PER_REGION);
                     }
                     regionVisibilityTracker.clear(i);
                 }
@@ -290,18 +373,19 @@ public class RenderPipeline {
             }
 
             if (visibleRegions == 0) {
+                updateRegionSlots(rm, 0);
                 tickWithoutRender();
                 return;
             }
             Arrays.sort(this.visibleRegionKeys, 0, visibleRegions);
             long addr = uploadStream.upload(sceneUniform, SCENE_SIZE, visibleRegions*2);
-            queryAddr = addr;//This is ungodly hacky
             for (int j = 0; j < visibleRegions; j++) {
                 // High bits are only the overdraw sort key; mappings need the region id.
                 int regionId = this.visibleRegionKeys[j] & 0xFFFF;
                 regionMap[j] = (short) regionId;
                 MemoryUtil.memPutShort(addr+((long) j <<1), (short) regionId);
             }
+            updateRegionSlots(rm, visibleRegions);
 
             if (Hyperion.config.statistics_level != StatisticsLoggingLevel.NONE) {
                 stats.frustumCount = visibleRegions;
@@ -334,31 +418,31 @@ public class RenderPipeline {
             float[] fogColor = RenderSystem.getShaderFogColor();
             this.fogColor.set(fogColor[0], fogColor[1], fogColor[2], fogColor[3]).getToAddress(addr);
             addr += 16;
-            MemoryUtil.memPutLong(addr, sceneUniform.getDeviceAddress() + SCENE_SIZE);//Put in the location of the region indexs
+            MemoryUtil.memPutLong(addr, this.sceneUniformAddress + SCENE_SIZE);//Put in the location of the region indexs
             addr += 8;
-            MemoryUtil.memPutLong(addr, sectionManager.getRegionManager().getRegionBufferAddress());
+            MemoryUtil.memPutLong(addr, this.regionBufferAddress);
             addr += 8;
-            MemoryUtil.memPutLong(addr, sectionManager.getRegionManager().getSectionBufferAddress());
+            MemoryUtil.memPutLong(addr, getSectionBufferAddress(rm));
             addr += 8;
-            MemoryUtil.memPutLong(addr, regionVisibility.getDeviceAddress());
+            MemoryUtil.memPutLong(addr, this.regionVisibilityAddress);
             addr += 8;
-            MemoryUtil.memPutLong(addr, sectionVisibility.getDeviceAddress());
+            MemoryUtil.memPutLong(addr, this.sectionVisibilityAddress);
             addr += 8;
-            MemoryUtil.memPutLong(addr, terrainCommandBuffer.getDeviceAddress());
+            MemoryUtil.memPutLong(addr, this.terrainCommandBufferAddress);
             addr += 8;
-            MemoryUtil.memPutLong(addr, translucencyCommandBuffer.getDeviceAddress());
+            MemoryUtil.memPutLong(addr, this.translucencyCommandBufferAddress);
             addr += 8;
-            MemoryUtil.memPutLong(addr, regionSortingList.getDeviceAddress());
+            MemoryUtil.memPutLong(addr, this.regionSortingListAddress);
             addr += 8;
-            MemoryUtil.memPutLong(addr, sectionManager.terrainAreana.getDeviceAddress());
+            MemoryUtil.memPutLong(addr, getTerrainBufferAddress());
             addr += 8;
-            MemoryUtil.memPutLong(addr, sectionManager.translucencyIndexArena.getDeviceAddress());
+            MemoryUtil.memPutLong(addr, getTranslucencyIndexBufferAddress());
             addr += 8;
-            MemoryUtil.memPutLong(addr, this.transformationArray.getDeviceAddress());
+            MemoryUtil.memPutLong(addr, this.transformationArrayAddress);
             addr += 8;
-            MemoryUtil.memPutLong(addr, this.originOffsetArray.getDeviceAddress());
+            MemoryUtil.memPutLong(addr, this.originOffsetArrayAddress);
             addr += 8;
-            MemoryUtil.memPutLong(addr, statisticsBuffer == null?0:statisticsBuffer.getDeviceAddress());//Logging buffer
+            MemoryUtil.memPutLong(addr, this.statisticsBufferAddress);//Logging buffer
             addr += 8;
             //Convert it into the expected size values and floats
             MemoryUtil.memPutFloat(addr, ((float)screenWidth)/2);
@@ -414,11 +498,12 @@ public class RenderPipeline {
         glEnableClientState(GL_ELEMENT_ARRAY_UNIFIED_NV);
         glEnableClientState(GL_DRAW_INDIRECT_UNIFIED_NV);
         //Bind the uniform, it doesnt get wiped between shader changes
-        glBufferAddressRangeNV(GL_UNIFORM_BUFFER_ADDRESS_NV, 0, sceneUniform.getDeviceAddress(), SCENE_SIZE);
+        glBufferAddressRangeNV(GL_UNIFORM_BUFFER_ADDRESS_NV, 0, this.sceneUniformAddress, SCENE_SIZE);
 
         if (prevRegionCount != 0) {
             glEnable(GL_DEPTH_TEST);
-            terrainRasterizer.raster(prevRegionCount, terrainCommandBuffer.getDeviceAddress(), primaryFrameTimeProfiler);
+            terrainRasterizer.raster(prevRegionCount, this.terrainCommandBufferAddress,
+                    blockTextureId, lightTextureId, primaryFrameTimeProfiler);
             glMemoryBarrier(GL_FRAMEBUFFER_BARRIER_BIT);
         }
 
@@ -468,7 +553,8 @@ public class RenderPipeline {
         //Do temporal rasterization
         if (Hyperion.config.enable_temporal_coherence) {
             glMemoryBarrier(GL_COMMAND_BARRIER_BIT);
-            temporalRasterizer.raster(visibleRegions, terrainCommandBuffer.getDeviceAddress());
+            temporalRasterizer.raster(visibleRegions, this.terrainCommandBufferAddress,
+                    blockTextureId, lightTextureId);
         }
 
 
@@ -505,7 +591,112 @@ public class RenderPipeline {
         //}
     }
 
+    private void clearSectionVisibility(int regionId, int firstSlot, int count) {
+        if (regionId < 0 || regionId >= regionSlots.length
+                || firstSlot < 0 || count <= 0
+                || firstSlot + count > VisibilityLayout.SECTIONS_PER_REGION) {
+            throw new IllegalArgumentException("Invalid section visibility clear range");
+        }
+        nglClearNamedBufferSubData(sectionVisibility.getId(), GL_R8UI,
+                VisibilityLayout.sectionOffset(regionId, firstSlot), count,
+                GL_RED_INTEGER, GL_UNSIGNED_BYTE, ZERO_BYTE_ADDRESS);
+    }
+
+    private void clearRegionVisibilitySlot(int slot) {
+        if (slot < 0 || slot >= regionVisibility.getSize()) {
+            return;
+        }
+        nglClearNamedBufferSubData(regionVisibility.getId(), GL_R8UI, slot, 1,
+                GL_RED_INTEGER, GL_UNSIGNED_BYTE, ZERO_BYTE_ADDRESS);
+    }
+
+    private void updateRegionSlots(RegionManager rm, int visibleRegions) {
+        // Only tracked regions and actual slot owners need to be visited. The
+        // region scan above has already recorded the exact current visible set.
+        for (int id = regionSlotOwners.nextSetBit(0); id >= 0; ) {
+            int next = regionSlotOwners.nextSetBit(id + 1);
+            if (!rm.regionExists(id) || !currentRegionIds.get(id)) {
+                invalidateRegionVisibility(id);
+            } else if (regionSlots[id] >= visibleRegions) {
+                // This slot is outside the new visible prefix and will not be
+                // overwritten by this frame's visibility query.
+                clearRegionVisibilitySlot(regionSlots[id]);
+            }
+            // Reset the owner in the same pass instead of walking the bitset a
+            // second time before rebuilding the visible prefix below.
+            regionSlots[id] = -1;
+            regionSlotOwners.clear(id);
+            id = next;
+        }
+
+        // Removed regions are skipped by the scan itself, so their tracker
+        // bits can only be cleaned up here.
+        for (int id = regionVisibilityTracker.nextSetBit(0); id >= 0; ) {
+            int next = regionVisibilityTracker.nextSetBit(id + 1);
+            if (!currentRegionIds.get(id)) {
+                invalidateRegionVisibility(id);
+            }
+            id = next;
+        }
+
+        // Active prefix slots are overwritten by the query shader. Only the
+        // CPU mapping is rebuilt here; the owner pass above cleared old slots.
+        for (int i = 0; i < visibleRegions; i++) {
+            int regionId = regionMap[i] & 0xFFFF;
+            if (regionId < regionSlots.length) {
+                regionSlots[regionId] = i;
+                regionSlotOwners.set(regionId);
+            }
+        }
+    }
+
+    private void invalidateRegionVisibility(int regionId) {
+        if (regionId < 0 || regionId >= regionSlots.length) {
+            return;
+        }
+        clearSectionVisibility(regionId, 0, VisibilityLayout.SECTIONS_PER_REGION);
+        int slot = regionSlots[regionId];
+        if (slot >= 0) {
+            clearRegionVisibilitySlot(slot);
+            regionSlots[regionId] = -1;
+        }
+        regionSlotOwners.clear(regionId);
+        regionVisibilityTracker.clear(regionId);
+        regionVisibilityTracking.resetRegion(regionId);
+    }
+
+    private void invalidateAllVisibility() {
+        for (int id = regionVisibilityTracker.nextSetBit(0); id >= 0; ) {
+            int next = regionVisibilityTracker.nextSetBit(id + 1);
+            invalidateRegionVisibility(id);
+            id = next;
+        }
+        for (int id = regionSlotOwners.nextSetBit(0); id >= 0; ) {
+            int next = regionSlotOwners.nextSetBit(id + 1);
+            invalidateRegionVisibility(id);
+            id = next;
+        }
+        prevRegionCount = 0;
+    }
+
+    /** Clears history for a deleted section and for both sides of a swap-remove. */
+    public void invalidateSectionVisibility(int oldSectionId, int newSectionId) {
+        invalidateOneSectionVisibility(oldSectionId);
+        if (newSectionId != oldSectionId) {
+            invalidateOneSectionVisibility(newSectionId);
+        }
+    }
+
+    private void invalidateOneSectionVisibility(int sectionId) {
+        int regionId = sectionId >>> 8;
+        int slot = sectionId & 0xFF;
+        if (regionId >= 0 && regionId < regionSlots.length) {
+            clearSectionVisibility(regionId, slot, 1);
+        }
+    }
+
     private void tickWithoutRender() {
+        prevRegionCount = 0;
         sectionManager.commitChanges();
         clearRegionsToSort();
         uploadStream.commit();
@@ -513,7 +704,10 @@ public class RenderPipeline {
     }
 
     void enqueueRegionSort(int regionId) {
-        if (regionId < 0 || regionId >= this.regionSortList.length || this.regionSortMembership.get(regionId)) {
+        if (regionId < 0 || regionId >= this.regionSortList.length
+                || this.regionSortMembership.get(regionId)
+                || Hyperion.config.translucency_sorting_level == TranslucencySortingLevel.NONE
+                || !this.sectionManager.hasTranslucentSections(regionId)) {
             return;
         }
         this.regionSortMembership.set(regionId);
@@ -526,12 +720,25 @@ public class RenderPipeline {
     }
 
     private void removeRegion(int id) {
-        sectionManager.removeRegionById(id);
-        regionVisibilityTracking.resetRegion(id);
+        invalidateRegionVisibility(id);
+        var rm = sectionManager.getRegionManager();
+        if (rm.regionExists(id)) {
+            sectionManager.removeRegionById(id);
+        }
     }
 
-    public void removeARegion() {
-        removeRegion(regionVisibilityTracking.findMostLikelyLeastSeenRegion(sectionManager.getRegionManager().maxRegionIndex()));
+    /** Returns false when there is no region left to evict. */
+    public boolean removeARegion() {
+        var rm = sectionManager.getRegionManager();
+        int id = regionVisibilityTracking.findMostLikelyLeastSeenRegion(rm);
+        if (id < 0 || !rm.regionExists(id)) {
+            id = rm.nextActiveRegionId(0);
+        }
+        if (id < 0) {
+            return false;
+        }
+        removeRegion(id);
+        return true;
     }
 
     /*
@@ -539,22 +746,31 @@ public class RenderPipeline {
         glClearNamedBufferSubData(regionVisibility.getId(), GL_R8UI, rid, 1, GL_RED_INTEGER, GL_UNSIGNED_BYTE, new int[]{(byte)(1)});
     }*/
 
+    private void readStatistics(long addr) {
+        stats.regionCount = MemoryUtil.memGetInt(addr);
+        stats.sectionCount = MemoryUtil.memGetInt(addr + 4);
+        stats.quadCount = MemoryUtil.memGetInt(addr + 8);
+        stats.cullCount = MemoryUtil.memGetInt(addr + 12);
+    }
+
     //Translucency is rendered in a very cursed and incorrect way
     // it hijacks the unassigned indirect command dispatch and uses that to dispatch the translucent chunks as well
     public void renderTranslucent() {
+        refreshTextureBindings(Minecraft.getInstance());
         glEnableClientState(GL_UNIFORM_BUFFER_UNIFIED_NV);
         glEnableClientState(GL_VERTEX_ATTRIB_ARRAY_UNIFIED_NV);
         glEnableClientState(GL_ELEMENT_ARRAY_UNIFIED_NV);
         glEnableClientState(GL_DRAW_INDIRECT_UNIFIED_NV);
         //Need to rebind the uniform since it might have been wiped
-        glBufferAddressRangeNV(GL_UNIFORM_BUFFER_ADDRESS_NV, 0, sceneUniform.getDeviceAddress(), SCENE_SIZE);
+        glBufferAddressRangeNV(GL_UNIFORM_BUFFER_ADDRESS_NV, 0, this.sceneUniformAddress, SCENE_SIZE);
 
         //Translucency sorting
         {
             glEnable(GL_DEPTH_TEST);
             RenderSystem.enableBlend();
             RenderSystem.blendFuncSeparate(GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA, GlStateManager.SourceFactor.ONE, GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA);
-            translucencyTerrainRasterizer.raster(prevRegionCount, translucencyCommandBuffer.getDeviceAddress(), transluscentFrameTimeProfiler);
+            translucencyTerrainRasterizer.raster(prevRegionCount, this.translucencyCommandBufferAddress,
+                    blockTextureId, lightTextureId, transluscentFrameTimeProfiler);
             RenderSystem.disableBlend();
             RenderSystem.defaultBlendFunc();
             glDisable(GL_DEPTH_TEST);
@@ -570,12 +786,7 @@ public class RenderPipeline {
 
         //Download statistics
         if (Hyperion.config.statistics_level.ordinal() > StatisticsLoggingLevel.FRUSTUM.ordinal()){
-            downloadStream.download(statisticsBuffer, 0, 4*4, (addr)-> {
-                stats.regionCount = MemoryUtil.memGetInt(addr);
-                stats.sectionCount = MemoryUtil.memGetInt(addr+4);
-                stats.quadCount = MemoryUtil.memGetInt(addr+8);
-                stats.cullCount = MemoryUtil.memGetInt(addr+12);
-            });
+            downloadStream.download(statisticsBuffer, 0, 4*4, statisticsCallback);
         }
 
 
@@ -589,6 +800,10 @@ public class RenderPipeline {
     }
 
     public void delete() {
+        if (deleted) {
+            return;
+        }
+        deleted = true;
         regionVisibilityTracking.delete();
         primaryFrameTimeProfiler.delete();
         transluscentFrameTimeProfiler.delete();

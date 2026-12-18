@@ -30,6 +30,8 @@ public class SectionManager {
     //Sections should be grouped and batched into sizes of the count of sections in a region
     private final RegionManager regionManager;
 
+    // Packed dense ids: (regionId << 8) | denseSectionSlot. Swap-remove updates
+    // this map through RegionManager's SectionMoveListener.
     private final Long2IntOpenHashMap section2id = new Long2IntOpenHashMap();
     private final Long2IntOpenHashMap section2terrain = new Long2IntOpenHashMap();
     private final Long2IntOpenHashMap section2index = new Long2IntOpenHashMap();
@@ -39,8 +41,11 @@ public class SectionManager {
     public final BufferArena translucencyIndexArena;
 
     private final Long2ObjectOpenHashMap<int[]> translucencyQuadCounts = new Long2ObjectOpenHashMap<int[]>();
+    private final TranslucencyRegionTracker translucencyRegionTracker;
+    private final LongArrayList regionRemovalKeys = new LongArrayList();
 
     private final RenderDevice device;
+    private final HyperionWorldRenderer worldRenderer;
 
     private final LongSet hiddenSectionKeys = new LongOpenHashSet();
 
@@ -49,6 +54,8 @@ public class SectionManager {
 
         this.device = device;
         this.uploadStream = uploadStream;
+        this.worldRenderer = worldRenderer;
+        this.translucencyRegionTracker = new TranslucencyRegionTracker(maxRegions);
 
         this.terrainAreana = new BufferArena(device, fallbackMemorySize, quadVertexSize);
         // A terrain quad occupies 4 * quadVertexSize bytes, while an index
@@ -56,24 +63,56 @@ public class SectionManager {
         // capacity instead of allocating a second full geometry-sized buffer.
         long indexMemorySize = fallbackMemorySize / Math.max(1, quadVertexSize);
         this.translucencyIndexArena = new BufferArena(device, Math.max(4L, indexMemorySize), 1);
-        this.regionManager = new RegionManager(device, maxRegions, maxRegions * 200, uploadStream, worldRenderer::enqueueRegionSort);
+        this.regionManager = new RegionManager(device, maxRegions,
+                maxRegions * SectionSlotTable.CAPACITY, uploadStream, worldRenderer::enqueueRegionSort);
 
         this.section2id.defaultReturnValue(-1);
         this.section2terrain.defaultReturnValue(-1);
         this.section2index.defaultReturnValue(-1);
 
         this.translucencyQuadCounts.defaultReturnValue(null);
+
+        // A swap-remove changes only the dense id, not the world-space key.
+        // Keep the external map in sync and invalidate both visibility slots so
+        // temporal history cannot leak from the removed section to the moved one.
+        this.regionManager.setSectionMoveListener((key, oldId, newId) -> {
+            remapSectionId(this.section2id, key, oldId, newId);
+            if (this.worldRenderer != null) {
+                this.worldRenderer.invalidateSectionVisibility(oldId, newId);
+            }
+        });
+    }
+
+    static void remapSectionId(Long2IntOpenHashMap section2id, long key, int oldId, int newId) {
+        // Do not resurrect a mapping which was already deleted during region
+        // removal; only update the entry which still refers to the old slot.
+        if (oldId >= 0 && section2id.get(key) == oldId) {
+            section2id.put(key, newId);
+        }
+    }
+
+    private static int quadCount(int[] quadCounts) {
+        int total = 0;
+        for (var facing : ModelQuadFacing.VALUES) {
+            total += quadCounts[facing.ordinal()];
+        }
+        return total;
     }
 
     public void uploadIndexBuffer(IntBuffer indexBuffer, int[] quadCountData, long upload) {
         int quadOffset = 0;
         for (var facing : ModelQuadFacing.VALUES) {
-            for (int i = 0; i < quadCountData[facing.ordinal()]; i++) {
+            int facingQuadCount = quadCountData[facing.ordinal()];
+            int sourceIndex = quadOffset * 6;
+            long destination = upload + (long) quadOffset * 4;
+            for (int i = 0; i < facingQuadCount; i++) {
                 // We only need 1 index out of 6 because we are working with quad indexes, also /4 because we have 4 vertices per quad
-                int idx = (indexBuffer.get((quadOffset + i) * 6) / 4) + quadOffset;
-                MemoryUtil.memPutInt(upload + (long)(quadOffset + i) * 4, idx);
+                int idx = (indexBuffer.get(sourceIndex) / 4) + quadOffset;
+                MemoryUtil.memPutInt(destination, idx);
+                sourceIndex += 6;
+                destination += 4;
             }
-            quadOffset += quadCountData[facing.ordinal()];
+            quadOffset += facingQuadCount;
         }
     }
 
@@ -92,10 +131,7 @@ public class SectionManager {
         }
 
         // Quick dirty integrity check to prevent race condition crash because translucencyQuadCounts can be overridden by an already reprocessed chunk
-        var totalQuads = 0;
-        for (var facing : ModelQuadFacing.VALUES) {
-            totalQuads += quadCountData[facing.ordinal()];
-        }
+        int totalQuads = quadCount(quadCountData);
         if (totalQuads * 6 * 4 != indexBuffer.getLength()) {
             LOGGER.error("ChunkSortOutput integrity check failed, aborting (totalQuads={};indexBuffer={})", totalQuads, indexBuffer.getLength() / 24);
             return;
@@ -103,7 +139,9 @@ public class SectionManager {
 
         int indexDataAddress;
         {
-            var idxBufferLength = indexBuffer.getLength() / 6;
+            // NativeBuffer length is bytes: six 32-bit indices per source
+            // quad, but uploadIndexBuffer writes one 32-bit index per quad.
+            int idxBufferLength = totalQuads;
             IntBuffer idxBuffer = indexBuffer.getDirectBuffer().asIntBuffer();
 
             indexDataAddress = this.section2index.get(sectionKey);
@@ -115,11 +153,15 @@ public class SectionManager {
 
             if (indexDataAddress == -1) {
                 indexDataAddress = this.translucencyIndexArena.allocQuads(idxBufferLength);
+                if (indexDataAddress == SegmentedManager.SIZE_LIMIT) {
+                    LOGGER.error("Translucency index arena is out of memory; skipping section sort data");
+                    return;
+                }
             }
 
             this.section2index.put(sectionKey, indexDataAddress);
 
-            long upload = translucencyIndexArena.upload(uploadStream, indexDataAddress);
+            long upload = translucencyIndexArena.upload(uploadStream, indexDataAddress, idxBufferLength);
             uploadIndexBuffer(idxBuffer, quadCountData, upload);
         }
 
@@ -139,23 +181,35 @@ public class SectionManager {
         var output = ((IRepackagedResult)result).getOutput();
 
         RenderSection section = result.render;
-        long sectionKey = SectionPos.asLong(section.getChunkX(), section.getChunkY(), section.getChunkZ());
+        int chunkX = section.getChunkX();
+        int chunkY = section.getChunkY();
+        int chunkZ = section.getChunkZ();
+        long sectionKey = SectionPos.asLong(chunkX, chunkY, chunkZ);
 
-        if (output == null || output.quads() == 0) {
+        if (output == null) {
+            deleteSection(sectionKey);
+            return;
+        }
+        int quadCount = output.quads();
+        if (quadCount == 0) {
             deleteSection(sectionKey);
             return;
         }
 
         // We need to store quadCount per ModelFacing to pad translucency sorting data
         var translucentData = result.meshes.get(DefaultTerrainRenderPasses.TRANSLUCENT);
+        int oldTranslucentQuads = 0;
+        int newTranslucentQuads = 0;
         if (translucentData != null) {
             int[] quadOffsets = translucencyQuadCounts.get(sectionKey);
+            oldTranslucentQuads = quadOffsets == null ? 0 : quadCount(quadOffsets);
             if (quadOffsets == null) {
                 quadOffsets = new int[]{0, 0, 0, 0, 0, 0, 0};
             }
             for (var facing : ModelQuadFacing.VALUES) {
                 quadOffsets[facing.ordinal()] = translucentData.getVertexCounts()[facing.ordinal()] / 4;
             }
+            newTranslucentQuads = quadCount(quadOffsets);
 
             translucencyQuadCounts.put(sectionKey, quadOffsets);
         }
@@ -164,14 +218,14 @@ public class SectionManager {
         {
             //Attempt to reuse the same memory
             terrainAddress = this.section2terrain.get(sectionKey);
-            if (terrainAddress != -1 && !this.terrainAreana.canReuse(terrainAddress, output.quads())) {
+            if (terrainAddress != -1 && !this.terrainAreana.canReuse(terrainAddress, quadCount)) {
                 this.section2terrain.remove(sectionKey);
                 this.terrainAreana.free(terrainAddress);
                 terrainAddress = -1;
             }
 
             if (terrainAddress == -1) {
-                terrainAddress = this.terrainAreana.allocQuads(output.quads());
+                terrainAddress = this.terrainAreana.allocQuads(quadCount);
             }
 
             if (terrainAddress == SegmentedManager.SIZE_LIMIT) {
@@ -186,8 +240,9 @@ public class SectionManager {
 
             this.section2terrain.put(sectionKey, terrainAddress);
 
-            long geometryUpload = terrainAreana.upload(uploadStream, terrainAddress);
-            MemoryUtil.memCopy(MemoryUtil.memAddress(output.geometry().getDirectBuffer()), geometryUpload, output.geometry().getLength());
+            var geometry = output.geometry();
+            long geometryUpload = terrainAreana.upload(uploadStream, terrainAddress, quadCount);
+            MemoryUtil.memCopy(MemoryUtil.memAddress(geometry.getDirectBuffer()), geometryUpload, geometry.getLength());
         }
 
 
@@ -198,8 +253,14 @@ public class SectionManager {
             sectionIdx = this.regionManager.allocateSection(
                     SectionPos.x(sectionKey), SectionPos.y(sectionKey), SectionPos.z(sectionKey));
             this.section2id.put(sectionKey, sectionIdx);
+            if (this.worldRenderer != null) {
+                this.worldRenderer.invalidateSectionVisibility(sectionIdx, sectionIdx);
+            }
         }
 
+        if (translucentData != null) {
+            translucencyRegionTracker.update(sectionIdx >>> 8, oldTranslucentQuads, newTranslucentQuads);
+        }
 
         long metadata = regionManager.setSectionData(sectionIdx);
         boolean hideSectionBitSet = this.hiddenSectionKeys.contains(sectionKey);
@@ -209,9 +270,11 @@ public class SectionManager {
 
         //bits 18->26 taken by section id (used for translucency sorting/rendering)
         // 26->32 is free
-        int px = section.getChunkX()<<8 | size.x<<4 | min.x;
-        int py = (section.getChunkY()&0x1FF)<<8 | size.y<<4 | min.y | (hideSectionBitSet?1<<17:0) | ((regionManager.getSectionRefId(sectionIdx))<<18);
-        int pz = section.getChunkZ()<<8 | size.z<<4 | min.z;
+        int px = chunkX<<8 | size.x<<4 | min.x;
+        // setSectionData above validated the packed id; the low byte is already
+        // the dense section id required by the shader.
+        int py = (chunkY&0x1FF)<<8 | size.y<<4 | min.y | (hideSectionBitSet?1<<17:0) | ((sectionIdx & 0xFF)<<18);
+        int pz = chunkZ<<8 | size.z<<4 | min.z;
         int pw = terrainAddress;
         MemoryUtil.memPutInt(metadata, px);
         MemoryUtil.memPutInt(metadata + 4, py);
@@ -220,8 +283,9 @@ public class SectionManager {
         metadata += 4*4;
 
         //Write the geometry offsets, packed into ints
+        var offsets = output.offsets();
         for (int i = 0; i < 4; i++) {
-            int geo = Short.toUnsignedInt(output.offsets()[i*2])|(Short.toUnsignedInt(output.offsets()[i*2+1])<<16);
+            int geo = Short.toUnsignedInt(offsets[i*2])|(Short.toUnsignedInt(offsets[i*2+1])<<16);
             MemoryUtil.memPutInt(metadata, geo);
             metadata += 4;
         }
@@ -256,23 +320,36 @@ public class SectionManager {
 
     private void deleteSection(long sectionKey) {
         int sectionIdx = this.section2id.remove(sectionKey);
+        // Free arena entries even if another mapping is already inconsistent;
+        // otherwise a stale map entry leaks GPU memory permanently.
+        int terrainIndex = this.section2terrain.remove(sectionKey);
+        if (terrainIndex != -1) {
+            this.terrainAreana.free(terrainIndex);
+        }
+        int indexIdx = this.section2index.remove(sectionKey);
+        if (indexIdx != -1) {
+            this.translucencyIndexArena.free(indexIdx);
+        }
+        int[] quadOffsets = this.translucencyQuadCounts.remove(sectionKey);
         if (sectionIdx != -1) {
-            int terrainIndex = this.section2terrain.remove(sectionKey);
-            if (terrainIndex != -1) {
-                this.terrainAreana.free(terrainIndex);
-            }
-            int indexIdx = this.section2index.remove(sectionKey);
-            if (indexIdx != -1) {
-                this.translucencyIndexArena.free(indexIdx);
-            }
-            this.translucencyQuadCounts.remove(sectionKey);
-            //Clear the segment
             this.regionManager.removeSection(sectionIdx);
+            if (quadOffsets != null) {
+                this.translucencyRegionTracker.remove(sectionIdx >>> 8, quadCount(quadOffsets));
+            }
+            if (this.worldRenderer != null) {
+                this.worldRenderer.invalidateSectionVisibility(sectionIdx, sectionIdx);
+            }
         }
     }
 
     public void destroy() {
         this.regionManager.destroy();
+        this.section2id.clear();
+        this.section2terrain.clear();
+        this.section2index.clear();
+        this.translucencyQuadCounts.clear();
+        this.translucencyRegionTracker.clear();
+        this.hiddenSectionKeys.clear();
         this.terrainAreana.delete();
         this.translucencyIndexArena.delete();
     }
@@ -285,18 +362,25 @@ public class SectionManager {
         return regionManager;
     }
 
+    public boolean hasTranslucentSections(int regionId) {
+        return this.translucencyRegionTracker.hasTranslucentSections(regionId);
+    }
+
     public void removeRegionById(int regionId) {
         if (!this.regionManager.regionExists(regionId)) return;
-        long rk = this.regionManager.regionIdToKey(regionId);
-        int X = SectionPos.x(rk)<<3;
-        int Y = SectionPos.y(rk)<<2;
-        int Z = SectionPos.z(rk)<<3;
-        for (int x = X; x < X+8; x++) {
-            for (int y = Y; y < Y+4; y++) {
-                for (int z = Z; z < Z+8; z++) {
-                    this.deleteSection(SectionPos.asLong(x, y, z));
-                }
-            }
+
+        // A region has 256 possible positions, but usually far fewer occupied
+        // sections. Collect the real keys first because swap-remove changes the
+        // dense ids while the region is being torn down.
+        this.regionRemovalKeys.clear();
+        this.regionManager.collectSectionKeys(regionId, this.regionRemovalKeys);
+        for (int i = 0; i < this.regionRemovalKeys.size(); i++) {
+            this.deleteSection(this.regionRemovalKeys.getLong(i));
+        }
+        this.regionRemovalKeys.clear();
+
+        if (!this.regionManager.regionExists(regionId)) {
+            this.translucencyRegionTracker.clearRegion(regionId);
         }
     }
 }

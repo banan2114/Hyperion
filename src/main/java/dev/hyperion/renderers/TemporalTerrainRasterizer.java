@@ -2,10 +2,7 @@ package dev.hyperion.renderers;
 
 import dev.hyperion.gl.shader.Shader;
 import dev.hyperion.sodiumCompat.ShaderLoader;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.resources.ResourceLocation;
-import dev.hyperion.mixin.minecraft.LightTextureAccessor;
 import org.lwjgl.opengl.GL12C;
 import org.lwjgl.opengl.GL45;
 import org.lwjgl.opengl.GL45C;
@@ -37,11 +34,8 @@ public class TemporalTerrainRasterizer extends Phase {
         GL45C.glSamplerParameteri(lightSampler, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     }
 
-    public void raster(int regionCount, long commandAddr) {
+    public void raster(int regionCount, long commandAddr, int blockId, int lightId) {
         shader.bind();
-
-        int blockId = Minecraft.getInstance().getTextureManager().getTexture(TextureAtlas.LOCATION_BLOCKS).getId();
-        int lightId = ((LightTextureAccessor)Minecraft.getInstance().gameRenderer.lightTexture()).getLightTexture().getId();
 
         GL45C.glBindTextureUnit(0, blockId);
         GL45C.glBindSampler(0, blockSampler);
