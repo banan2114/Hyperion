@@ -52,25 +52,41 @@ taskNV in Task {
 uint getOffset() {
     uint gii = gl_GlobalInvocationID.x >> 1;
 
-    //TODO: replace this with binary search
-    if (gii < binIa.x) {
-        return binVa.x + gii + baseOffset;
-    } else if (gii < binIa.y) {
-        return binVa.y + (gii - binIa.x) + baseOffset;
-    } else if (gii < binIa.z) {
-        return binVa.z + (gii - binIa.y) + baseOffset;
-    } else if (gii < binIa.w) {
-        return binVa.w + (gii - binIa.z) + baseOffset;
-    } else if (gii < binIb.x) {
-        return binVb.x + (gii - binIa.w) + baseOffset;
-    } else if (gii < binIb.y) {
-        return binVb.y + (gii - binIb.x) + baseOffset;
-    } else if (gii < binIb.z) {
-        return binVb.z + (gii - binIb.y) + baseOffset;
-    } else if (gii < binIb.w) {
-        return binVb.w + (gii - binIb.z) + baseOffset;
+    // Binary search over the eight cumulative bin ends. Every vector component
+    // is constant here, so this avoids dynamic indexing and up to eight serial
+    // comparisons per mesh invocation.
+    if (gii < binIb.x) {
+        if (gii < binIa.z) {
+            if (gii < binIa.y) {
+                if (gii < binIa.x) {
+                    return binVa.x + gii + baseOffset;
+                } else {
+                    return binVa.y + (gii - binIa.x) + baseOffset;
+                }
+            } else {
+                return binVa.z + (gii - binIa.y) + baseOffset;
+            }
+        } else {
+            if (gii < binIa.w) {
+                return binVa.w + (gii - binIa.z) + baseOffset;
+            } else {
+                return binVb.x + (gii - binIa.w) + baseOffset;
+            }
+        }
     } else {
-        return uint(-1);
+        if (gii < binIb.z) {
+            if (gii < binIb.y) {
+                return binVb.y + (gii - binIb.x) + baseOffset;
+            } else {
+                return binVb.z + (gii - binIb.y) + baseOffset;
+            }
+        } else {
+            if (gii < binIb.w) {
+                return binVb.w + (gii - binIb.z) + baseOffset;
+            } else {
+                return uint(-1);
+            }
+        }
     }
 }
 

@@ -117,6 +117,21 @@ public class RenderPipeline {
     private final IDeviceMappedBuffer transformationArray;
     private final IDeviceMappedBuffer originOffsetArray;
 
+    // Resident buffer addresses are stable until this pipeline is deleted.
+    private final long sceneUniformAddress;
+    private final long regionVisibilityAddress;
+    private final long sectionVisibilityAddress;
+    private final long terrainCommandBufferAddress;
+    private final long translucencyCommandBufferAddress;
+    private final long regionSortingListAddress;
+    private final long transformationArrayAddress;
+    private final long originOffsetArrayAddress;
+    private final long statisticsBufferAddress;
+    private final long regionBufferAddress;
+    private long sectionBufferAddress;
+    private long terrainBufferAddress;
+    private long translucencyIndexBufferAddress;
+
     private final BitSet regionVisibilityTracker;
     // Region visibility is indexed by the current visible-list slot, whereas
     // section visibility is indexed by region id. Keep both mappings explicit.
@@ -191,6 +206,16 @@ public class RenderPipeline {
         statisticsBuffer = device.createDeviceOnlyMappedBuffer(4*4);
         stats = new Statistics();
 
+        this.sceneUniformAddress = sceneUniform.getDeviceAddress();
+        this.regionVisibilityAddress = regionVisibility.getDeviceAddress();
+        this.sectionVisibilityAddress = sectionVisibility.getDeviceAddress();
+        this.terrainCommandBufferAddress = terrainCommandBuffer.getDeviceAddress();
+        this.translucencyCommandBufferAddress = translucencyCommandBuffer.getDeviceAddress();
+        this.regionSortingListAddress = regionSortingList.getDeviceAddress();
+        this.transformationArrayAddress = transformationArray.getDeviceAddress();
+        this.originOffsetArrayAddress = originOffsetArray.getDeviceAddress();
+        this.statisticsBufferAddress = statisticsBuffer.getDeviceAddress();
+        this.regionBufferAddress = sectionManager.getRegionManager().getRegionBufferAddress();
 
         //Initialize the transformationArray buffer to the identity affine transform
         {
@@ -235,6 +260,27 @@ public class RenderPipeline {
     private boolean deleted;
     private int frameId;
     private boolean compiledForFog = false;
+
+    private long getSectionBufferAddress(RegionManager rm) {
+        if (this.sectionBufferAddress == 0) {
+            this.sectionBufferAddress = rm.getSectionBufferAddress();
+        }
+        return this.sectionBufferAddress;
+    }
+
+    private long getTerrainBufferAddress() {
+        if (this.terrainBufferAddress == 0) {
+            this.terrainBufferAddress = this.sectionManager.terrainAreana.getDeviceAddress();
+        }
+        return this.terrainBufferAddress;
+    }
+
+    private long getTranslucencyIndexBufferAddress() {
+        if (this.translucencyIndexBufferAddress == 0) {
+            this.translucencyIndexBufferAddress = this.sectionManager.translucencyIndexArena.getDeviceAddress();
+        }
+        return this.translucencyIndexBufferAddress;
+    }
 
     private TextureAtlasAccessor refreshTextureBindings(Minecraft minecraft) {
         var atlas = minecraft.getTextureManager().getTexture(TextureAtlas.LOCATION_BLOCKS);
@@ -372,31 +418,31 @@ public class RenderPipeline {
             float[] fogColor = RenderSystem.getShaderFogColor();
             this.fogColor.set(fogColor[0], fogColor[1], fogColor[2], fogColor[3]).getToAddress(addr);
             addr += 16;
-            MemoryUtil.memPutLong(addr, sceneUniform.getDeviceAddress() + SCENE_SIZE);//Put in the location of the region indexs
+            MemoryUtil.memPutLong(addr, this.sceneUniformAddress + SCENE_SIZE);//Put in the location of the region indexs
             addr += 8;
-            MemoryUtil.memPutLong(addr, rm.getRegionBufferAddress());
+            MemoryUtil.memPutLong(addr, this.regionBufferAddress);
             addr += 8;
-            MemoryUtil.memPutLong(addr, rm.getSectionBufferAddress());
+            MemoryUtil.memPutLong(addr, getSectionBufferAddress(rm));
             addr += 8;
-            MemoryUtil.memPutLong(addr, regionVisibility.getDeviceAddress());
+            MemoryUtil.memPutLong(addr, this.regionVisibilityAddress);
             addr += 8;
-            MemoryUtil.memPutLong(addr, sectionVisibility.getDeviceAddress());
+            MemoryUtil.memPutLong(addr, this.sectionVisibilityAddress);
             addr += 8;
-            MemoryUtil.memPutLong(addr, terrainCommandBuffer.getDeviceAddress());
+            MemoryUtil.memPutLong(addr, this.terrainCommandBufferAddress);
             addr += 8;
-            MemoryUtil.memPutLong(addr, translucencyCommandBuffer.getDeviceAddress());
+            MemoryUtil.memPutLong(addr, this.translucencyCommandBufferAddress);
             addr += 8;
-            MemoryUtil.memPutLong(addr, regionSortingList.getDeviceAddress());
+            MemoryUtil.memPutLong(addr, this.regionSortingListAddress);
             addr += 8;
-            MemoryUtil.memPutLong(addr, sectionManager.terrainAreana.getDeviceAddress());
+            MemoryUtil.memPutLong(addr, getTerrainBufferAddress());
             addr += 8;
-            MemoryUtil.memPutLong(addr, sectionManager.translucencyIndexArena.getDeviceAddress());
+            MemoryUtil.memPutLong(addr, getTranslucencyIndexBufferAddress());
             addr += 8;
-            MemoryUtil.memPutLong(addr, this.transformationArray.getDeviceAddress());
+            MemoryUtil.memPutLong(addr, this.transformationArrayAddress);
             addr += 8;
-            MemoryUtil.memPutLong(addr, this.originOffsetArray.getDeviceAddress());
+            MemoryUtil.memPutLong(addr, this.originOffsetArrayAddress);
             addr += 8;
-            MemoryUtil.memPutLong(addr, statisticsBuffer == null?0:statisticsBuffer.getDeviceAddress());//Logging buffer
+            MemoryUtil.memPutLong(addr, this.statisticsBufferAddress);//Logging buffer
             addr += 8;
             //Convert it into the expected size values and floats
             MemoryUtil.memPutFloat(addr, ((float)screenWidth)/2);
@@ -452,11 +498,11 @@ public class RenderPipeline {
         glEnableClientState(GL_ELEMENT_ARRAY_UNIFIED_NV);
         glEnableClientState(GL_DRAW_INDIRECT_UNIFIED_NV);
         //Bind the uniform, it doesnt get wiped between shader changes
-        glBufferAddressRangeNV(GL_UNIFORM_BUFFER_ADDRESS_NV, 0, sceneUniform.getDeviceAddress(), SCENE_SIZE);
+        glBufferAddressRangeNV(GL_UNIFORM_BUFFER_ADDRESS_NV, 0, this.sceneUniformAddress, SCENE_SIZE);
 
         if (prevRegionCount != 0) {
             glEnable(GL_DEPTH_TEST);
-            terrainRasterizer.raster(prevRegionCount, terrainCommandBuffer.getDeviceAddress(),
+            terrainRasterizer.raster(prevRegionCount, this.terrainCommandBufferAddress,
                     blockTextureId, lightTextureId, primaryFrameTimeProfiler);
             glMemoryBarrier(GL_FRAMEBUFFER_BARRIER_BIT);
         }
@@ -507,7 +553,7 @@ public class RenderPipeline {
         //Do temporal rasterization
         if (Hyperion.config.enable_temporal_coherence) {
             glMemoryBarrier(GL_COMMAND_BARRIER_BIT);
-            temporalRasterizer.raster(visibleRegions, terrainCommandBuffer.getDeviceAddress(),
+            temporalRasterizer.raster(visibleRegions, this.terrainCommandBufferAddress,
                     blockTextureId, lightTextureId);
         }
 
@@ -716,14 +762,14 @@ public class RenderPipeline {
         glEnableClientState(GL_ELEMENT_ARRAY_UNIFIED_NV);
         glEnableClientState(GL_DRAW_INDIRECT_UNIFIED_NV);
         //Need to rebind the uniform since it might have been wiped
-        glBufferAddressRangeNV(GL_UNIFORM_BUFFER_ADDRESS_NV, 0, sceneUniform.getDeviceAddress(), SCENE_SIZE);
+        glBufferAddressRangeNV(GL_UNIFORM_BUFFER_ADDRESS_NV, 0, this.sceneUniformAddress, SCENE_SIZE);
 
         //Translucency sorting
         {
             glEnable(GL_DEPTH_TEST);
             RenderSystem.enableBlend();
             RenderSystem.blendFuncSeparate(GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA, GlStateManager.SourceFactor.ONE, GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA);
-            translucencyTerrainRasterizer.raster(prevRegionCount, translucencyCommandBuffer.getDeviceAddress(),
+            translucencyTerrainRasterizer.raster(prevRegionCount, this.translucencyCommandBufferAddress,
                     blockTextureId, lightTextureId, transluscentFrameTimeProfiler);
             RenderSystem.disableBlend();
             RenderSystem.defaultBlendFunc();
