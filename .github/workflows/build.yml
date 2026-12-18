@@ -35,9 +35,11 @@ jobs:
       - name: Report Gradle errors
         if: failure()
         run: |
-          grep -E 'error:|FAILURE:|What went wrong|Execution failed|Caused by:' /tmp/hyperion-gradle.log | head -100 | while IFS= read -r line; do
+          grep -E -A 12 -B 2 'error:|FAILURE:|What went wrong|Execution failed|Caused by:|FAILED|AssertionError|expected:|but was:|There were failing tests|tests? failed' /tmp/hyperion-gradle.log | head -240 | while IFS= read -r line; do
             echo "::error::$line"
           done
+          echo '--- Gradle log tail ---'
+          tail -80 /tmp/hyperion-gradle.log
 
       - name: Package mod jar
         run: |
