@@ -33,6 +33,19 @@ jobs:
           tail -200 /tmp/hyperion-gradle.log
           exit $status
 
+      - name: Validate access wideners
+        run: |
+          set +e
+          gradle validateAccessWidener --no-daemon --console=plain > /tmp/hyperion-aw.log 2>&1
+          status=$?
+          tail -100 /tmp/hyperion-aw.log
+          if [ $status -ne 0 ]; then
+            grep -E -A 8 -B 2 'error:|FAILURE:|What went wrong|Execution failed|Caused by:|FAILED|AccessWidener' /tmp/hyperion-aw.log | head -120 | while IFS= read -r line; do
+              echo "::error::$line"
+            done
+          fi
+          exit $status
+
       - name: Report Gradle errors
         if: failure()
         run: |
@@ -132,14 +145,19 @@ jobs:
                   assert path in names, path
                   assert jar.read(path).decode().strip() == provider, path
 
-              widener = jar.read("hyperion.accesswidener").decode()
-              lithium_aw = widener.split("# === Lithium 0.15.4", 1)[1]
-              directives = [line for line in lithium_aw.splitlines() if line.strip() and not line.lstrip().startswith("#")]
-              assert len(directives) == 22, len(directives)
+              source_aw = Path("src/main/resources/hyperion.accesswidener").read_text()
+              source_lithium_aw = source_aw.split("# === Lithium 0.15.4", 1)[1]
+              source_lithium_directives = [line for line in source_lithium_aw.splitlines() if line.strip() and not line.lstrip().startswith("#")]
+              assert len(source_lithium_directives) == 22, len(source_lithium_directives)
+              source_directives = [line for line in source_aw.splitlines() if line.strip() and not line.lstrip().startswith("#") and not line.startswith("accessWidener")]
+              packaged_aw = jar.read("hyperion.accesswidener").decode()
+              assert packaged_aw.splitlines()[0].startswith("accessWidener v1 intermediary"), packaged_aw.splitlines()[0]
+              packaged_directives = [line for line in packaged_aw.splitlines() if line.strip() and not line.lstrip().startswith("#") and not line.startswith("accessWidener")]
+              assert len(packaged_directives) == len(source_directives), (len(packaged_directives), len(source_directives))
               assert b"lithium$getStorage" in jar.read("net/caffeinemc/mods/lithium/common/shapes/VoxelShapeHelper.class")
               assert b"lithium$getStorage" in jar.read("net/caffeinemc/mods/lithium/mixin/minimal_nonvanilla/collisions/empty_space/BitSetDiscreteVoxelShapeAccessor.class")
               assert b"getStorage" in jar.read("dev/hyperion/mem/mixin/accessors/BitSetDVSAccess.class")
-              print(f"Packaged JAR OK: {len(names)} entries, 230 common + 6 Fabric mixin entries, 22 Lithium AW directives")
+              print(f"Packaged JAR OK: {len(names)} entries, 230 common + 6 Fabric mixin entries, {len(source_lithium_directives)} Lithium AW directives; {len(packaged_directives)} remapped directives")
 
           result_files = sorted(Path("build/test-results/test").glob("TEST-*.xml"))
           assert result_files, "no JUnit XML results found"
