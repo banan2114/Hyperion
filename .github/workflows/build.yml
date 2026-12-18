@@ -22,7 +22,7 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: 8.14.3
+          gradle-version: 8.10
 
       - name: Build Hyperion
         run: gradle clean build --no-daemon --console=plain --no-build-cache
@@ -52,5 +52,4 @@ jobs:
         with:
           name: hyperion-jar
           path: artifact/hyperion-jar.tar
-          archive: false
           if-no-files-found: error
