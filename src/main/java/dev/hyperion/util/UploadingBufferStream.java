@@ -30,7 +30,7 @@ public class UploadingBufferStream {
 
     private final Deque<UploadFrame> frames = new ArrayDeque<>();
     private final Deque<UploadFrame> framePool = new ArrayDeque<>();
-    private final LongArrayList thisFrameAllocations = new LongArrayList();
+    private LongArrayList thisFrameAllocations = new LongArrayList();
     private final ObjectArrayList<UploadData> uploadList = new ObjectArrayList<>();
     private final Deque<UploadData> uploadDataPool = new ArrayDeque<>();
     private final LongArrayList flushList = new LongArrayList();
@@ -217,12 +217,13 @@ public class UploadingBufferStream {
                 frame = new UploadFrame();
             }
             frame.fence = new GlFence();
-            frame.allocations.clear();
-            for (int i = 0; i < this.thisFrameAllocations.size(); i++) {
-                frame.allocations.add(this.thisFrameAllocations.getLong(i));
-            }
-            this.frames.add(frame);
+            // Swap the list objects instead of copying every address. The
+            // selected frame's old list becomes the empty current-frame list.
+            LongArrayList completedAllocations = this.thisFrameAllocations;
+            this.thisFrameAllocations = frame.allocations;
+            frame.allocations = completedAllocations;
             this.thisFrameAllocations.clear();
+            this.frames.add(frame);
         }
 
         while (!this.frames.isEmpty()) {
@@ -270,7 +271,7 @@ public class UploadingBufferStream {
 
     private static final class UploadFrame {
         private GlFence fence;
-        private final LongArrayList allocations = new LongArrayList();
+        private LongArrayList allocations = new LongArrayList();
     }
 
     private static final class UploadData {

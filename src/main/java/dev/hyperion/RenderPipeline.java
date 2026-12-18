@@ -11,6 +11,7 @@ import dev.hyperion.managers.RegionManager;
 import dev.hyperion.managers.RegionVisibilityTracker;
 import dev.hyperion.managers.SectionManager;
 import dev.hyperion.managers.VisibilityLayout;
+import dev.hyperion.mixin.minecraft.LightTextureAccessor;
 import dev.hyperion.mixin.minecraft.TextureAtlasAccessor;
 import dev.hyperion.sodiumCompat.ShaderLoader;
 import dev.hyperion.renderers.*;
@@ -65,6 +66,8 @@ public class RenderPipeline {
     private final DownloadTaskStream downloadStream;
 
     private final SectionManager sectionManager;
+    private int blockTextureId;
+    private int lightTextureId;
 
     public final RegionVisibilityTracker regionVisibilityTracking;
 
@@ -232,6 +235,14 @@ public class RenderPipeline {
     private int frameId;
     private boolean compiledForFog = false;
 
+    private TextureAtlasAccessor refreshTextureBindings(Minecraft minecraft) {
+        var atlas = minecraft.getTextureManager().getTexture(TextureAtlas.LOCATION_BLOCKS);
+        this.blockTextureId = atlas.getId();
+        this.lightTextureId = ((LightTextureAccessor) minecraft.gameRenderer.lightTexture())
+                .getLightTexture().getId();
+        return (TextureAtlasAccessor) atlas;
+    }
+
     // Frustum transitions invalidate GPU history before the next draw. Temporal
     // coherence is an optimization, not a reason to leave stale visibility behind.
     public void renderFrame(Viewport frustum, ChunkRenderMatrices crm, double px, double py, double pz) {//NOTE: can use any of the command list rendering commands to basicly draw X indirects using the same shader, thus allowing for terrain to be rendered very efficently
@@ -265,9 +276,7 @@ public class RenderPipeline {
         int screenWidth = minecraft.getWindow().getWidth();
         int screenHeight = minecraft.getWindow().getHeight();
 
-        var textureAtlas = (TextureAtlasAccessor) minecraft
-                .getTextureManager()
-                .getTexture(TextureAtlas.LOCATION_BLOCKS);
+        var textureAtlas = refreshTextureBindings(minecraft);
 
         double subTexelPrecision = (1 << GLRenderDevice.INSTANCE.getSubTexelPrecisionBits());
         double subTexelOffset = 1.0f / CompactChunkVertex.TEXTURE_MAX_VALUE;
@@ -446,7 +455,8 @@ public class RenderPipeline {
 
         if (prevRegionCount != 0) {
             glEnable(GL_DEPTH_TEST);
-            terrainRasterizer.raster(prevRegionCount, terrainCommandBuffer.getDeviceAddress(), primaryFrameTimeProfiler);
+            terrainRasterizer.raster(prevRegionCount, terrainCommandBuffer.getDeviceAddress(),
+                    blockTextureId, lightTextureId, primaryFrameTimeProfiler);
             glMemoryBarrier(GL_FRAMEBUFFER_BARRIER_BIT);
         }
 
@@ -496,7 +506,8 @@ public class RenderPipeline {
         //Do temporal rasterization
         if (Hyperion.config.enable_temporal_coherence) {
             glMemoryBarrier(GL_COMMAND_BARRIER_BIT);
-            temporalRasterizer.raster(visibleRegions, terrainCommandBuffer.getDeviceAddress());
+            temporalRasterizer.raster(visibleRegions, terrainCommandBuffer.getDeviceAddress(),
+                    blockTextureId, lightTextureId);
         }
 
 
@@ -563,8 +574,11 @@ public class RenderPipeline {
                 // This slot is outside the new visible prefix and will not be
                 // overwritten by this frame's visibility query.
                 clearRegionVisibilitySlot(regionSlots[id]);
-                regionSlots[id] = -1;
             }
+            // Reset the owner in the same pass instead of walking the bitset a
+            // second time before rebuilding the visible prefix below.
+            regionSlots[id] = -1;
+            regionSlotOwners.clear(id);
             id = next;
         }
 
@@ -578,14 +592,8 @@ public class RenderPipeline {
             id = next;
         }
 
-        // Active prefix slots are overwritten by the query shader. Reset only
-        // the CPU mapping, not the full maxRegions array.
-        for (int id = regionSlotOwners.nextSetBit(0); id >= 0; ) {
-            int next = regionSlotOwners.nextSetBit(id + 1);
-            regionSlots[id] = -1;
-            regionSlotOwners.clear(id);
-            id = next;
-        }
+        // Active prefix slots are overwritten by the query shader. Only the
+        // CPU mapping is rebuilt here; the owner pass above cleared old slots.
         for (int i = 0; i < visibleRegions; i++) {
             int regionId = regionMap[i] & 0xFFFF;
             if (regionId < regionSlots.length) {
@@ -693,6 +701,7 @@ public class RenderPipeline {
     //Translucency is rendered in a very cursed and incorrect way
     // it hijacks the unassigned indirect command dispatch and uses that to dispatch the translucent chunks as well
     public void renderTranslucent() {
+        refreshTextureBindings(Minecraft.getInstance());
         glEnableClientState(GL_UNIFORM_BUFFER_UNIFIED_NV);
         glEnableClientState(GL_VERTEX_ATTRIB_ARRAY_UNIFIED_NV);
         glEnableClientState(GL_ELEMENT_ARRAY_UNIFIED_NV);
@@ -705,7 +714,8 @@ public class RenderPipeline {
             glEnable(GL_DEPTH_TEST);
             RenderSystem.enableBlend();
             RenderSystem.blendFuncSeparate(GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA, GlStateManager.SourceFactor.ONE, GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA);
-            translucencyTerrainRasterizer.raster(prevRegionCount, translucencyCommandBuffer.getDeviceAddress(), transluscentFrameTimeProfiler);
+            translucencyTerrainRasterizer.raster(prevRegionCount, translucencyCommandBuffer.getDeviceAddress(),
+                    blockTextureId, lightTextureId, transluscentFrameTimeProfiler);
             RenderSystem.disableBlend();
             RenderSystem.defaultBlendFunc();
             glDisable(GL_DEPTH_TEST);

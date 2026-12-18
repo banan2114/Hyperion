@@ -50,6 +50,7 @@ public class AsyncOcclusionTracker {
     private int visibleGeometryCount;
 
     private Viewport visitorViewport;
+    private BlockPos visitorChunkCoord;
     private List<RenderSection> visitorChunkUpdates;
     private List<RenderSection> visitorBlockEntitySections;
     private Set<TextureAtlasSprite> visitorAnimatedSprites;
@@ -95,6 +96,7 @@ public class AsyncOcclusionTracker {
             }
 
             visitorViewport = viewport;
+            visitorChunkCoord = visitorViewport.getChunkCoord();
             visitorChunkUpdates = chunkUpdates;
             visitorBlockEntitySections = blockEntitySections;
             visitorAnimatedSprites = animateVisibleSpritesOnly ? animatedSpriteSet : null;
@@ -152,17 +154,19 @@ public class AsyncOcclusionTracker {
             }
         }
 
-        if ((section.getFlags() & (1 << RenderSectionFlags.HAS_BLOCK_GEOMETRY)) != 0) {
+        int flags = section.getFlags();
+        if ((flags & (1 << RenderSectionFlags.HAS_BLOCK_GEOMETRY)) != 0) {
             visibleGeometryCount++;
         }
 
-        if ((section.getFlags() & (1 << RenderSectionFlags.HAS_BLOCK_ENTITIES)) != 0 &&
-                section.getPosition().closerThan(visitorViewport.getChunkCoord(), 33)) {
+        boolean checkBlockEntities = (flags & (1 << RenderSectionFlags.HAS_BLOCK_ENTITIES)) != 0;
+        boolean checkAnimatedSprites = visitorAnimatedSprites != null
+                && (flags & (1 << RenderSectionFlags.HAS_ANIMATED_SPRITES)) != 0;
+        BlockPos position = checkBlockEntities || checkAnimatedSprites ? section.getPosition() : null;
+        if (checkBlockEntities && position.closerThan(visitorChunkCoord, 33)) {
             visitorBlockEntitySections.add(section);
         }
-        if (visitorAnimatedSprites != null &&
-                (section.getFlags() & (1 << RenderSectionFlags.HAS_ANIMATED_SPRITES)) != 0 &&
-                section.getPosition().closerThan(visitorViewport.getChunkCoord(), 33)) {
+        if (checkAnimatedSprites && position.closerThan(visitorChunkCoord, 33)) {
             var animatedSprites = section.getAnimatedSprites();
             if (animatedSprites != null) {
                 Collections.addAll(visitorAnimatedSprites, animatedSprites);
@@ -238,6 +242,7 @@ public class AsyncOcclusionTracker {
         blockEntitySectionsBuffer.clear();
         animatedSpriteSet.clear();
         visitorViewport = null;
+        visitorChunkCoord = null;
         visitorChunkUpdates = null;
         visitorBlockEntitySections = null;
         visitorAnimatedSprites = null;
@@ -274,15 +279,13 @@ public class AsyncOcclusionTracker {
     }
 
     private boolean shouldUseOcclusionCulling(Camera camera, boolean spectator) {
-        BlockPos origin = camera.getBlockPosition();
-        boolean useOcclusionCulling;
-        if (spectator && this.world.getBlockState(origin).isSolidRender(this.world, origin)) {
-            useOcclusionCulling = false;
-        } else {
-            useOcclusionCulling = Minecraft.getInstance().smartCull;
+        if (spectator) {
+            BlockPos origin = camera.getBlockPosition();
+            if (this.world.getBlockState(origin).isSolidRender(this.world, origin)) {
+                return false;
+            }
         }
-
-        return useOcclusionCulling;
+        return Minecraft.getInstance().smartCull;
     }
 
     private float getEffectiveRenderDistance() {

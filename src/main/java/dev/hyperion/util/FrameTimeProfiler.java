@@ -14,6 +14,8 @@ public class FrameTimeProfiler {
     private int startQuery;
     private int endQuery;
     private boolean queriesCreated;
+    private boolean queryStarted;
+    private boolean queryCompleted;
 
     private final long[] samples;
     private int index = 0;
@@ -50,15 +52,24 @@ public class FrameTimeProfiler {
     }
 
     public void pollResults() {
-        if (!queriesCreated) {
+        if (!queriesCreated || !queryCompleted) {
+            return;
+        }
+        // GL_QUERY_RESULT can block until the GPU reaches the timestamp. Debug
+        // info is allowed to skip this sample until both queries are ready.
+        if (GL33.glGetQueryObjecti(startQuery, GL33.GL_QUERY_RESULT_AVAILABLE) == 0
+                || GL33.glGetQueryObjecti(endQuery, GL33.GL_QUERY_RESULT_AVAILABLE) == 0) {
             return;
         }
         long t0 = GL33.glGetQueryObjectui64(startQuery, GL33.GL_QUERY_RESULT);
         long t1 = GL33.glGetQueryObjectui64(endQuery, GL33.GL_QUERY_RESULT);
         addSample(t1 - t0);
+        queryCompleted = false;
     }
 
     public void startQuery() {
+        queryStarted = false;
+        queryCompleted = false;
         if (!Minecraft.getInstance().getDebugOverlay().showDebugScreen())
             return;
         if (!queriesCreated) {
@@ -70,12 +81,16 @@ public class FrameTimeProfiler {
             startQuery = GL15.glGenQueries();
         }
         GL33.glQueryCounter(startQuery, GL33.GL_TIMESTAMP);
+        queryStarted = true;
     }
 
     public void endQuery() {
-        if (!queriesCreated || !Minecraft.getInstance().getDebugOverlay().showDebugScreen())
+        if (!queriesCreated || !queryStarted
+                || !Minecraft.getInstance().getDebugOverlay().showDebugScreen())
             return;
         GL33.glQueryCounter(endQuery, GL33.GL_TIMESTAMP);
+        queryCompleted = true;
+        queryStarted = false;
     }
 
     public void delete() {
@@ -87,5 +102,7 @@ public class FrameTimeProfiler {
         startQuery = 0;
         endQuery = 0;
         queriesCreated = false;
+        queryStarted = false;
+        queryCompleted = false;
     }
 }

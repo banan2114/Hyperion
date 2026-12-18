@@ -2,11 +2,8 @@ package dev.hyperion.renderers;
 
 import dev.hyperion.gl.shader.Shader;
 import dev.hyperion.sodiumCompat.ShaderLoader;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.texture.TextureAtlas;
 import dev.hyperion.util.FrameTimeProfiler;
 import net.minecraft.resources.ResourceLocation;
-import dev.hyperion.mixin.minecraft.LightTextureAccessor;
 import org.lwjgl.opengl.GL12C;
 import org.lwjgl.opengl.GL45;
 import org.lwjgl.opengl.GL45C;
@@ -43,11 +40,8 @@ public class TranslucentTerrainRasterizer extends Phase {
 
     //Translucency is rendered in a very cursed and incorrect way
     // it hijacks the unassigned indirect command dispatch and uses that to dispatch the translucent chunks as well
-    public void raster(int regionCount, long commandAddr, FrameTimeProfiler frameTimeProfiler) {
+    public void raster(int regionCount, long commandAddr, int blockId, int lightId, FrameTimeProfiler frameTimeProfiler) {
         shader.bind();
-
-        int blockId = Minecraft.getInstance().getTextureManager().getTexture(TextureAtlas.LOCATION_BLOCKS).getId();
-        int lightId = ((LightTextureAccessor)Minecraft.getInstance().gameRenderer.lightTexture()).getLightTexture().getId();
 
         GL45C.glBindSampler(0, blockSampler);
         GL45C.glBindSampler(1, lightSampler);
