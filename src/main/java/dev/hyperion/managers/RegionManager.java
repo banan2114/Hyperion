@@ -34,6 +34,7 @@ public class RegionManager {
     private final Long2IntOpenHashMap regionMap = new Long2IntOpenHashMap();
     private final IdProvider idProvider = new IdProvider();
     private final Region[] regions;
+    private final BitSet activeRegionIds;
 
     private final ArrayDeque<Region> dirtyRegions = new ArrayDeque<>();
     private final Consumer<Integer> regionUploadCallback;
@@ -55,6 +56,7 @@ public class RegionManager {
         this.sectionBufferSize = sectionSlots * SectionManager.SECTION_SIZE;
         this.uploadStream = uploadStream;
         this.regions = new Region[maxRegions];
+        this.activeRegionIds = new BitSet(maxRegions);
         this.regionUploadCallback = regionUploaded;
     }
 
@@ -98,6 +100,7 @@ public class RegionManager {
         }
         regionMap.clear();
         regionTransformationIdMapping.clear();
+        activeRegionIds.clear();
         if (this.sectionBuffer != null) {
             this.sectionBuffer.delete();
             this.sectionBuffer = null;
@@ -199,26 +202,12 @@ public class RegionManager {
                 region.metadataZ = 0;
                 region.geometryDirty = false;
             } else {
-                int minX = Integer.MAX_VALUE;
-                int maxX = Integer.MIN_VALUE;
-                int minY = Integer.MAX_VALUE;
-                int maxY = Integer.MIN_VALUE;
-                int minZ = Integer.MAX_VALUE;
-                int maxZ = Integer.MIN_VALUE;
-                for (int i = 0; i < SectionSlotTable.CAPACITY; i++) {
-                    if (region.sections.getDenseId(i) < 0) {
-                        continue;
-                    }
-                    int x = i & 7;
-                    int y = i >>> 6;
-                    int z = (i >>> 3) & 7;
-                    minX = Math.min(minX, x);
-                    minY = Math.min(minY, y);
-                    minZ = Math.min(minZ, z);
-                    maxX = Math.max(maxX, x);
-                    maxY = Math.max(maxY, y);
-                    maxZ = Math.max(maxZ, z);
-                }
+                int minX = region.sections.getMinX();
+                int maxX = region.sections.getMaxX();
+                int minY = region.sections.getMinY();
+                int maxY = region.sections.getMaxY();
+                int minZ = region.sections.getMinZ();
+                int maxZ = region.sections.getMaxZ();
 
                 long size = (long) (maxY - minY) << 62
                         | (long) (maxX - minX) << 59
@@ -306,6 +295,7 @@ public class RegionManager {
             region.isRemoved = true;
             region.delete();
             this.regions[region.id] = null;
+            this.activeRegionIds.clear(region.id);
             this.idProvider.release(region.id);
             this.regionMap.remove(region.key);
             this.markDirty(region);
@@ -336,6 +326,7 @@ public class RegionManager {
         if (this.regions[regionId] == null) {
             this.regions[regionId] = new Region(regionId, sectionX >> 3, sectionY >> 2, sectionZ >> 3);
             this.regions[regionId].transformationId = this.regionTransformationIdMapping.get(regionKey);
+            this.activeRegionIds.set(regionId);
         }
         Region region = this.regions[regionId];
 
@@ -394,6 +385,15 @@ public class RegionManager {
 
     public int maxRegionIndex() {
         return this.idProvider.maxIndex();
+    }
+
+    /**
+     * Returns the next existing region id at or after {@code fromId}, or -1.
+     * Render loops use this instead of scanning every empty id below the
+     * allocator's high-water mark.
+     */
+    public int nextActiveRegionId(int fromId) {
+        return this.activeRegionIds.nextSetBit(Math.max(0, fromId));
     }
 
     public boolean regionExists(int regionId) {

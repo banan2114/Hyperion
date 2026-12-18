@@ -17,6 +17,16 @@ public final class SectionSlotTable {
     private final short[] id2pos = new short[CAPACITY];
     private int count;
 
+    // Cached spatial bounds avoid scanning all 256 positions whenever region
+    // metadata is rebuilt. They are invalidated only when a boundary is removed.
+    private int minX;
+    private int maxX;
+    private int minY;
+    private int maxY;
+    private int minZ;
+    private int maxZ;
+    private boolean boundsValid;
+
     public SectionSlotTable() {
         Arrays.fill(pos2id, (short) -1);
         Arrays.fill(id2pos, (short) -1);
@@ -38,6 +48,22 @@ public final class SectionSlotTable {
         int id = count++;
         pos2id[sectionPos] = (short) id;
         id2pos[id] = (short) sectionPos;
+        if (id == 0) {
+            minX = maxX = sectionPos & 7;
+            minY = maxY = sectionPos >>> 6;
+            minZ = maxZ = (sectionPos >>> 3) & 7;
+            boundsValid = true;
+        } else if (boundsValid) {
+            int x = sectionPos & 7;
+            int y = sectionPos >>> 6;
+            int z = (sectionPos >>> 3) & 7;
+            minX = Math.min(minX, x);
+            maxX = Math.max(maxX, x);
+            minY = Math.min(minY, y);
+            maxY = Math.max(maxY, y);
+            minZ = Math.min(minZ, z);
+            maxZ = Math.max(maxZ, z);
+        }
         return id;
     }
 
@@ -56,6 +82,7 @@ public final class SectionSlotTable {
         int previousLastId = --count;
         pos2id[sectionPos] = (short) -1;
         id2pos[removedId] = (short) -1;
+        invalidateBoundsAfterRemoval(sectionPos);
 
         if (previousLastId == removedId) {
             return new Removal(removedId, -1, -1, -1);
@@ -89,6 +116,36 @@ public final class SectionSlotTable {
         return count;
     }
 
+    public int getMinX() {
+        ensureBounds();
+        return minX;
+    }
+
+    public int getMaxX() {
+        ensureBounds();
+        return maxX;
+    }
+
+    public int getMinY() {
+        ensureBounds();
+        return minY;
+    }
+
+    public int getMaxY() {
+        ensureBounds();
+        return maxY;
+    }
+
+    public int getMinZ() {
+        ensureBounds();
+        return minZ;
+    }
+
+    public int getMaxZ() {
+        ensureBounds();
+        return maxZ;
+    }
+
     public void verifyIntegrity() {
         int occupied = 0;
         for (int pos = 0; pos < CAPACITY; pos++) {
@@ -113,6 +170,61 @@ public final class SectionSlotTable {
         if (occupied != count) {
             throw new IllegalStateException("Dense count does not match occupied positions");
         }
+    }
+
+    private void invalidateBoundsAfterRemoval(int sectionPos) {
+        if (!boundsValid) {
+            return;
+        }
+        if (count == 0) {
+            boundsValid = false;
+            return;
+        }
+        int x = sectionPos & 7;
+        int y = sectionPos >>> 6;
+        int z = (sectionPos >>> 3) & 7;
+        if (x == minX || x == maxX || y == minY || y == maxY || z == minZ || z == maxZ) {
+            boundsValid = false;
+        }
+    }
+
+    private void ensureBounds() {
+        if (boundsValid) {
+            return;
+        }
+        if (count == 0) {
+            minX = maxX = minY = maxY = minZ = maxZ = 0;
+            boundsValid = true;
+            return;
+        }
+
+        int newMinX = 7;
+        int newMaxX = 0;
+        int newMinY = 3;
+        int newMaxY = 0;
+        int newMinZ = 7;
+        int newMaxZ = 0;
+        for (int pos = 0; pos < CAPACITY; pos++) {
+            if (pos2id[pos] == -1) {
+                continue;
+            }
+            int x = pos & 7;
+            int y = pos >>> 6;
+            int z = (pos >>> 3) & 7;
+            newMinX = Math.min(newMinX, x);
+            newMaxX = Math.max(newMaxX, x);
+            newMinY = Math.min(newMinY, y);
+            newMaxY = Math.max(newMaxY, y);
+            newMinZ = Math.min(newMinZ, z);
+            newMaxZ = Math.max(newMaxZ, z);
+        }
+        minX = newMinX;
+        maxX = newMaxX;
+        minY = newMinY;
+        maxY = newMaxY;
+        minZ = newMinZ;
+        maxZ = newMaxZ;
+        boundsValid = true;
     }
 
     private static void checkPosition(int sectionPos) {

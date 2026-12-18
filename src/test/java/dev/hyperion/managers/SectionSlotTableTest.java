@@ -2,6 +2,9 @@ package dev.hyperion.managers;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.Random;
+import java.util.TreeSet;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 class SectionSlotTableTest {
@@ -48,5 +51,62 @@ class SectionSlotTableTest {
         assertEquals(0, table.size());
         assertEquals(-1, table.getSectionPos(0));
         table.verifyIntegrity();
+    }
+
+    @Test
+    void cachedBoundsMatchNaiveRecomputeAfterRandomSwapRemoves() {
+        for (int seed = 0; seed < 20; seed++) {
+            Random random = new Random(seed);
+            SectionSlotTable table = new SectionSlotTable();
+            TreeSet<Integer> occupied = new TreeSet<>();
+            for (int step = 0; step < 500; step++) {
+                if (occupied.isEmpty() || random.nextBoolean()) {
+                    int pos = random.nextInt(SectionSlotTable.CAPACITY);
+                    if (!occupied.contains(pos)) {
+                        table.allocate(pos);
+                        occupied.add(pos);
+                    }
+                } else {
+                    Integer[] positions = occupied.toArray(new Integer[0]);
+                    int pos = positions[random.nextInt(positions.length)];
+                    table.remove(pos);
+                    occupied.remove(pos);
+                }
+                table.verifyIntegrity();
+                assertBounds(table, occupied, seed, step);
+            }
+        }
+    }
+
+    private static void assertBounds(SectionSlotTable table, TreeSet<Integer> occupied, int seed, int step) {
+        if (occupied.isEmpty()) {
+            assertEquals(0, table.getMinX(), "seed " + seed + ", step " + step);
+            assertEquals(0, table.getMaxX(), "seed " + seed + ", step " + step);
+            assertEquals(0, table.getMinY(), "seed " + seed + ", step " + step);
+            assertEquals(0, table.getMaxY(), "seed " + seed + ", step " + step);
+            assertEquals(0, table.getMinZ(), "seed " + seed + ", step " + step);
+            assertEquals(0, table.getMaxZ(), "seed " + seed + ", step " + step);
+            return;
+        }
+
+        int minX = 7, maxX = 0, minY = 3, maxY = 0, minZ = 7, maxZ = 0;
+        for (int pos : occupied) {
+            int x = pos & 7;
+            int y = pos >>> 6;
+            int z = (pos >>> 3) & 7;
+            minX = Math.min(minX, x);
+            maxX = Math.max(maxX, x);
+            minY = Math.min(minY, y);
+            maxY = Math.max(maxY, y);
+            minZ = Math.min(minZ, z);
+            maxZ = Math.max(maxZ, z);
+        }
+        String message = "seed " + seed + ", step " + step;
+        assertEquals(minX, table.getMinX(), message);
+        assertEquals(maxX, table.getMaxX(), message);
+        assertEquals(minY, table.getMinY(), message);
+        assertEquals(maxY, table.getMaxY(), message);
+        assertEquals(minZ, table.getMinZ(), message);
+        assertEquals(maxZ, table.getMaxZ(), message);
     }
 }

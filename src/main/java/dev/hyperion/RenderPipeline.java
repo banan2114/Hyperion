@@ -283,8 +283,7 @@ public class RenderPipeline {
         {
 
             //The region data indicies is located at the end of the sceneUniform
-            for (int i = 0; i < rm.maxRegionIndex(); i++) {
-                if (!rm.regionExists(i)) continue;
+            for (int i = rm.nextActiveRegionId(0); i >= 0; i = rm.nextActiveRegionId(i + 1)) {
                 if ((Hyperion.config.region_keep_distance != 257 && Hyperion.config.region_keep_distance != 32 &&
                         Hyperion.config.region_keep_distance > Minecraft.getInstance().options.getEffectiveRenderDistance())
                         && !rm.withinSquare(Hyperion.config.region_keep_distance+4, i, chunkPos.x, chunkPos.y, chunkPos.z)) {
@@ -671,13 +670,7 @@ public class RenderPipeline {
         var rm = sectionManager.getRegionManager();
         int id = regionVisibilityTracking.findMostLikelyLeastSeenRegion(rm.maxRegionIndex());
         if (id < 0 || !rm.regionExists(id)) {
-            id = -1;
-            for (int i = 0; i < rm.maxRegionIndex(); i++) {
-                if (rm.regionExists(i)) {
-                    id = i;
-                    break;
-                }
-            }
+            id = rm.nextActiveRegionId(0);
         }
         if (id < 0) {
             return false;
