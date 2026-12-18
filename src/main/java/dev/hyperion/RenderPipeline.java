@@ -674,7 +674,7 @@ public class RenderPipeline {
     /** Returns false when there is no region left to evict. */
     public boolean removeARegion() {
         var rm = sectionManager.getRegionManager();
-        int id = regionVisibilityTracking.findMostLikelyLeastSeenRegion(rm.maxRegionIndex());
+        int id = regionVisibilityTracking.findMostLikelyLeastSeenRegion(rm);
         if (id < 0 || !rm.regionExists(id)) {
             id = rm.nextActiveRegionId(0);
         }

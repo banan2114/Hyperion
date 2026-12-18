@@ -115,7 +115,23 @@ public class RegionVisibilityTracker {
         for (int i = 0; i < maxIndex; i++) {
             if (frustum[i] <= 200) continue;
             int rank =  - visible[i];
-            //int rank = -visible[i];
+            if (maxRank < rank) {
+                maxRank = rank;
+                id = i;
+            }
+        }
+        return id;
+    }
+
+    /** Selects only live regions, avoiding a scan of the allocator high-water mark. */
+    public int findMostLikelyLeastSeenRegion(RegionManager regions) {
+        int maxRank = Integer.MIN_VALUE;
+        int id = -1;
+        for (int i = regions.nextActiveRegionId(0); i >= 0; i = regions.nextActiveRegionId(i + 1)) {
+            if (i >= frustum.length || !regions.regionExists(i) || frustum[i] <= 200) {
+                continue;
+            }
+            int rank = -visible[i];
             if (maxRank < rank) {
                 maxRank = rank;
                 id = i;

@@ -33,6 +33,7 @@ public class DownloadTaskStream {
     private final PersistentClientMappedBuffer buffer;
     private final int maxPendingBatches;
     private final Deque<DownloadBatch> completed = new ArrayDeque<>();
+    private final Deque<DownloadBatch> batchPool = new ArrayDeque<>();
 
     // Copies which have been queued during this frame. A fence is created only
     // when the batch is sealed, after all of its copy commands were submitted.
@@ -91,9 +92,6 @@ public class DownloadTaskStream {
         download.callback = callback;
         try {
             device.copyBuffer(source, buffer, offset, addr, size);
-            // Make GPU-written bytes visible to the CPU mapping before the
-            // completion fence is polled and the callback reads them.
-            device.barrier(GL_CLIENT_MAPPED_BUFFER_BARRIER_BIT);
         } catch (RuntimeException | Error e) {
             allocator.free(addr);
             download.callback = null;
@@ -107,11 +105,19 @@ public class DownloadTaskStream {
         if (current.downloads.isEmpty()) {
             return;
         }
+        // All copies in this batch target the same persistent mapping. One
+        // barrier after the batch is sufficient before its fence/callback.
+        device.barrier(GL_CLIENT_MAPPED_BUFFER_BARRIER_BIT);
         if (current.fence == null) {
             current.fence = new GlFence();
         }
         completed.add(current);
-        current = new DownloadBatch();
+        current = obtainBatch();
+    }
+
+    private DownloadBatch obtainBatch() {
+        DownloadBatch batch = batchPool.poll();
+        return batch == null ? new DownloadBatch() : batch;
     }
 
     private boolean awaitOldest() {
@@ -153,6 +159,7 @@ public class DownloadTaskStream {
                 batch.fence = null;
             }
             processingCallback = false;
+            batchPool.offer(batch);
         }
         if (failure != null) {
             throw failure;
@@ -196,6 +203,7 @@ public class DownloadTaskStream {
             allocator.clear();
             current.downloads.clear();
             completed.clear();
+            batchPool.clear();
         }
     }
 }
