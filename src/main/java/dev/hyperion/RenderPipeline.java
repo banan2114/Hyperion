@@ -11,6 +11,7 @@ import dev.hyperion.managers.RegionManager;
 import dev.hyperion.managers.RegionVisibilityTracker;
 import dev.hyperion.managers.SectionManager;
 import dev.hyperion.mixin.minecraft.TextureAtlasAccessor;
+import dev.hyperion.sodiumCompat.ShaderLoader;
 import dev.hyperion.renderers.*;
 import dev.hyperion.util.DownloadTaskStream;
 import dev.hyperion.util.FrameTimeProfiler;
@@ -28,6 +29,7 @@ import org.lwjgl.opengl.GL11C;
 import org.lwjgl.system.MemoryUtil;
 
 import java.lang.Math;
+import java.util.Arrays;
 import java.util.BitSet;
 import java.util.List;
 
@@ -103,8 +105,20 @@ public class RenderPipeline {
 
     private final BitSet regionVisibilityTracker;
 
-    //Set of regions that need to be sorted
-    private final IntSet regionsToSort = new IntOpenHashSet();
+    // Reused render-thread scratch objects. Avoid allocating these every frame.
+    private final int[] visibleRegionKeys;
+    private final short[] regionMap;
+    private final Vector3i chunkPos = new Vector3i();
+    private final Vector3f delta = new Vector3f();
+    private final Matrix4f matrix = new Matrix4f();
+    private final Vector4i chunkPosition = new Vector4i();
+    private final Vector4f subchunkOffset = new Vector4f();
+    private final Vector4f fogColor = new Vector4f();
+
+    // Reusable region sorting list with allocation-free deduplication.
+    private final int[] regionSortList;
+    private final BitSet regionSortMembership = new BitSet();
+    private int regionSortSize;
 
     private static final class Statistics {
         public int frustumCount;
@@ -119,6 +133,7 @@ public class RenderPipeline {
     private final FrameTimeProfiler transluscentFrameTimeProfiler = new FrameTimeProfiler(100);
 
     public RenderPipeline(RenderDevice device, UploadingBufferStream uploadStream, DownloadTaskStream downloadStream, SectionManager sectionManager) {
+        ShaderLoader.clearCache();
         this.device = device;
         this.uploadStream = uploadStream;
         this.downloadStream = downloadStream;
@@ -133,6 +148,9 @@ public class RenderPipeline {
         regionSectionSorter = new SortRegionSectionPhase();
 
         int maxRegions = sectionManager.getRegionManager().maxRegions();
+        this.visibleRegionKeys = new int[maxRegions];
+        this.regionMap = new short[maxRegions];
+        this.regionSortList = new int[maxRegions];
 
         sceneUniform = device.createDeviceOnlyMappedBuffer(SCENE_SIZE + maxRegions*2L);
         regionVisibility = device.createDeviceOnlyMappedBuffer(maxRegions);
@@ -162,7 +180,7 @@ public class RenderPipeline {
         //Clear the origin offset
         nglClearNamedBufferData(this.originOffsetArray.getId(), GL_R8UI, GL_RED_INTEGER, GL_UNSIGNED_BYTE, 0);
 
-
+        ShaderLoader.clearCache();
     }
 
     public void setTransformation(int id, Matrix4fc transform) {
@@ -194,7 +212,10 @@ public class RenderPipeline {
     // this is due to funny issue of pain where the section was "visible" last frame cause it didnt get ticked
     public void renderFrame(Viewport frustum, ChunkRenderMatrices crm, double px, double py, double pz) {//NOTE: can use any of the command list rendering commands to basicly draw X indirects using the same shader, thus allowing for terrain to be rendered very efficently
 
-        if (sectionManager.getRegionManager().regionCount() == 0) return;//Dont render anything if there is nothing to render
+        if (sectionManager.getRegionManager().regionCount() == 0) {
+            tickWithoutRender();
+            return;//Dont render anything if there is nothing to render
+        }
 
         final int DEBUG_RENDER_LEVEL = 0;//0: no debug, 1: region debug, 2: section debug
         final boolean WRITE_DEPTH = false;
@@ -207,8 +228,10 @@ public class RenderPipeline {
         new HyperionAPI("hyperion").setOrigin(1, 0,0,0);
            */
 
-        Vector3i blockPos = new Vector3i(((int)Math.floor(px)), ((int)Math.floor(py)), ((int)Math.floor(pz)));
-        Vector3i chunkPos = new Vector3i(blockPos.x>>4,blockPos.y>>4,blockPos.z>>4);
+        Vector3i chunkPos = this.chunkPos.set(
+                ((int) Math.floor(px)) >> 4,
+                ((int) Math.floor(py)) >> 4,
+                ((int) Math.floor(pz)) >> 4);
         //  /tp @p 0.0 -1.62 0.0 0 0
         //Clear the first gl error, not our fault
         //glGetError();
@@ -231,12 +254,10 @@ public class RenderPipeline {
         long queryAddr = 0;
         var rm = sectionManager.getRegionManager();
 
-        short[] regionMap;
         //Enqueue all the visible regions
         {
 
             //The region data indicies is located at the end of the sceneUniform
-            IntSortedSet regions = new IntAVLTreeSet();
             for (int i = 0; i < rm.maxRegionIndex(); i++) {
                 if (!rm.regionExists(i)) continue;
                 if ((Hyperion.config.region_keep_distance != 257 && Hyperion.config.region_keep_distance != 32 &&
@@ -249,12 +270,11 @@ public class RenderPipeline {
                 if (rm.isRegionVisible(frustum, i)) {
                     //Note, its sorted like this because of overdraw, also the translucency command buffer is written to
                     // in a reverse order to this in the section_raster/task.glsl shader
-                    regions.add(((rm.distance(i, chunkPos.x, chunkPos.y, chunkPos.z))<<16)|i);
-                    visibleRegions++;
+                    this.visibleRegionKeys[visibleRegions++] = ((rm.distance(i, chunkPos.x, chunkPos.y, chunkPos.z))<<16)|i;
                     regionVisibilityTracker.set(i);
 
                     if (rm.isRegionInACameraAxis(i, px, py, pz)) {
-                        regionsToSort.add(i);
+                        enqueueRegionSort(i);
                     }
 
                 } else {
@@ -269,43 +289,50 @@ public class RenderPipeline {
 
             }
 
-            regionMap = new short[regions.size()];
-            if (visibleRegions == 0) return;
+            if (visibleRegions == 0) {
+                tickWithoutRender();
+                return;
+            }
+            Arrays.sort(this.visibleRegionKeys, 0, visibleRegions);
             long addr = uploadStream.upload(sceneUniform, SCENE_SIZE, visibleRegions*2);
             queryAddr = addr;//This is ungodly hacky
-            int j = 0;
-            for (int i : regions) {
-                regionMap[j] = (short) i;
-                MemoryUtil.memPutShort(addr+((long) j <<1), (short) i);
-                j++;
+            for (int j = 0; j < visibleRegions; j++) {
+                // High bits are only the overdraw sort key; mappings need the region id.
+                int regionId = this.visibleRegionKeys[j] & 0xFFFF;
+                regionMap[j] = (short) regionId;
+                MemoryUtil.memPutShort(addr+((long) j <<1), (short) regionId);
             }
 
             if (Hyperion.config.statistics_level != StatisticsLoggingLevel.NONE) {
-                stats.frustumCount = regions.size();
+                stats.frustumCount = visibleRegions;
             }
         }
 
         {
-            Vector3f delta = new Vector3f((float) (px-(chunkPos.x<<4)), (float) (py-(chunkPos.y<<4)), (float) (pz-(chunkPos.z<<4)));
+            Vector3f delta = this.delta.set(
+                    (float) (px-(chunkPos.x<<4)),
+                    (float) (py-(chunkPos.y<<4)),
+                    (float) (pz-(chunkPos.z<<4)));
             delta.negate();
             long addr = uploadStream.upload(sceneUniform, 0, SCENE_SIZE);
-            new Matrix4f(crm.projection())
+            Matrix4f matrix = this.matrix.set(crm.projection())
                     .mul(crm.modelView())
-                    .translate(delta)//Translate the subchunk position
-                    .getToAddress(addr);
+                    .translate(delta);//Translate the subchunk position
+            matrix.getToAddress(addr);
             addr += 4*4*4;
             if (this.compiledForFog) {
-                new Matrix4f(crm.projection())
+                this.matrix.set(crm.projection())
                         .mul(crm.modelView())
                         .invert()
                         .getToAddress(addr);
                 addr += 4*4*4;
             }
-            new Vector4i(chunkPos.x, chunkPos.y, chunkPos.z, 0).getToAddress(addr);//Chunk the camera is in
+            this.chunkPosition.set(chunkPos.x, chunkPos.y, chunkPos.z, 0).getToAddress(addr);//Chunk the camera is in
             addr += 16;
-            new Vector4f(delta,0).getToAddress(addr);//Subchunk offset (note, delta is already negated)
+            this.subchunkOffset.set(delta.x, delta.y, delta.z, 0).getToAddress(addr);//Subchunk offset (note, delta is already negated)
             addr += 16;
-            new Vector4f(RenderSystem.getShaderFogColor()).getToAddress(addr);
+            float[] fogColor = RenderSystem.getShaderFogColor();
+            this.fogColor.set(fogColor[0], fogColor[1], fogColor[2], fogColor[3]).getToAddress(addr);
             addr += 16;
             MemoryUtil.memPutLong(addr, sceneUniform.getDeviceAddress() + SCENE_SIZE);//Put in the location of the region indexs
             addr += 8;
@@ -323,9 +350,9 @@ public class RenderPipeline {
             addr += 8;
             MemoryUtil.memPutLong(addr, regionSortingList.getDeviceAddress());
             addr += 8;
-            MemoryUtil.memPutLong(addr, sectionManager.terrainAreana.buffer.getDeviceAddress());
+            MemoryUtil.memPutLong(addr, sectionManager.terrainAreana.getDeviceAddress());
             addr += 8;
-            MemoryUtil.memPutLong(addr, sectionManager.translucencyIndexArena.buffer.getDeviceAddress());
+            MemoryUtil.memPutLong(addr, sectionManager.translucencyIndexArena.getDeviceAddress());
             addr += 8;
             MemoryUtil.memPutLong(addr, this.transformationArray.getDeviceAddress());
             addr += 8;
@@ -358,18 +385,18 @@ public class RenderPipeline {
         }
 
         if (Hyperion.config.translucency_sorting_level == TranslucencySortingLevel.NONE) {
-            regionsToSort.clear();
+            clearRegionsToSort();
         }
 
-        int regionSortSize = this.regionsToSort.size();
+        int regionSortSize = this.regionSortSize;
 
         if (regionSortSize != 0){
             long regionSortUpload = uploadStream.upload(regionSortingList, 0, regionSortSize * 2);
-            for (int region : regionsToSort) {
-                MemoryUtil.memPutShort(regionSortUpload, (short) region);
+            for (int i = 0; i < regionSortSize; i++) {
+                MemoryUtil.memPutShort(regionSortUpload, (short) this.regionSortList[i]);
                 regionSortUpload += 2;
             }
-            regionsToSort.clear();
+            clearRegionsToSort();
         }
 
         sectionManager.commitChanges();//Commit all uploads done to the terrain and meta data
@@ -478,8 +505,24 @@ public class RenderPipeline {
         //}
     }
 
+    private void tickWithoutRender() {
+        sectionManager.commitChanges();
+        clearRegionsToSort();
+        uploadStream.commit();
+        TickableManager.TickAll();
+    }
+
     void enqueueRegionSort(int regionId) {
-        this.regionsToSort.add(regionId);
+        if (regionId < 0 || regionId >= this.regionSortList.length || this.regionSortMembership.get(regionId)) {
+            return;
+        }
+        this.regionSortMembership.set(regionId);
+        this.regionSortList[this.regionSortSize++] = regionId;
+    }
+
+    private void clearRegionsToSort() {
+        this.regionSortMembership.clear();
+        this.regionSortSize = 0;
     }
 
     private void removeRegion(int id) {
@@ -547,6 +590,8 @@ public class RenderPipeline {
 
     public void delete() {
         regionVisibilityTracking.delete();
+        primaryFrameTimeProfiler.delete();
+        transluscentFrameTimeProfiler.delete();
 
         sceneUniform.delete();
         regionVisibility.delete();
@@ -595,6 +640,7 @@ public class RenderPipeline {
     }
 
     public void reloadShaders() {
+        ShaderLoader.clearCache();
         this.compiledForFog = Hyperion.config.render_fog;
         terrainRasterizer.delete();
         regionRasterizer.delete();
@@ -609,5 +655,6 @@ public class RenderPipeline {
         temporalRasterizer = new TemporalTerrainRasterizer();
         translucencyTerrainRasterizer = new TranslucentTerrainRasterizer();
         regionSectionSorter = new SortRegionSectionPhase();
+        ShaderLoader.clearCache();
     }
 }

@@ -11,8 +11,9 @@ import java.nio.IntBuffer;
 import static org.lwjgl.opengl.GL15.glDeleteQueries;
 
 public class FrameTimeProfiler {
-    int startQuery = GL15.glGenQueries();
-    int endQuery = GL15.glGenQueries();
+    private int startQuery;
+    private int endQuery;
+    private boolean queriesCreated;
 
     private final long[] samples;
     private int index = 0;
@@ -21,6 +22,15 @@ public class FrameTimeProfiler {
 
     public FrameTimeProfiler(int size) {
         samples = new long[size];
+    }
+
+    private void ensureQueries() {
+        if (queriesCreated) {
+            return;
+        }
+        startQuery = GL15.glGenQueries();
+        endQuery = GL15.glGenQueries();
+        queriesCreated = true;
     }
 
     private void addSample(long timeNs) {
@@ -40,6 +50,9 @@ public class FrameTimeProfiler {
     }
 
     public void pollResults() {
+        if (!queriesCreated) {
+            return;
+        }
         long t0 = GL33.glGetQueryObjectui64(startQuery, GL33.GL_QUERY_RESULT);
         long t1 = GL33.glGetQueryObjectui64(endQuery, GL33.GL_QUERY_RESULT);
         addSample(t1 - t0);
@@ -48,16 +61,31 @@ public class FrameTimeProfiler {
     public void startQuery() {
         if (!Minecraft.getInstance().getDebugOverlay().showDebugScreen())
             return;
-        glDeleteQueries(startQuery);
-        glDeleteQueries(endQuery);
-        endQuery = GL15.glGenQueries();
-        startQuery = GL15.glGenQueries();
+        if (!queriesCreated) {
+            ensureQueries();
+        } else {
+            glDeleteQueries(startQuery);
+            glDeleteQueries(endQuery);
+            endQuery = GL15.glGenQueries();
+            startQuery = GL15.glGenQueries();
+        }
         GL33.glQueryCounter(startQuery, GL33.GL_TIMESTAMP);
     }
 
     public void endQuery() {
-        if (!Minecraft.getInstance().getDebugOverlay().showDebugScreen())
+        if (!queriesCreated || !Minecraft.getInstance().getDebugOverlay().showDebugScreen())
             return;
         GL33.glQueryCounter(endQuery, GL33.GL_TIMESTAMP);
+    }
+
+    public void delete() {
+        if (!queriesCreated) {
+            return;
+        }
+        glDeleteQueries(startQuery);
+        glDeleteQueries(endQuery);
+        startQuery = 0;
+        endQuery = 0;
+        queriesCreated = false;
     }
 }

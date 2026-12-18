@@ -1,9 +1,9 @@
 package dev.hyperion.renderers;
 
-import com.mojang.blaze3d.platform.GlStateManager;
 import dev.hyperion.gl.shader.Shader;
 import dev.hyperion.sodiumCompat.ShaderLoader;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.texture.TextureAtlas;
 import dev.hyperion.util.FrameTimeProfiler;
 import net.minecraft.resources.ResourceLocation;
 import dev.hyperion.mixin.minecraft.LightTextureAccessor;
@@ -41,23 +41,18 @@ public class TranslucentTerrainRasterizer extends Phase {
     }
 
 
-    private static void setTexture(int textureId, int bindingPoint) {
-        GlStateManager._activeTexture(33984 + bindingPoint);
-        GlStateManager._bindTexture(textureId);
-    }
-
     //Translucency is rendered in a very cursed and incorrect way
     // it hijacks the unassigned indirect command dispatch and uses that to dispatch the translucent chunks as well
     public void raster(int regionCount, long commandAddr, FrameTimeProfiler frameTimeProfiler) {
         shader.bind();
 
-        int blockId = Minecraft.getInstance().getTextureManager().getTexture(ResourceLocation.fromNamespaceAndPath("minecraft", "textures/atlas/blocks.png")).getId();
+        int blockId = Minecraft.getInstance().getTextureManager().getTexture(TextureAtlas.LOCATION_BLOCKS).getId();
         int lightId = ((LightTextureAccessor)Minecraft.getInstance().gameRenderer.lightTexture()).getLightTexture().getId();
 
         GL45C.glBindSampler(0, blockSampler);
         GL45C.glBindSampler(1, lightSampler);
-        setTexture(blockId, 0);
-        setTexture(lightId, 1);
+        GL45C.glBindTextureUnit(0, blockId);
+        GL45C.glBindTextureUnit(1, lightId);
 
         //the +8*6 is to offset to the unassigned dispatch
         glBufferAddressRangeNV(GL_DRAW_INDIRECT_ADDRESS_NV, 0, commandAddr, regionCount*8L);//Bind the command buffer
