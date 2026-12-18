@@ -94,12 +94,14 @@ class SectionDataStorageTest {
                         int first = random.nextInt(maxCapacity);
                         int last = first + random.nextInt(maxCapacity - first);
                         MemoryUtil.memSet(destination, 0x7F, (long) maxCapacity * entrySize);
+                        // The destination is the staging pointer for this range,
+                        // not the beginning of the full region allocation.
                         storage.copyTo(destination, first, last);
                         for (int entry = first; entry <= last; entry++) {
                             for (int b = 0; b < entrySize; b++) {
                                 int expected = entry < capacity ? model[entry * entrySize + b] & 0xFF : 0;
                                 assertEquals(expected, MemoryUtil.memGetByte(
-                                                destination + (long) entry * entrySize + b) & 0xFF,
+                                                destination + (long) (entry - first) * entrySize + b) & 0xFF,
                                         "seed " + seed + ", step " + step + ", entry " + entry + ", byte " + b);
                             }
                         }
