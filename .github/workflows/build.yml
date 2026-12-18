@@ -31,6 +31,10 @@ jobs:
         run: |
           mkdir -p artifact
           tar -cf artifact/hyperion-jar.tar -C build/libs .
+          echo '--- class files ---'
+          find build/classes -type f | head -20
+          echo '--- jar entries ---'
+          jar tf build/libs/hyperion-1.6.0.jar | head -40
           ls -lh build/libs artifact/hyperion-jar.tar
           {
             echo '## Build outputs'
