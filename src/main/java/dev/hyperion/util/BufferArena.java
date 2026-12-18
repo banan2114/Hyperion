@@ -19,6 +19,7 @@ public class BufferArena {
 
     private final long memory_size;
     private final boolean sparse;
+    private boolean deleted;
 
 
     public BufferArena(RenderDevice device, long memory, int vertexFormatSize) {
@@ -37,6 +38,9 @@ public class BufferArena {
     }
 
     private void ensureBuffer() {
+        if (this.deleted) {
+            throw new IllegalStateException("Buffer arena is deleted");
+        }
         if (this.buffer != null) {
             return;
         }
@@ -46,10 +50,16 @@ public class BufferArena {
     }
 
     public long getDeviceAddress() {
-        return this.buffer == null ? 0 : this.buffer.getDeviceAddress();
+        // RenderPipeline captures arena addresses while filling the scene
+        // uniform, potentially before the first chunk allocation.
+        ensureBuffer();
+        return this.buffer.getDeviceAddress();
     }
 
     public int allocQuads(int quadCount) {
+        if (this.deleted) {
+            throw new IllegalStateException("Buffer arena is deleted");
+        }
         if (quadCount <= 0) {
             throw new IllegalArgumentException("Quad count must be positive");
         }
@@ -93,6 +103,10 @@ public class BufferArena {
     }
 
     public void delete() {
+        if (this.deleted) {
+            return;
+        }
+        this.deleted = true;
         if (this.buffer != null) {
             this.buffer.delete();
             this.buffer = null;

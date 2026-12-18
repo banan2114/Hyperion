@@ -118,6 +118,7 @@ public class RenderPipeline {
     // Region visibility is indexed by the current visible-list slot, whereas
     // section visibility is indexed by region id. Keep both mappings explicit.
     private final int[] regionSlots;
+    private final BitSet regionSlotOwners;
     private final BitSet currentRegionIds;
 
     // Reused render-thread scratch objects. Avoid allocating these every frame.
@@ -179,6 +180,7 @@ public class RenderPipeline {
         regionVisibilityTracker = new BitSet(maxRegions);
         regionSlots = new int[maxRegions];
         Arrays.fill(regionSlots, -1);
+        regionSlotOwners = new BitSet(maxRegions);
         currentRegionIds = new BitSet(maxRegions);
         regionVisibilityTracking = new RegionVisibilityTracker(downloadStream, maxRegions);
 
@@ -549,22 +551,44 @@ public class RenderPipeline {
     }
 
     private void updateRegionSlots(RegionManager rm, int visibleRegions) {
-        // Slots belonging to regions which left the frustum are no longer
-        // queried. Clear them before the current region rasterizer refills the
-        // visible-list prefix.
-        for (int i = 0; i < regionSlots.length; i++) {
-            if (!rm.regionExists(i) && (regionVisibilityTracker.get(i) || regionSlots[i] >= 0)) {
-                invalidateRegionVisibility(i);
-            } else if (!currentRegionIds.get(i) && regionSlots[i] >= 0) {
-                clearRegionVisibilitySlot(regionSlots[i]);
-                regionSlots[i] = -1;
+        // Only tracked regions and actual slot owners need to be visited. The
+        // region scan above has already recorded the exact current visible set.
+        for (int id = regionSlotOwners.nextSetBit(0); id >= 0; ) {
+            int next = regionSlotOwners.nextSetBit(id + 1);
+            if (!rm.regionExists(id) || !currentRegionIds.get(id)) {
+                invalidateRegionVisibility(id);
+            } else if (regionSlots[id] >= visibleRegions) {
+                // This slot is outside the new visible prefix and will not be
+                // overwritten by this frame's visibility query.
+                clearRegionVisibilitySlot(regionSlots[id]);
+                regionSlots[id] = -1;
             }
+            id = next;
         }
-        Arrays.fill(regionSlots, -1);
+
+        // Removed regions are skipped by the scan itself, so their tracker
+        // bits can only be cleaned up here.
+        for (int id = regionVisibilityTracker.nextSetBit(0); id >= 0; ) {
+            int next = regionVisibilityTracker.nextSetBit(id + 1);
+            if (!currentRegionIds.get(id)) {
+                invalidateRegionVisibility(id);
+            }
+            id = next;
+        }
+
+        // Active prefix slots are overwritten by the query shader. Reset only
+        // the CPU mapping, not the full maxRegions array.
+        for (int id = regionSlotOwners.nextSetBit(0); id >= 0; ) {
+            int next = regionSlotOwners.nextSetBit(id + 1);
+            regionSlots[id] = -1;
+            regionSlotOwners.clear(id);
+            id = next;
+        }
         for (int i = 0; i < visibleRegions; i++) {
             int regionId = regionMap[i] & 0xFFFF;
             if (regionId < regionSlots.length) {
                 regionSlots[regionId] = i;
+                regionSlotOwners.set(regionId);
             }
         }
     }
@@ -579,15 +603,21 @@ public class RenderPipeline {
             clearRegionVisibilitySlot(slot);
             regionSlots[regionId] = -1;
         }
+        regionSlotOwners.clear(regionId);
         regionVisibilityTracker.clear(regionId);
         regionVisibilityTracking.resetRegion(regionId);
     }
 
     private void invalidateAllVisibility() {
-        for (int i = 0; i < regionSlots.length; i++) {
-            if (regionVisibilityTracker.get(i) || regionSlots[i] >= 0) {
-                invalidateRegionVisibility(i);
-            }
+        for (int id = regionVisibilityTracker.nextSetBit(0); id >= 0; ) {
+            int next = regionVisibilityTracker.nextSetBit(id + 1);
+            invalidateRegionVisibility(id);
+            id = next;
+        }
+        for (int id = regionSlotOwners.nextSetBit(0); id >= 0; ) {
+            int next = regionSlotOwners.nextSetBit(id + 1);
+            invalidateRegionVisibility(id);
+            id = next;
         }
         prevRegionCount = 0;
     }

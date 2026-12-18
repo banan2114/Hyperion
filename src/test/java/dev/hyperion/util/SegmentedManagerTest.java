@@ -27,13 +27,14 @@ class SegmentedManagerTest {
         long a = manager.alloc(10);
         long b = manager.alloc(10);
         long c = manager.alloc(10);
+        // Expansion is in-place: release the adjacent block before growing.
+        manager.free(b);
         assertTrue(manager.expand(a, 5));
         assertEquals(15, manager.getSize(a));
-        manager.free(b);
         assertTrue(manager.expand(a, 5));
         assertEquals(20, manager.getSize(a));
         manager.free(c);
-        assertEquals(0, manager.getSize());
+        assertEquals(20, manager.getSize());
         manager.free(a);
         assertEquals(0, manager.getSize());
     }

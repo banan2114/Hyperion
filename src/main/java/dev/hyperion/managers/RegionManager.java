@@ -430,7 +430,9 @@ public class RegionManager {
     }
 
     public long getSectionBufferAddress() {
-        return this.sectionBuffer == null ? 0 : this.sectionBuffer.getDeviceAddress();
+        // The scene uniform is uploaded before the first dirty-region commit.
+        // Initialize the lazy buffer here so its address is never captured as 0.
+        return this.ensureSectionBuffer().getDeviceAddress();
     }
 
     public long regionIdToKey(int regionId) {
