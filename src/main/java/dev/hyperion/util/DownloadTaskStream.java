@@ -9,6 +9,8 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 
+import static org.lwjgl.opengl.GL44.GL_CLIENT_MAPPED_BUFFER_BARRIER_BIT;
+
 /** GPU-to-CPU downloads with explicit fence-based completion. */
 public class DownloadTaskStream {
     public interface IDownloadFinishedCallback {
@@ -45,7 +47,7 @@ public class DownloadTaskStream {
         this.device = device;
         this.maxPendingBatches = frames;
         allocator.setLimit(size);
-        buffer = device.createClientMappedBuffer(size);
+        buffer = device.createClientMappedBuffer(size, true);
         TickableManager.register(this);
     }
 
@@ -89,6 +91,9 @@ public class DownloadTaskStream {
         download.callback = callback;
         try {
             device.copyBuffer(source, buffer, offset, addr, size);
+            // Make GPU-written bytes visible to the CPU mapping before the
+            // completion fence is polled and the callback reads them.
+            device.barrier(GL_CLIENT_MAPPED_BUFFER_BARRIER_BIT);
         } catch (RuntimeException | Error e) {
             allocator.free(addr);
             download.callback = null;

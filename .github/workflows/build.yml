@@ -25,7 +25,19 @@ jobs:
           gradle-version: '8.10'
 
       - name: Build Hyperion
-        run: gradle clean build --no-daemon --console=plain --no-build-cache
+        run: |
+          set +e
+          gradle clean build --no-daemon --console=plain --no-build-cache > /tmp/hyperion-gradle.log 2>&1
+          status=$?
+          tail -200 /tmp/hyperion-gradle.log
+          exit $status
+
+      - name: Report Gradle errors
+        if: failure()
+        run: |
+          grep -E 'error:|FAILURE:|What went wrong|Execution failed|Caused by:' /tmp/hyperion-gradle.log | head -100 | while IFS= read -r line; do
+            echo "::error::$line"
+          done
 
       - name: Package mod jar
         run: |
