@@ -64,12 +64,7 @@ public class SodiumResultCompatibility {
     }
 
 
-    private static void copyQuad(long from, long too, boolean useSodiumVertexFormat) {
-        // Quads are 64 bytes big using HyperionCompactChunkVertex otherwise 80
-        // bytes using CompactChunkVertex. Both sizes are multiples of eight.
-        long quadSize = useSodiumVertexFormat ?
-                CompactChunkVertex.STRIDE * 4 :
-                HyperionCompactChunkVertex.STRIDE * 4;
+    private static void copyQuad(long from, long too, long quadSize) {
         MemoryUtil.memCopy(from, too, quadSize);
     }
 
@@ -79,26 +74,6 @@ public class SodiumResultCompatibility {
 
         long outPtr = MemoryUtil.memAddress(output.getDirectBuffer());
         //NOTE: mutates the input translucent geometry
-
-        var cameraPos = Minecraft.getInstance().gameRenderer.getMainCamera().getPosition();
-
-        float cpx = (float) (cameraPos.x - (result.render.getChunkX()<<4));
-        float cpy = (float) (cameraPos.y - (result.render.getChunkY()<<4));
-        float cpz = (float) (cameraPos.z - (result.render.getChunkZ()<<4));
-
-        {//Project the camera pos onto the bounding outline of the chunk (-8 -> 24 for each axis)
-            float len = (float) Math.sqrt(cpx*cpx + cpy*cpy + cpz*cpz);
-            cpx *= 1/len;
-            cpy *= 1/len;
-            cpz *= 1/len;
-
-            //The max range of the camera can be is like 32 blocks away so just use that
-            len = Math.min(len, 32);
-
-            cpx *= len;
-            cpy *= len;
-            cpz *= len;
-        }
 
         //Do translucent first
         var translucentData = result.meshes.get(DefaultTerrainRenderPasses.TRANSLUCENT);
@@ -125,6 +100,27 @@ public class SodiumResultCompatibility {
             offset += translucentBuffer.getLength() / (formatSize * 4);
 
         } else if (translucentData != null) {
+            var cameraPos = Minecraft.getInstance().gameRenderer.getMainCamera().getPosition();
+
+            float cpx = (float) (cameraPos.x - (result.render.getChunkX()<<4));
+            float cpy = (float) (cameraPos.y - (result.render.getChunkY()<<4));
+            float cpz = (float) (cameraPos.z - (result.render.getChunkZ()<<4));
+
+            {//Project the camera pos onto the bounding outline of the chunk (-8 -> 24 for each axis)
+                float len = (float) Math.sqrt(cpx*cpx + cpy*cpy + cpz*cpz);
+                cpx *= 1/len;
+                cpy *= 1/len;
+                cpz *= 1/len;
+
+                //The max range of the camera can be is like 32 blocks away so just use that
+                len = Math.min(len, 32);
+
+                cpx *= len;
+                cpy *= len;
+                cpz *= len;
+            }
+
+            long quadSize = (useSodiumVertexFormat ? CompactChunkVertex.STRIDE : HyperionCompactChunkVertex.STRIDE) * 4L;
             int quadCount = 0;
             for (int i = 0; i < 7; i++) {
                 var part = translucentCounts[i];
@@ -202,11 +198,13 @@ public class SodiumResultCompatibility {
                 throw new IllegalStateException();
             }
 
-            LongArrays.radixSort(sortingData, 0, quadCount);
+            if (quadCount > 1) {
+                LongArrays.radixSort(sortingData, 0, quadCount);
+            }
 
             for (int i = 0; i < quadCount; i++) {
                 long data = sortingData[i];
-                copyQuad(srcs[(int) (data&7)] + ((data>>3)&((1L<<29)-1))*4*formatSize, outPtr + ((quadCount-1)-i) * 4L * formatSize, useSodiumVertexFormat);
+                copyQuad(srcs[(int) (data&7)] + ((data>>3)&((1L<<29)-1))*4*formatSize, outPtr + ((quadCount-1)-i) * 4L * formatSize, quadSize);
             }
 
 
