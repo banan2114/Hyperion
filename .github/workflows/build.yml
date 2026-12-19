@@ -126,6 +126,7 @@ jobs:
                   "net/caffeinemc/mods/lithium/mixin/experimental/entity/item_entity_merging/ItemEntityMixin.class",
                   "net/caffeinemc/mods/lithium/fabric/mixin/experimental/entity/block_caching/fluid_pushing/EntityMixin.class",
                   "dev/hyperion/HyperionClient.class",
+                  "dev/hyperion/HyperionServer.class",
                   "dev/hyperion/mem/mixin/accessors/BitSetDVSAccess.class",
               }
               assert not required - names, f"missing JAR entries: {sorted(required - names)}"
@@ -150,6 +151,7 @@ jobs:
               metadata = json.loads(jar.read("fabric.mod.json"))
               assert metadata["custom"]["lithium:version"] == "0.15.4+mc1.21.1"
               assert metadata["entrypoints"]["main"] == ["net.caffeinemc.mods.lithium.fabric.LithiumFabricMod"]
+              assert metadata["entrypoints"]["server"] == ["dev.hyperion.HyperionServer"]
               assert "lithium.mixins.json" in metadata["mixins"]
               assert "lithium-fabric.mixins.json" in metadata["mixins"]
               assert metadata["environment"] == "*"

@@ -92,6 +92,13 @@ loom {
                 runDir("build/run/runtime-smoke")
             }
         }
+        named("server") {
+            runDir("build/run/dedicated-server")
+            if (project.hasProperty("runtimeSmoke")) {
+                args "nogui"
+                jvmArgs "-Dhyperion.runtime.smoke=true"
+            }
+        }
     }
 }
 
@@ -100,6 +107,16 @@ tasks.matching { it.name == "runClient" }.configureEach {
         dependsOn runtimeSmokeSourceSet.classesTaskName
         classpath runtimeSmokeSourceSet.output
         jvmArgs "-Xmx2G", "-Dhyperion.runtime.smoke=true"
+    }
+}
+
+// The dedicated-server smoke run deliberately excludes the client-only
+// Sodium artifact so the optional-dependency path is exercised for real.
+tasks.matching { it.name == "runServer" }.configureEach {
+    if (project.hasProperty("runtimeSmoke")) {
+        classpath = classpath.filter { file ->
+            !file.name.toLowerCase().contains("sodium")
+        }
     }
 }
 

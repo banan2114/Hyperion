@@ -23,6 +23,8 @@ class ServerCompatibilityResourcesTest {
         assertEquals("*", metadata.get("environment").getAsString());
         assertFalse(metadata.getAsJsonObject("depends").has("sodium"));
         assertEquals("=0.6.13", metadata.getAsJsonObject("suggests").get("sodium").getAsString());
+        assertEquals("dev.hyperion.HyperionServer", metadata.getAsJsonObject("entrypoints")
+                .getAsJsonArray("server").get(0).getAsString());
     }
 
     @Test

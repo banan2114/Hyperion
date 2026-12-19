@@ -23,6 +23,9 @@
   "entrypoints": {
     "main": [
       "net.caffeinemc.mods.lithium.fabric.LithiumFabricMod"
+    ],
+    "server": [
+      "dev.hyperion.HyperionServer"
     ]
   },
   "accessWidener": "hyperion.accesswidener",
