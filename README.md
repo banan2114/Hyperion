@@ -36,7 +36,7 @@
 |---|---|
 | Minecraft | 1.21 / 1.21.1 |
 | Fabric Loader | ≥ 0.15 |
-| Sodium | **ровно 0.6.13** |
+| Sodium | **ровно 0.6.13 на клиенте**; на dedicated server не требуется |
 | Java | 21 |
 | GPU (для слоя 1) | NVIDIA Turing+ со свежим драйвером |
 
@@ -94,8 +94,10 @@ Minecraft 1.21.1 уже встроен в Hyperion как source-port: stable и
 модули включены, но experimental package по умолчанию выключен
 (`mixin.experimental=false`), как в upstream. Отдельный официальный Lithium,
 Canary или Radium устанавливать не нужно и нельзя — они дублируют mixin-пакет.
-Настройки Lithium лежат в `config/lithium.properties`. Поддерживаются клиент
-и integrated server; dedicated server в эту сборку не входит.
+Настройки Lithium лежат в `config/lithium.properties`. Поддерживаются клиент,
+integrated server и dedicated server. На dedicated server GPU-рендер и
+client-only mixins не загружаются; Sodium не требуется. CI проверяет startup
+отдельного сервера без Sodium.
 
 ## Быстрый выход ✅ (порт FastQuit, MIT)
 
@@ -153,15 +155,15 @@ ImmediatelyFast; совместимые ресурс-паки объявляют
 
 ## Компаньоны и JVM-флаги
 
-Hyperion закрывает рендер, память, загрузку и stable-оптимизации Lithium —
-остальное лучше доставить отдельными модами (совместимы с нашими портами):
+Внешние companion-моды **не bundled** в этот JAR. Перед добавлением нужно
+отдельно проверить лицензию, версию Minecraft и конфликты конфигурации:
 
-| Мод | Что даёт | Статус |
-|-----|----------|--------|
-| **ModernFix** | старт/загрузка/память на модпаках | стабильный |
-| **Entity Culling** | асинхронный куллинг сущностей за стенами | альтернатива нашего LOS |
-| **C2ME** | параллельная генерация/загрузка чанков | **alpha** — с осторожностью |
-| **Moonrise** | чанк-система из Paper | на 1.21.1 только **beta** |
+| Мод | Что даёт | Текущий статус проверки |
+|-----|----------|-------------------------|
+| **ModernFix** | старт/загрузка/память на модпаках | LGPL-3.0-or-later; есть теги 1.21.1, конфигурация ещё не проверена |
+| **Entity Culling** | асинхронный куллинг сущностей за стенами | custom license с ограничением коммерческой выгоды; bundling не cleared |
+| **C2ME** | параллельная генерация/загрузка чанков | смешанная LGPL-3.0-only / All Rights Reserved; совместимый release не подтверждён |
+| **Moonrise** | чанк-система из Paper | GPL-3.0; current metadata targets `~26.4` and declares `breaks("c2me", "*")` |
 
 JVM-флаги для запуска (Aikar-style, Java 21):
 

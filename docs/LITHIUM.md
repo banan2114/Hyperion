@@ -48,8 +48,10 @@ upstream itself disables by default. User overrides are read from
 ## Scope and validation
 
 The client with the integrated server is covered by the runtime smoke test.
-Dedicated server support requires the server-safe mixin split and a separate
-dedicated-server runtime check before it can be claimed as validated.
+The dedicated-server smoke test also starts the real server without Sodium and
+checks that the server initializer runs with `sodiumLoaded=false` and without
+client-only class or mixin failures. The server-safe mixin split is therefore
+covered by CI; GPU rendering remains client-only.
 Experimental Lithium modules are packaged but disabled by default; enabling
 them requires dependency options and runtime validation rather than treating
 them as a stable fallback.

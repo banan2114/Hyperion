@@ -2,6 +2,7 @@ package dev.hyperion;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import net.fabricmc.api.DedicatedServerModInitializer;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -25,6 +26,25 @@ class ServerCompatibilityResourcesTest {
         assertEquals("=0.6.13", metadata.getAsJsonObject("suggests").get("sodium").getAsString());
         assertEquals("dev.hyperion.HyperionServer", metadata.getAsJsonObject("entrypoints")
                 .getAsJsonArray("server").get(0).getAsString());
+    }
+
+    @Test
+    void serverEntrypointUsesDedicatedServerContract() {
+        assertTrue(DedicatedServerModInitializer.class.isAssignableFrom(HyperionServer.class));
+    }
+
+    @Test
+    void lithiumClientOnlyMixinsAreIsolatedFromCommonMixins() throws IOException {
+        JsonObject lithium = readJson("/lithium.mixins.json");
+        Set<String> common = new java.util.HashSet<>();
+        lithium.getAsJsonArray("mixins").forEach(entry -> common.add(entry.getAsString()));
+        Set<String> client = new java.util.HashSet<>();
+        lithium.getAsJsonArray("client").forEach(entry -> client.add(entry.getAsString()));
+
+        assertTrue(client.containsAll(Set.of(
+                "chunk.entity_class_groups.ClientLevelMixin",
+                "debug.palette.ClientPacketListenerMixin")));
+        assertTrue(java.util.Collections.disjoint(common, client));
     }
 
     @Test
@@ -53,6 +73,18 @@ class ServerCompatibilityResourcesTest {
                 "net/caffeinemc/mods/sodium/client",
                 "net/irisshaders")) {
             assertFalse(bytecode.contains(forbidden), "common Hyperion class references " + forbidden);
+        }
+    }
+
+    @Test
+    void serverEntrypointHasNoClientReferences() throws IOException {
+        String bytecode = new String(readBytes("/dev/hyperion/HyperionServer.class"), StandardCharsets.ISO_8859_1);
+        for (String forbidden : Set.of(
+                "org/lwjgl",
+                "net/minecraft/client",
+                "net/caffeinemc/mods/sodium/client",
+                "net/irisshaders")) {
+            assertFalse(bytecode.contains(forbidden), "server entrypoint references " + forbidden);
         }
     }
 

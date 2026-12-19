@@ -11,6 +11,7 @@ require a Minecraft client and a real GPU/driver.
 | NVIDIA Turing or newer, Linux | GPU path is gated by the same extensions | **Fallback device buffer**; persistent sparse addressing is disabled by `Hyperion` | Fallback memory limit, chunk upload/drain, region eviction |
 | AMD/Intel/other GPU | Disabled; Frame Boost remains available | Not used by GPU terrain path | World loads without Hyperion renderer; Boost options still work |
 | macOS / OpenGL without required NVIDIA extensions | Disabled | Fallback only where the rest of the renderer supports it | Capability report lists every missing extension; no crash on world exit |
+| Dedicated server, Minecraft 1.21.1, Java 21, no Sodium | Not applicable; client renderer and client mixins are not loaded | Lithium common/server optimizations remain available | CI startup reaches `Done`, reports `sodiumLoaded=false`, and checks for client-only class/mixin failures |
 
 The capability report is printed at startup as `Hyperion capability report`.
 Each row must be checked independently: mesh shader, UBO unified memory, VB
