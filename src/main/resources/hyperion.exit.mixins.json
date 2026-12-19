@@ -1,18 +1,18 @@
 {
   "required": true,
-  "package": "dev.hyperion.exit",
+  "package": "dev.hyperion.exit.mixin",
   "compatibilityLevel": "JAVA_17",
   "plugin": "dev.hyperion.HyperionMixinPlugin",
   "mixins": [
-    "mixin.LevelStorageAccessMixin",
-    "mixin.LevelStorageSessionAccessor",
-    "mixin.LevelStorageSourceMixin",
-    "mixin.MinecraftAccessor",
-    "mixin.MinecraftMixin",
-    "mixin.MinecraftServerAccessor",
-    "mixin.MinecraftServerMixin",
-    "mixin.WorldListEntryMixin",
-    "mixin.WorldOpenFlowsMixin"
+    "LevelStorageAccessMixin",
+    "LevelStorageSessionAccessor",
+    "LevelStorageSourceMixin",
+    "MinecraftAccessor",
+    "MinecraftMixin",
+    "MinecraftServerAccessor",
+    "MinecraftServerMixin",
+    "WorldListEntryMixin",
+    "WorldOpenFlowsMixin"
   ],
   "injectors": {
     "defaultRequire": 1

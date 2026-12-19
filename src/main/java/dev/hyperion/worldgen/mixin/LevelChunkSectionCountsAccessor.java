@@ -1,4 +1,4 @@
-package dev.hyperion.worldgen;
+package dev.hyperion.worldgen.mixin;
 
 import net.minecraft.world.level.chunk.LevelChunkSection;
 import org.spongepowered.asm.mixin.Mixin;

@@ -1,7 +1,6 @@
 package dev.hyperion.worldgen.mixin;
 
 import dev.hyperion.worldgen.BlockCounterUtils;
-import dev.hyperion.worldgen.LevelChunkSectionCountsAccessor;
 import net.minecraft.world.level.StructureManager;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.ChunkAccess;
