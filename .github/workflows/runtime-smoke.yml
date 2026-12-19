@@ -27,10 +27,13 @@ jobs:
 
       - name: Dump mapped client shutdown bytecode
         run: |
+          gradle compileRuntimeSmokeJava --no-daemon --console=plain
           jars=$(find "$HOME/.gradle/caches" -type f -name '*.jar' -print)
           classpath=$(printf '%s' "$jars" | tr '\n' ':')
           javap -classpath "$classpath" -c -p net.minecraft.client.Minecraft > /tmp/hyperion-minecraft-javap.txt
-          grep -A90 -E 'public void (run|close|stop|destroy|disconnect)\(' /tmp/hyperion-minecraft-javap.txt | head -500
+          grep -A90 -E 'public void (run|close|stop|destroy|disconnect)\(' /tmp/hyperion-minecraft-javap.txt | head -500 | while IFS= read -r line; do
+            echo "::error::$line"
+          done
 
       - name: Install virtual display and Mesa
         run: |
