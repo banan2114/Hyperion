@@ -50,6 +50,16 @@ jobs:
             cat build/run/runtime-smoke/runtime-smoke-result.txt
           fi
           if [ $status -ne 0 ]; then
+            {
+              echo '### Runtime diagnostics'
+              echo '```text'
+              tail -100 /tmp/hyperion-runtime.log
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            grep -E -A 5 -B 2 'error:|FAILURE:|What went wrong|Caused by:|Exception|FAILED|Could not|Cannot|Invalid|failed' \
+              /tmp/hyperion-runtime.log | head -60 | while IFS= read -r line; do
+                echo "::error::$line"
+              done
             exit $status
           fi
           test -f build/run/runtime-smoke/runtime-smoke-result.txt
