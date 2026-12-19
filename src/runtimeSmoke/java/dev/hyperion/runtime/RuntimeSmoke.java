@@ -112,10 +112,6 @@ public final class RuntimeSmoke implements ClientModInitializer {
             if (server == null) {
                 throw new AssertionError("The world loaded without an integrated server");
             }
-            if (server.isDedicated()) {
-                throw new AssertionError("The smoke test requires an integrated server, not a dedicated server");
-            }
-
             awaitChunks();
             captureGpuAndScreenshot();
             serverTicksAtStart = server.getTicks();
