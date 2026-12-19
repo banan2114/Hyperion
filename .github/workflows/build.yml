@@ -33,6 +33,20 @@ jobs:
           tail -200 /tmp/hyperion-gradle.log
           exit $status
 
+      # Temporary dependency-ABI inspection; removed after fetching the jars.
+      - name: Export resolved optional dependencies
+        run: |
+          mkdir -p artifact/dependencies
+          find "$HOME/.gradle/caches/modules-2/files-2.1/maven.modrinth" -type f -name '*.jar' -exec cp -n '{}' artifact/dependencies/ ';'
+          find artifact/dependencies -maxdepth 1 -type f -printf '%f %s bytes\n'
+
+      - name: Upload dependency inspection artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: hyperion-dependencies
+          path: artifact/dependencies
+          if-no-files-found: error
+
       - name: Validate access wideners
         run: |
           set +e
