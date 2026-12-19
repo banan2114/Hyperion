@@ -278,6 +278,7 @@ public final class HyperionProfilerClient {
 
         if (completedEnabled) {
             requestedHyperionEnabled = false;
+            Hyperion.FORCE_DISABLE = true;
             stage = Stage.APPLY_DISABLED;
             reloadRequested = true;
             applyFrames = 0;
