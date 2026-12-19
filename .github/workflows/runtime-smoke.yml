@@ -32,21 +32,18 @@ jobs:
           classpath=$(printf '%s' "$jars" | tr '\n' ':')
           javap -classpath "$classpath" -c -p net.minecraft.client.renderer.RenderType > /tmp/hyperion-render-type-javap.txt 2> /tmp/hyperion-render-type-javap.err
           probe_status=$?
-          echo "::error::PROBE:status=$probe_status lines=$(wc -l < /tmp/hyperion-render-type-javap.txt) bytes=$(wc -c < /tmp/hyperion-render-type-javap.txt)"
-          cat /tmp/hyperion-render-type-javap.err
-          head -3 /tmp/hyperion-render-type-javap.txt | while IFS= read -r line; do echo "::error::PROBE_HEAD:$line"; done
-          tail -3 /tmp/hyperion-render-type-javap.txt | while IFS= read -r line; do echo "::error::PROBE_TAIL:$line"; done
           javap -classpath "$classpath" -p net.minecraft.client.renderer.RenderType > /tmp/hyperion-render-type-signatures.txt
           grep -E '^  (public|private|protected|static)' /tmp/hyperion-render-type-signatures.txt | grep -F ');' > /tmp/hyperion-render-type-methods.txt
-          echo "::error::PROBE_METHODS:$(wc -l < /tmp/hyperion-render-type-methods.txt)"
+          summary="status=$probe_status methods=$(wc -l < /tmp/hyperion-render-type-methods.txt)"
           for name in 'lambda$static$17' 'lambda$static$18' 'lambda$static$19' 'lambda$static$20' 'lambda$static$21' 'lambda$static$22' 'text(' 'textIntensity(' 'textPolygonOffset(' 'textIntensityPolygonOffset(' 'textSeeThrough(' 'textIntensitySeeThrough('; do
-            matches=$(grep -F "$name" /tmp/hyperion-render-type-signatures.txt | head -1 || true)
-            if [ -n "$matches" ]; then
-              echo "::error::CHECK:$name:PRESENT:$matches"
+            if grep -qF "$name" /tmp/hyperion-render-type-signatures.txt; then
+              state=present
             else
-              echo "::error::CHECK:$name:MISSING"
+              state=missing
             fi
+            summary="$summary $name=$state"
           done
+          echo "::error::CHECK:$summary"
 
       - name: Install virtual display and Mesa
         run: |
