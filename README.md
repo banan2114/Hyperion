@@ -90,8 +90,9 @@
 
 Конфиг (`config/hyperion-config.json`): `skip_spawn_chunks`, `compact_fast_map`.
 Совместимо с настоящими FerriteCore/Ksyxis и ModernFix. Lithium 0.15.4 для
-Minecraft 1.21.1 уже встроен в Hyperion как source-port: stable-модули
-включены, experimental-модули исключены. Отдельный официальный Lithium,
+Minecraft 1.21.1 уже встроен в Hyperion как source-port: stable и experimental
+модули включены, но experimental package по умолчанию выключен
+(`mixin.experimental=false`), как в upstream. Отдельный официальный Lithium,
 Canary или Radium устанавливать не нужно и нельзя — они дублируют mixin-пакет.
 Настройки Lithium лежат в `config/lithium.properties`. Поддерживаются клиент
 и integrated server; dedicated server в эту сборку не входит.

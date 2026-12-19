@@ -13,8 +13,8 @@
 
 ## Что включено
 
-Портированы stable common и Fabric mixin-пакеты, их `package-info`
-annotations, ServiceLoader-провайдеры и access-widener directives.
+Портированы stable и experimental common/Fabric mixin-пакеты, их
+`package-info` annotations, ServiceLoader-провайдеры и access-widener directives.
 Experimental-модули и их mixin-записи не включены.
 
 Generated resources:

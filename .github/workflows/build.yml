@@ -128,9 +128,18 @@ jobs:
               fabric = json.loads(jar.read("lithium-fabric.mixins.json"))
               common_entries = common.get("mixins", []) + common.get("client", []) + common.get("server", [])
               fabric_entries = fabric.get("mixins", []) + fabric.get("client", []) + fabric.get("server", [])
-              assert len(common_entries) == 230, len(common_entries)
-              assert len(fabric_entries) == 6, len(fabric_entries)
-              assert not any("experimental" in entry for entry in common_entries + fabric_entries)
+              assert len(common_entries) == 236, len(common_entries)
+              assert len(fabric_entries) == 7, len(fabric_entries)
+              expected_experimental = {
+                  "experimental.entity.block_caching.EntityMixin",
+                  "experimental.entity.block_caching.block_support.EntityMixin",
+                  "experimental.entity.block_caching.block_touching.EntityMixin",
+                  "experimental.entity.block_caching.fire_lava_touching.EntityMixin",
+                  "experimental.entity.block_caching.suffocation.EntityMixin",
+                  "experimental.entity.item_entity_merging.ItemEntityMixin",
+                  "experimental.entity.block_caching.fluid_pushing.EntityMixin",
+              }
+              assert expected_experimental <= set(common_entries + fabric_entries)
 
               metadata = json.loads(jar.read("fabric.mod.json"))
               assert metadata["custom"]["lithium:version"] == "0.15.4+mc1.21.1"
