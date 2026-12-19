@@ -36,8 +36,11 @@ jobs:
           cat /tmp/hyperion-render-type-javap.err
           head -3 /tmp/hyperion-render-type-javap.txt | while IFS= read -r line; do echo "::error::PROBE_HEAD:$line"; done
           tail -3 /tmp/hyperion-render-type-javap.txt | while IFS= read -r line; do echo "::error::PROBE_TAIL:$line"; done
-          grep -E '^  ' /tmp/hyperion-render-type-javap.txt | grep -F ');' | grep -E 'RenderType|lambda' | while IFS= read -r line; do
-            echo "::error::RENDER_TYPE:$line"
+          javap -classpath "$classpath" -p net.minecraft.client.renderer.RenderType > /tmp/hyperion-render-type-signatures.txt
+          grep -E '^  (public|private|protected|static)' /tmp/hyperion-render-type-signatures.txt | grep -F ');' > /tmp/hyperion-render-type-methods.txt
+          echo "::error::PROBE_METHODS:$(wc -l < /tmp/hyperion-render-type-methods.txt)"
+          base64 -w0 /tmp/hyperion-render-type-methods.txt | fold -w 400 | while IFS= read -r chunk; do
+            echo "::error::SIGNATURES:$chunk"
           done
 
       - name: Install virtual display and Mesa
@@ -96,6 +99,8 @@ jobs:
           cp /tmp/hyperion-glxinfo.log artifact/runtime-smoke/glxinfo.log
           if [ -f /tmp/hyperion-render-type-javap.txt ]; then
             cp /tmp/hyperion-render-type-javap.txt artifact/runtime-smoke/render-type-javap.txt
+            cp /tmp/hyperion-render-type-signatures.txt artifact/runtime-smoke/render-type-signatures.txt 2>/dev/null || true
+            cp /tmp/hyperion-render-type-methods.txt artifact/runtime-smoke/render-type-methods.txt 2>/dev/null || true
           fi
           run_dir=build/run/runtime-smoke
           if [ -d "$run_dir" ]; then
