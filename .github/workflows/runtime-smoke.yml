@@ -25,25 +25,6 @@ jobs:
         with:
           gradle-version: '8.10'
 
-      - name: Dump mapped client shutdown bytecode
-        run: |
-          gradle compileRuntimeSmokeJava --no-daemon --console=plain
-          jars=$(find "$HOME/.gradle/caches" -type f -name '*.jar' -print)
-          classpath=$(printf '%s' "$jars" | tr '\n' ':')
-          javap -classpath "$classpath" -c -p net.minecraft.client.Minecraft > /tmp/hyperion-minecraft-javap.txt
-          python3 - <<'PY'
-          import re
-          lines = open('/tmp/hyperion-minecraft-javap.txt').read().splitlines()
-          selected = [line for line in lines if re.search(
-              r'public void (?:run|close|stop|destroy|disconnect)\(|'
-              r'Method .*\b(?:close|stop|destroy|disconnect|runTick):|'
-              r'Field (?:running|singleplayerServer):', line)]
-          open('/tmp/hyperion-minecraft-shutdown.txt', 'w').write('\n'.join(selected))
-          PY
-          base64 -w0 /tmp/hyperion-minecraft-shutdown.txt | fold -w 3000 | while IFS= read -r chunk; do
-            echo "::error::JAVAP:$chunk"
-          done
-
       - name: Install virtual display and Mesa
         run: |
           sudo apt-get update
@@ -98,12 +79,6 @@ jobs:
           mkdir -p artifact/runtime-smoke
           cp /tmp/hyperion-runtime.log artifact/runtime-smoke/gradle.log
           cp /tmp/hyperion-glxinfo.log artifact/runtime-smoke/glxinfo.log
-          if [ -f /tmp/hyperion-minecraft-javap.txt ]; then
-            cp /tmp/hyperion-minecraft-javap.txt artifact/runtime-smoke/minecraft-javap.txt
-          fi
-          if [ -f /tmp/hyperion-minecraft-shutdown.txt ]; then
-            cp /tmp/hyperion-minecraft-shutdown.txt artifact/runtime-smoke/minecraft-shutdown.txt
-          fi
           run_dir=build/run/runtime-smoke
           if [ -d "$run_dir" ]; then
             for file in runtime-smoke-result.txt runtime-smoke-summary.txt runtime-smoke-frames.csv; do
