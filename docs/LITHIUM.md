@@ -15,16 +15,18 @@
 
 Портированы stable и experimental common/Fabric mixin-пакеты, их
 `package-info` annotations, ServiceLoader-провайдеры и access-widener directives.
-Experimental-модули и их mixin-записи не включены.
+Experimental-модули и их mixin-записи включены, но `mixin.experimental`
+по умолчанию равно `false`; для включения также нужны их dependencies.
 
 Generated resources:
 
-- `assets/lithium/lithium-mixin-config-default.properties` — 141 stable rule;
+- `assets/lithium/lithium-mixin-config-default.properties` — 150 rules
+  (141 stable + 9 experimental);
 - `assets/lithium/lithium-mixin-config-dependencies.properties` — dependencies
-  между оставшимися rules.
+  между rules.
 
 Files are generated from the upstream configuration specification for this
-pinned release. Upstream defaults are preserved, including stable options that
+pinned release. Upstream defaults are preserved, including options that
 upstream itself disables by default. User overrides are read from
 `config/lithium.properties`.
 
@@ -45,12 +47,15 @@ upstream itself disables by default. User overrides are read from
 
 ## Scope and validation
 
-Supported scope is the Minecraft client with the integrated server. Dedicated
-server support is not claimed. Experimental Lithium modules are intentionally
-not a fallback or partial compatibility port.
+The client with the integrated server is covered by the runtime smoke test.
+Dedicated server support requires the server-safe mixin split and a separate
+dedicated-server runtime check before it can be claimed as validated.
+Experimental Lithium modules are packaged but disabled by default; enabling
+them requires dependency options and runtime validation rather than treating
+them as a stable fallback.
 
 CI compiles and tests the integrated source set, then inspects the packaged
-JAR for the stable Lithium classes/resources, filtered mixin configs, service
-providers, access-widener directives, and the split shape accessor. Runtime/FPS
-validation on a real Minecraft client is still required; a successful JAR build
-or artifact check is not a runtime or FPS result.
+JAR for the stable and experimental Lithium classes/resources, mixin configs,
+service providers, access-widener directives, and the split shape accessor.
+Runtime/FPS validation on a real Minecraft client is still required; a
+successful JAR build or artifact check is not a runtime or FPS result.

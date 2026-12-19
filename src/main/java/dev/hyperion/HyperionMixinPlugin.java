@@ -2,6 +2,7 @@ package dev.hyperion;
 
 import dev.hyperion.exit.Synchronized;
 import dev.hyperion.mem.util.Constants;
+import net.fabricmc.api.EnvType;
 import net.fabricmc.loader.api.FabricLoader;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.tree.AbstractInsnNode;
@@ -55,6 +56,20 @@ public class HyperionMixinPlugin implements IMixinConfigPlugin {
 
     @Override
     public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
+        // The dedicated server must never resolve client renderer classes, even
+        // if a third-party mixin config lists them in the common section.
+        if (isServer() && (mixinClassName.startsWith("dev.hyperion.exit.")
+                || mixinClassName.startsWith("dev.hyperion.ui.")
+                || isClientRenderingMixin(mixinClassName))) {
+            return false;
+        }
+        // Sodium is an optional client dependency now. Keep the common
+        // memory/worldgen/loading ports usable without it, but do not resolve
+        // Sodium renderer targets when it is absent.
+        if (isClientRenderingMixin(mixinClassName)
+                && !FabricLoader.getInstance().isModLoaded("sodium")) {
+            return false;
+        }
         if (mixinClassName.startsWith("dev.hyperion.mem.")) {
             return !FabricLoader.getInstance().isModLoaded("ferritecore");
         }
@@ -80,6 +95,9 @@ public class HyperionMixinPlugin implements IMixinConfigPlugin {
             return !FabricLoader.getInstance().isModLoaded("ksyxis");
         }
         if (mixinClassName.startsWith("dev.hyperion.ui.")) {
+            if (!FabricLoader.getInstance().isModLoaded("sodium")) {
+                return false;
+            }
             // Порт ImmediatelyFast: отключаем при установленном оригинале
             if (FabricLoader.getInstance().isModLoaded("immediatelyfast")) {
                 return false;
@@ -121,6 +139,16 @@ public class HyperionMixinPlugin implements IMixinConfigPlugin {
             return true;
         }
         return true;
+    }
+
+    private static boolean isServer() {
+        return FabricLoader.getInstance().getEnvironmentType() == EnvType.SERVER;
+    }
+
+    private static boolean isClientRenderingMixin(String mixinClassName) {
+        return mixinClassName.startsWith("dev.hyperion.mixin.boost.")
+                || mixinClassName.startsWith("dev.hyperion.mixin.minecraft.")
+                || mixinClassName.startsWith("dev.hyperion.mixin.sodium.");
     }
 
     @Override

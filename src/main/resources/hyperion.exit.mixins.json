@@ -3,7 +3,11 @@
   "package": "dev.hyperion.exit.mixin",
   "compatibilityLevel": "JAVA_17",
   "plugin": "dev.hyperion.HyperionMixinPlugin",
-  "mixins": [
+  "mixins": [],
+  "injectors": {
+    "defaultRequire": 1
+  },
+  "client": [
     "LevelStorageAccessMixin",
     "LevelStorageSessionAccessor",
     "LevelStorageSourceMixin",
@@ -13,8 +17,5 @@
     "MinecraftServerMixin",
     "WorldListEntryMixin",
     "WorldOpenFlowsMixin"
-  ],
-  "injectors": {
-    "defaultRequire": 1
-  }
+  ]
 }

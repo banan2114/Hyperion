@@ -118,11 +118,17 @@ jobs:
                   "net/caffeinemc/mods/lithium/common/LithiumMod.class",
                   "net/caffeinemc/mods/lithium/fabric/LithiumFabricMod.class",
                   "net/caffeinemc/mods/lithium/mixin/minimal_nonvanilla/collisions/empty_space/BitSetDiscreteVoxelShapeAccessor.class",
+                  "net/caffeinemc/mods/lithium/mixin/experimental/entity/block_caching/EntityMixin.class",
+                  "net/caffeinemc/mods/lithium/mixin/experimental/entity/block_caching/block_support/EntityMixin.class",
+                  "net/caffeinemc/mods/lithium/mixin/experimental/entity/block_caching/block_touching/EntityMixin.class",
+                  "net/caffeinemc/mods/lithium/mixin/experimental/entity/block_caching/fire_lava_touching/EntityMixin.class",
+                  "net/caffeinemc/mods/lithium/mixin/experimental/entity/block_caching/suffocation/EntityMixin.class",
+                  "net/caffeinemc/mods/lithium/mixin/experimental/entity/item_entity_merging/ItemEntityMixin.class",
+                  "net/caffeinemc/mods/lithium/fabric/mixin/experimental/entity/block_caching/fluid_pushing/EntityMixin.class",
+                  "dev/hyperion/HyperionClient.class",
                   "dev/hyperion/mem/mixin/accessors/BitSetDVSAccess.class",
               }
               assert not required - names, f"missing JAR entries: {sorted(required - names)}"
-              experimental = sorted(name for name in names if "/experimental/" in name)
-              assert not experimental, f"experimental classes packaged: {experimental}"
 
               common = json.loads(jar.read("lithium.mixins.json"))
               fabric = json.loads(jar.read("lithium-fabric.mixins.json"))
@@ -146,6 +152,19 @@ jobs:
               assert metadata["entrypoints"]["main"] == ["net.caffeinemc.mods.lithium.fabric.LithiumFabricMod"]
               assert "lithium.mixins.json" in metadata["mixins"]
               assert "lithium-fabric.mixins.json" in metadata["mixins"]
+              assert metadata["environment"] == "*"
+              assert "sodium" not in metadata["depends"]
+              assert metadata["suggests"]["sodium"] == "=0.6.13"
+              general = json.loads(jar.read("hyperion.mixins.json"))
+              assert general["mixins"] == [
+                  "loading.MinecraftServerLoadingMixin",
+                  "loading.ServerLevelLoadingMixin",
+              ]
+              assert general["client"]
+              for config_name in ("hyperion.ui.mixins.json", "hyperion.exit.mixins.json"):
+                  config = json.loads(jar.read(config_name))
+                  assert not config["mixins"], config_name
+                  assert config["client"], config_name
 
               services = {
                   "net.caffeinemc.mods.lithium.common.services.PlatformMappingInformation": "net.caffeinemc.mods.lithium.fabric.FabricMappingInformation",
@@ -173,7 +192,7 @@ jobs:
               assert dev_jar_path.is_file(), f"missing development mod: {dev_jar_path}"
               with zipfile.ZipFile(dev_jar_path) as dev_jar:
                   assert b"getStorage" in dev_jar.read("dev/hyperion/mem/mixin/accessors/BitSetDVSAccess.class")
-              print(f"Packaged JAR OK: {len(names)} entries, 230 common + 6 Fabric mixin entries, {len(source_lithium_directives)} Lithium AW directives; {len(packaged_directives)} remapped directives")
+              print(f"Packaged JAR OK: {len(names)} entries, 236 common + 7 Fabric mixin entries, {len(source_lithium_directives)} Lithium AW directives; {len(packaged_directives)} remapped directives")
 
           result_files = sorted(Path("build/test-results/test").glob("TEST-*.xml"))
           assert result_files, "no JUnit XML results found"
