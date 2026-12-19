@@ -1,0 +1,52 @@
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Git tag for the release
+        required: true
+        default: v1.6.0
+      target:
+        description: Commit or branch to build and tag
+        required: true
+        default: main
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout release target
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.target }}
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10'
+
+      - name: Build and verify mod jar
+        run: |
+          gradle clean build --no-daemon --console=plain
+          test -f build/libs/hyperion-1.6.0.jar
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag }}
+          RELEASE_TARGET: ${{ inputs.target }}
+        run: |
+          gh release create "$RELEASE_TAG" build/libs/hyperion-1.6.0.jar \
+            --target "$RELEASE_TARGET" \
+            --title "Hyperion ${RELEASE_TAG#v}" \
+            --notes "Hyperion ${RELEASE_TAG#v} for Minecraft 1.21.1." \
+            --latest
