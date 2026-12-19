@@ -44,6 +44,8 @@ jobs:
             summary="$summary $name=$state"
           done
           echo "::error::CHECK:$summary"
+          resource_methods=$(grep -F 'ResourceLocation' /tmp/hyperion-render-type-signatures.txt | sed 's/(.*//' | awk '{print $NF}' | tr '\n' ' ')
+          echo "::error::RESOURCE_METHODS:$resource_methods"
 
       - name: Install virtual display and Mesa
         run: |
