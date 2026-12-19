@@ -3,6 +3,7 @@ package dev.hyperion.ui.mixin.accessors;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.renderer.MultiBufferSource;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Mutable;
 import org.spongepowered.asm.mixin.gen.Accessor;
 
 /**
@@ -16,5 +17,6 @@ public interface GuiGraphicsAccessor {
     MultiBufferSource.BufferSource getBufferSource();
 
     @Accessor("bufferSource")
+    @Mutable
     void setBufferSource(MultiBufferSource.BufferSource bufferSource);
 }
