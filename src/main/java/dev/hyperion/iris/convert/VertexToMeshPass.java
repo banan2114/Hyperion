@@ -483,7 +483,7 @@ public final class VertexToMeshPass {
         List<Statement> statements = mainBody.getStatements();
         int at = -1;
         for (int i = 0; i < statements.size(); i++) {
-            if (print(statements.get(i)).replace(" ", "").equals("_vert_init();")) {
+            if (print(statements.get(i)).replaceAll("\\s+", "").equals("_vert_init();")) {
                 if (at >= 0) {
                     throw new UnsupportedPackException("Iris vertex shader calls _vert_init() more than once");
                 }
