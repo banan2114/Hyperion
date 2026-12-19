@@ -4,7 +4,8 @@
   "package": "dev.hyperion.runtime.mixin",
   "compatibilityLevel": "JAVA_21",
   "client": [
-    "RuntimeSmokeMixin"
+    "RuntimeSmokeMixin",
+    "RuntimeSmokeFastQuitMixin"
   ],
   "injectors": {
     "defaultRequire": 1

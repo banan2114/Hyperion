@@ -14,6 +14,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import com.mojang.blaze3d.platform.NativeImage;
 import dev.hyperion.Hyperion;
+import dev.hyperion.exit.FastQuit;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.CloudStatus;
@@ -29,7 +30,6 @@ import net.minecraft.client.gui.screens.GenericMessageScreen;
 import net.minecraft.client.gui.screens.LevelLoadingScreen;
 import net.minecraft.client.gui.screens.ReceivingLevelScreen;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.gui.screens.worldselection.CreateWorldScreen;
 import net.minecraft.client.gui.screens.worldselection.WorldCreationUiState;
 import net.minecraft.client.tutorial.TutorialSteps;
@@ -68,6 +68,13 @@ public final class RuntimeSmoke implements ClientModInitializer {
     private String gpuVersion = "unknown";
     private Path screenshot;
 
+    private static final Object FAST_QUIT_MONITOR = new Object();
+    private static MinecraftServer fastQuitServer;
+    private static boolean fastQuitExitStarted;
+    private static boolean fastQuitExitReturned;
+    private static boolean fastQuitWasSaving;
+    private static boolean fastQuitShutdownAtReturn;
+
     @Override
     public void onInitializeClient() {
         if (!Boolean.getBoolean(ENABLED_PROPERTY)) {
@@ -97,6 +104,33 @@ public final class RuntimeSmoke implements ClientModInitializer {
     public static void onFrameEnd() {
         if (instance != null) {
             RuntimeSmokeThreading.onFrameEnd();
+        }
+    }
+
+    /** Test-only observation of FastQuit's shutdown wait. */
+    public static void onFastQuitExitStart() {
+        RuntimeSmoke smoke = instance;
+        if (smoke == null || smoke.server == null) {
+            return;
+        }
+        synchronized (FAST_QUIT_MONITOR) {
+            if (fastQuitServer == null) {
+                fastQuitServer = smoke.server;
+                fastQuitWasSaving = FastQuit.savingWorlds.containsKey(smoke.server)
+                        && !smoke.server.isShutdown();
+                fastQuitExitStarted = true;
+            }
+        }
+    }
+
+    /** Test-only observation of FastQuit's shutdown wait. */
+    public static void onFastQuitExitEnd() {
+        synchronized (FAST_QUIT_MONITOR) {
+            if (fastQuitServer != null && !fastQuitExitReturned) {
+                fastQuitShutdownAtReturn = fastQuitServer.isShutdown();
+                fastQuitExitReturned = true;
+                FAST_QUIT_MONITOR.notifyAll();
+            }
         }
     }
 
@@ -291,17 +325,22 @@ public final class RuntimeSmoke implements ClientModInitializer {
                 client.disconnect(new GenericMessageScreen(Component.translatable("menu.savingLevel")));
             }
         });
+
+        // Stop while FastQuit can still have a world saving in the background.
+        onClient(client -> client.stop());
+
         long deadline = System.nanoTime() + WORLD_TIMEOUT_NANOS;
-        while (true) {
-            boolean closed = computeOnClient(client -> client.level == null && server.isShutdown());
-            if (closed) {
-                onClient(client -> client.setScreen(new TitleScreen()));
-                return;
+        synchronized (FAST_QUIT_MONITOR) {
+            while (!fastQuitExitReturned && System.nanoTime() < deadline) {
+                FAST_QUIT_MONITOR.wait(100);
             }
-            if (System.nanoTime() >= deadline) {
-                throw new AssertionError("Timed out closing the integrated server");
-            }
-            RuntimeSmokeThreading.waitFrames(1);
+        }
+        if (!fastQuitExitStarted || !fastQuitWasSaving || !fastQuitExitReturned
+                || !fastQuitShutdownAtReturn) {
+            throw new AssertionError("FastQuit shutdown wait was not verified: started="
+                    + fastQuitExitStarted + ", saving=" + fastQuitWasSaving
+                    + ", returned=" + fastQuitExitReturned
+                    + ", shutdownAtReturn=" + fastQuitShutdownAtReturn);
         }
     }
 
