@@ -39,8 +39,13 @@ jobs:
           javap -classpath "$classpath" -p net.minecraft.client.renderer.RenderType > /tmp/hyperion-render-type-signatures.txt
           grep -E '^  (public|private|protected|static)' /tmp/hyperion-render-type-signatures.txt | grep -F ');' > /tmp/hyperion-render-type-methods.txt
           echo "::error::PROBE_METHODS:$(wc -l < /tmp/hyperion-render-type-methods.txt)"
-          base64 -w0 /tmp/hyperion-render-type-methods.txt | fold -w 400 | while IFS= read -r chunk; do
-            echo "::error::SIGNATURES:$chunk"
+          for name in 'lambda$static$17' 'lambda$static$18' 'lambda$static$19' 'lambda$static$20' 'lambda$static$21' 'lambda$static$22' 'text(' 'textIntensity(' 'textPolygonOffset(' 'textIntensityPolygonOffset(' 'textSeeThrough(' 'textIntensitySeeThrough('; do
+            matches=$(grep -F "$name" /tmp/hyperion-render-type-signatures.txt | head -1 || true)
+            if [ -n "$matches" ]; then
+              echo "::error::CHECK:$name:PRESENT:$matches"
+            else
+              echo "::error::CHECK:$name:MISSING"
+            fi
           done
 
       - name: Install virtual display and Mesa
