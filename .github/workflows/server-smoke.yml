@@ -28,6 +28,12 @@ jobs:
       - name: Run dedicated server without Sodium
         run: |
           set +e
+          report_failure() {
+            grep -E -m 30 'FAILURE:|What went wrong|Exception|Error|ERROR|NoClassDefFoundError|ClassNotFoundException|Could not|failed|Failed|Server did not|sodiumLoaded|Client-only' /tmp/hyperion-server.log | while IFS= read -r line; do
+              line=$(printf '%s' "$line" | tr '\r\n' '  ' | sed 's/%/%25/g')
+              printf '::error::%s\n' "$line"
+            done
+          }
           mkdir -p build/run/dedicated-server
           printf 'eula=true\n' > build/run/dedicated-server/eula.txt
           printf 'online-mode=false\nsync-chunk-writes=false\n' > build/run/dedicated-server/server.properties
@@ -39,17 +45,21 @@ jobs:
           echo "Dedicated server Gradle exit status: $status"
           if ! grep -q 'Done (' /tmp/hyperion-server.log; then
             echo 'Server did not reach Done (startup failed)'
+            report_failure
             exit 1
           fi
           if ! grep -Eq 'Hyperion server initializer:.*sodiumLoaded=false' /tmp/hyperion-server.log; then
             echo 'Hyperion server initializer did not confirm sodiumLoaded=false'
+            report_failure
             exit 1
           fi
           if grep -Eq 'NoClassDefFoundError|ClassNotFoundException|Failed to apply mixin|Mixin apply failed|Exception in thread "Server thread"|Could not find or load main class' /tmp/hyperion-server.log; then
             echo 'Client-only class or mixin failure detected'
+            report_failure
             exit 1
           fi
           if [ "$status" -ne 0 ] && [ "$status" -ne 124 ] && [ "$status" -ne 130 ] && [ "$status" -ne 137 ]; then
+            report_failure
             exit "$status"
           fi
           echo 'Dedicated server startup without Sodium: PASS'
