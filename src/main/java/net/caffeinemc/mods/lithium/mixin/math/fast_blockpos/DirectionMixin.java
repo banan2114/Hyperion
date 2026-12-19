@@ -8,10 +8,6 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * The vector of each Direction is usually stored inside another object, which introduces indirection and makes things
- * harder for the JVM to optimize. This patch simply hoists the offset fields to the Direction enum itself.
- */
 @Mixin(Direction.class)
 public class DirectionMixin {
     private int offsetX, offsetY, offsetZ;

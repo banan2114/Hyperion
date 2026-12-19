@@ -17,10 +17,6 @@ import dev.hyperion.ui.core.BatchableBufferSource;
 import java.util.SequencedMap;
 import java.util.Set;
 
-/**
- * Порт ImmediatelyFast: буфер-источник HUD-батчинга — группирует слои по
- * состоянию освещения (предметы) и перенаправляет overlay-слои.
- */
 public class HudBatchingBufferSource extends BatchableBufferSource {
 
     private final Object2ObjectMap<ReferenceObjectPair<RenderType, LightingState>, RenderType> lightingRenderLayers = new Object2ObjectOpenHashMap<>();

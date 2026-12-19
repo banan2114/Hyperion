@@ -18,14 +18,8 @@ import java.util.function.Supplier;
 
 public class ProjectileEntityClassGroup {
 
-    /**
-     * Projectiles that do not override {@link net.minecraft.world.entity.projectile.Projectile#canHitEntity(Entity)} or only do so to restrict the set of hittable entities
-     */
     @SuppressWarnings("JavadocReference")
     public static final EntityClassGroup OPTIMIZED_PROJECTILES;
-    /**
-     * Projectiles that override {@link Entity#canBeHitByProjectile()} or override {@link Entity#isPickable()} in a way that makes them hittable by projectiles.
-     */
     public static final EntityClassGroup CAN_MAYBE_BE_HIT_BY_OPTIMIZED_PROJECTILE;
 
 

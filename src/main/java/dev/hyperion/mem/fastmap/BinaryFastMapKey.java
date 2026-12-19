@@ -4,10 +4,6 @@ import com.google.common.base.Preconditions;
 import net.minecraft.util.Mth;
 import net.minecraft.world.level.block.state.properties.Property;
 
-/**
- * A bitmask-based implementation of a FastMapKey. This reduces the density of data in the value matrix, but allows
- * accessing values with only some bitwise operations, which are much faster than integer division
- */
 public class BinaryFastMapKey<T extends Comparable<T>> extends FastMapKey<T> {
     private final byte firstBitInValue;
     private final byte firstBitAfterValue;

@@ -394,11 +394,6 @@ public class RegionManager {
         return this.idProvider.maxIndex();
     }
 
-    /**
-     * Returns the next existing region id at or after {@code fromId}, or -1.
-     * Render loops use this instead of scanning every empty id below the
-     * allocator's high-water mark.
-     */
     public int nextActiveRegionId(int fromId) {
         return this.activeRegionIds.nextSetBit(Math.max(0, fromId));
     }

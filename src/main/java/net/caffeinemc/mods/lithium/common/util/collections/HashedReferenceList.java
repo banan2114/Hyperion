@@ -7,10 +7,6 @@ import org.jetbrains.annotations.NotNull;
 
 import java.util.*;
 
-/**
- * Wraps a {@link List} with a hash table which provides O(1) lookups for {@link Collection#contains(Object)}. The type
- * contained by this list must use reference-equality semantics.
- */
 @SuppressWarnings("SuspiciousMethodCalls")
 public class HashedReferenceList<T> implements List<T> {
     private final ReferenceArrayList<T> list;

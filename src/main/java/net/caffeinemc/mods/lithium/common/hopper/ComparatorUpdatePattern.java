@@ -2,24 +2,6 @@ package net.caffeinemc.mods.lithium.common.hopper;
 
 import net.minecraft.world.level.block.entity.BlockEntity;
 
-/**
- * Pattern of comparator updates that the given inventory is sending when a hopper
- * unsuccessfully attempts to take items from it. This pattern is independent from
- * the hopper, given that it fails to take items.
- * Background: A hopper trying to take items will take one item out of each slot and
- * put it back right after. Some types of inventories will send comparator updates
- * every time a hopper does that. Multiple consecutive comparator updates
- * are not distinguishable from a single one and can therefore be omitted.
- *
- * A hopper failing to take items can be predicted by testing whether the inventory
- * modification counter {@link LithiumStackList} of the hopper or the inventory above
- * have changed since just before the previous attempt to take items.
- *
- * Decrementing and immediately incrementing the signal strength of an inventory
- * cannot be distinguished from setting the signal strength to 0 temporarily.
- *
- * @author 2No2Name
- */
 public enum ComparatorUpdatePattern {
     NO_UPDATE {
     //example: empty inventory, inventory that does not send comparator updates on hopper pull attempt

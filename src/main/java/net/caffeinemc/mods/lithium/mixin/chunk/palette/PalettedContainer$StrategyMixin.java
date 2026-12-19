@@ -33,11 +33,6 @@ public abstract class PalettedContainer$StrategyMixin {
     @Final
     static Palette.Factory GLOBAL_PALETTE_FACTORY;
 
-    /*
-     * @reason Replace the hash palette from vanilla with our own and change the threshold for usage to only 3 bits,
-     * as our implementation performs better at smaller key ranges.
-     * @author JellySquid, 2No2Name (avoid DataProvider duplication, use hash palette for 3 bit biomes)
-     */
     static {
         Palette.Factory idListFactory = GLOBAL_PALETTE_FACTORY;
 

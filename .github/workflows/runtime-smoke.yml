@@ -50,6 +50,10 @@ jobs:
             cat build/run/runtime-smoke/runtime-smoke-result.txt
           fi
           if [ $status -ne 0 ]; then
+            grep -E -m 30 'FAILURE:|What went wrong|Exception|Error|ERROR|NoClassDefFoundError|ClassNotFoundException|Could not|failed|Failed' /tmp/hyperion-runtime.log | while IFS= read -r line; do
+              line=$(printf '%s' "$line" | tr '\r\n' '  ' | sed 's/%/%25/g')
+              printf '::error::%s\n' "$line"
+            done
             exit $status
           fi
           test -f build/run/runtime-smoke/runtime-smoke-result.txt

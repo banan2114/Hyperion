@@ -71,10 +71,6 @@ public class LevelChunkTicksMixin<T> {
     }
 
     private static int tickToInt(BlockPos pos, Object type) {
-        //Y coordinate is 12 bits (BlockPos.toLong)
-        //X and Z coordinate is 4 bits each (This scheduler is for a single chunk)
-        //20 bits are in use for pos
-        //12 bits remaining for the type, so up to 4096 different tickable blocks/fluids (not block states) -> can upgrade to long if needed
         int typeIndex = TYPE_2_INDEX.getInt(type);
         if (typeIndex == -1) {
             typeIndex = fixMissingType2Index(type);

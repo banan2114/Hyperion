@@ -24,15 +24,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Stream;
 
-/**
- * Порт FastQuit (MIT, Copyright (c) 2022-2025 KingContaria / contaria):
- * при выходе из одиночного мира клиент возвращается на титульный экран
- * сразу, а сохранение мира продолжается в фоне. При закрытии игры и
- * краше — дожидается завершения сохранения, чтобы данные не потерялись.
- *
- * <p>Отключается, если установлен настоящий FastQuit (HyperionMixinPlugin),
- * а также опционально через fast_exit в config/hyperion-config.json.</p>
- */
 public final class FastQuit {
 
     /**
@@ -40,10 +31,6 @@ public final class FastQuit {
      */
     public static final Map<IntegratedServer, WorldInfo> savingWorlds = Collections.synchronizedMap(new HashMap<>());
 
-    /**
-     * Сессии {@link LevelStorageSource.LevelStorageAccess}, занятые FastQuit:
-     * закрываются только если больше никем не используются.
-     */
     public static final List<LevelStorageSource.LevelStorageAccess> occupiedSessions = Collections.synchronizedList(new ArrayList<>());
 
     private static final List<String> MODS_THAT_CONFLICT_WITH_MULTIPLE_SERVERS = Stream.of("quilt_biome", "fastback", "ixeris")
@@ -108,10 +95,6 @@ public final class FastQuit {
         wait(servers, null);
     }
 
-    /**
-     * Ждёт завершения сохранения миров, рисуя WaitingScreen.
-     * Если дан cancellable — пользователь может отменить ожидание.
-     */
     public static void wait(java.util.Collection<IntegratedServer> servers, @Nullable CallbackInfo cancellable) {
         if (servers == null || servers.isEmpty()) {
             return;
@@ -175,10 +158,6 @@ public final class FastQuit {
                 .findFirst();
     }
 
-    /**
-     * @apiNote Не забудь {@link LevelStorageSource.LevelStorageAccess#close()} после использования!
-     * @return сессия currently saving мира по пути (блокировка остаётся у сохраняющегося сервера)
-     */
     public static Optional<LevelStorageSource.LevelStorageAccess> getSession(Path path) {
         return getSavingWorld(path).flatMap(server -> {
             LevelStorageSource.LevelStorageAccess session;

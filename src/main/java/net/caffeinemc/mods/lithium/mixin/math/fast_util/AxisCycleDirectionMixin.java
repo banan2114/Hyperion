@@ -4,10 +4,6 @@ import net.minecraft.core.Direction;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;
 
-/**
- * The JVM has difficulty optimizing these functions due to the use of dynamic dispatch. They can trivially be
- * implemented as a simple switch lookup table. Switch-on-enum is avoided due to issues in Mixin hotswap.
- */
 public class AxisCycleDirectionMixin {
     static {
         assert Direction.Axis.X.ordinal() == 0;

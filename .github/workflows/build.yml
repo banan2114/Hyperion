@@ -33,6 +33,20 @@ jobs:
           tail -200 /tmp/hyperion-gradle.log
           exit $status
 
+      # Temporary dependency-ABI inspection; removed after fetching the jars.
+      - name: Export resolved optional dependencies
+        run: |
+          mkdir -p artifact/dependencies
+          find "$HOME/.gradle/caches/modules-2/files-2.1/maven.modrinth" -type f -name '*.jar' -exec cp -n '{}' artifact/dependencies/ ';'
+          find artifact/dependencies -maxdepth 1 -type f -printf '%f %s bytes\n'
+
+      - name: Upload dependency inspection artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: hyperion-dependencies
+          path: artifact/dependencies
+          if-no-files-found: error
+
       - name: Validate access wideners
         run: |
           set +e
@@ -118,25 +132,55 @@ jobs:
                   "net/caffeinemc/mods/lithium/common/LithiumMod.class",
                   "net/caffeinemc/mods/lithium/fabric/LithiumFabricMod.class",
                   "net/caffeinemc/mods/lithium/mixin/minimal_nonvanilla/collisions/empty_space/BitSetDiscreteVoxelShapeAccessor.class",
+                  "net/caffeinemc/mods/lithium/mixin/experimental/entity/block_caching/EntityMixin.class",
+                  "net/caffeinemc/mods/lithium/mixin/experimental/entity/block_caching/block_support/EntityMixin.class",
+                  "net/caffeinemc/mods/lithium/mixin/experimental/entity/block_caching/block_touching/EntityMixin.class",
+                  "net/caffeinemc/mods/lithium/mixin/experimental/entity/block_caching/fire_lava_touching/EntityMixin.class",
+                  "net/caffeinemc/mods/lithium/mixin/experimental/entity/block_caching/suffocation/EntityMixin.class",
+                  "net/caffeinemc/mods/lithium/mixin/experimental/entity/item_entity_merging/ItemEntityMixin.class",
+                  "net/caffeinemc/mods/lithium/fabric/mixin/experimental/entity/block_caching/fluid_pushing/EntityMixin.class",
+                  "dev/hyperion/HyperionClient.class",
+                  "dev/hyperion/HyperionServer.class",
                   "dev/hyperion/mem/mixin/accessors/BitSetDVSAccess.class",
               }
               assert not required - names, f"missing JAR entries: {sorted(required - names)}"
-              experimental = sorted(name for name in names if "/experimental/" in name)
-              assert not experimental, f"experimental classes packaged: {experimental}"
 
               common = json.loads(jar.read("lithium.mixins.json"))
               fabric = json.loads(jar.read("lithium-fabric.mixins.json"))
               common_entries = common.get("mixins", []) + common.get("client", []) + common.get("server", [])
               fabric_entries = fabric.get("mixins", []) + fabric.get("client", []) + fabric.get("server", [])
-              assert len(common_entries) == 230, len(common_entries)
-              assert len(fabric_entries) == 6, len(fabric_entries)
-              assert not any("experimental" in entry for entry in common_entries + fabric_entries)
+              assert len(common_entries) == 236, len(common_entries)
+              assert len(fabric_entries) == 7, len(fabric_entries)
+              expected_experimental = {
+                  "experimental.entity.block_caching.EntityMixin",
+                  "experimental.entity.block_caching.block_support.EntityMixin",
+                  "experimental.entity.block_caching.block_touching.EntityMixin",
+                  "experimental.entity.block_caching.fire_lava_touching.EntityMixin",
+                  "experimental.entity.block_caching.suffocation.EntityMixin",
+                  "experimental.entity.item_entity_merging.ItemEntityMixin",
+                  "experimental.entity.block_caching.fluid_pushing.EntityMixin",
+              }
+              assert expected_experimental <= set(common_entries + fabric_entries)
 
               metadata = json.loads(jar.read("fabric.mod.json"))
               assert metadata["custom"]["lithium:version"] == "0.15.4+mc1.21.1"
               assert metadata["entrypoints"]["main"] == ["net.caffeinemc.mods.lithium.fabric.LithiumFabricMod"]
+              assert metadata["entrypoints"]["server"] == ["dev.hyperion.HyperionServer"]
               assert "lithium.mixins.json" in metadata["mixins"]
               assert "lithium-fabric.mixins.json" in metadata["mixins"]
+              assert metadata["environment"] == "*"
+              assert "sodium" not in metadata["depends"]
+              assert metadata["suggests"]["sodium"] == "=0.6.13"
+              general = json.loads(jar.read("hyperion.mixins.json"))
+              assert general["mixins"] == [
+                  "loading.MinecraftServerLoadingMixin",
+                  "loading.ServerLevelLoadingMixin",
+              ]
+              assert general["client"]
+              for config_name in ("hyperion.ui.mixins.json", "hyperion.exit.mixins.json"):
+                  config = json.loads(jar.read(config_name))
+                  assert not config["mixins"], config_name
+                  assert config["client"], config_name
 
               services = {
                   "net.caffeinemc.mods.lithium.common.services.PlatformMappingInformation": "net.caffeinemc.mods.lithium.fabric.FabricMappingInformation",
@@ -164,7 +208,7 @@ jobs:
               assert dev_jar_path.is_file(), f"missing development mod: {dev_jar_path}"
               with zipfile.ZipFile(dev_jar_path) as dev_jar:
                   assert b"getStorage" in dev_jar.read("dev/hyperion/mem/mixin/accessors/BitSetDVSAccess.class")
-              print(f"Packaged JAR OK: {len(names)} entries, 230 common + 6 Fabric mixin entries, {len(source_lithium_directives)} Lithium AW directives; {len(packaged_directives)} remapped directives")
+              print(f"Packaged JAR OK: {len(names)} entries, 236 common + 7 Fabric mixin entries, {len(source_lithium_directives)} Lithium AW directives; {len(packaged_directives)} remapped directives")
 
           result_files = sorted(Path("build/test-results/test").glob("TEST-*.xml"))
           assert result_files, "no JUnit XML results found"

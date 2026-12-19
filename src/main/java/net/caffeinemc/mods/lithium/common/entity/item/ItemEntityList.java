@@ -220,11 +220,6 @@ public class ItemEntityList extends AbstractList<ItemEntity> implements ChangeSu
         }
     }
 
-    /**
-     * If the delegate list is significantly larger than the delegateWithNulls list, we compact the delegateWithNulls list
-     * to be the same size as the delegate list. This can be very expensive, as all elements need to be unsubscribed and
-     * resubscribed, as well as re-categorized.
-     */
     private void reinitialize() {
         for (ItemEntity element : this.delegate) {
             this.unsubscribeElement(element);

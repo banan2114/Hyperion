@@ -97,10 +97,6 @@ public class LithiumStackList extends NonNullList<ItemStack> implements LithiumD
 
     }
 
-    /**
-     * Method that must be invoked before or after a change of the inventory to update important values. If done too
-     * early or too late, behavior might be incorrect.
-     */
     public void changed() {
         this.cachedSignalStrength = -1;
         this.cachedComparatorUpdatePattern = null;
@@ -117,10 +113,6 @@ public class LithiumStackList extends NonNullList<ItemStack> implements LithiumD
     public ItemStack set(int index, ItemStack element) {
         ItemStack previous = super.set(index, element);
 
-        //Handle vanilla's item stack resurrection in HopperBlockEntity extract(Hopper hopper, Inventory inventory, int slot, Direction side):
-        // Item stacks are set to 0 items, then back to 1. Then inventory.set(index, element) is called.
-        // At this point, the LithiumStackList unsubscribed from the stack when it reached 0.
-        // Handle: If the previous == element, and the stack is not subscribed, we handle it as if an empty stack was replaced.
         if (previous == element && !element.isEmpty()) {
             //noinspection unchecked
             boolean notSubscribed = ((ChangePublisher<ItemStack>) (Object) previous).lithium$isSubscribedWithData(this, index);
@@ -197,11 +189,6 @@ public class LithiumStackList extends NonNullList<ItemStack> implements LithiumD
         return signalStrength;
     }
 
-    /**
-     * [VanillaCopy] {@link net.minecraft.world.inventory.AbstractContainerMenu#getRedstoneSignalFromContainer(Container)}
-     *
-     * @return the signal strength for this inventory
-     */
     int calculateSignalStrength(int inventorySize) {
         int i = 0;
         float f = 0.0F;
@@ -228,10 +215,6 @@ public class LithiumStackList extends NonNullList<ItemStack> implements LithiumD
     }
 
 
-    /**
-     * @param masterStackList the stacklist of the inventory that comparators read from (double inventory for double chests)
-     * @param inventory       the blockentity / inventory that this stacklist is inside
-     */
     public void runComparatorUpdatePatternOnFailedExtract(LithiumStackList masterStackList, Container inventory) {
         if (inventory instanceof BlockEntity) {
             if (this.cachedComparatorUpdatePattern == null) {

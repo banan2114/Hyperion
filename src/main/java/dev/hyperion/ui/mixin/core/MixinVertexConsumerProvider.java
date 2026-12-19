@@ -9,10 +9,6 @@ import org.spongepowered.asm.mixin.Overwrite;
 
 import java.util.SequencedMap;
 
-/**
- * Порт ImmediatelyFast: universal batching — статическая фабрика immediate()
- * создаёт BatchableBufferSource вместо обычного BufferSource.
- */
 @Mixin(MultiBufferSource.class)
 public interface MixinVertexConsumerProvider {
 

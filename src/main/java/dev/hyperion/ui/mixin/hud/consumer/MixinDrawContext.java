@@ -23,10 +23,6 @@ import dev.hyperion.ui.batching.BlendFuncDepthFuncState;
 import dev.hyperion.ui.batching.BatchingRenderLayers;
 import dev.hyperion.ui.batching.HudBatchingBufferSource;
 
-/**
- * Порт ImmediatelyFast: заполнение текстур GUI идёт через батч-слои
- * с предварительным смешиванием цвета шейдера.
- */
 @Mixin(value = GuiGraphics.class, priority = 1500)
 public abstract class MixinDrawContext {
 

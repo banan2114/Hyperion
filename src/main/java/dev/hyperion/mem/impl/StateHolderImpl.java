@@ -16,19 +16,9 @@ public class StateHolderImpl {
     public static final ThreadLocal<Map<Map<Property<?>, Comparable<?>>, ?>> LAST_STATE_MAP = new ThreadLocal<>();
     public static final ThreadLocal<FastMap<?>> LAST_FAST_STATE_MAP = new ThreadLocal<>();
 
-    /**
-     * Set up the {@link FastMap} used by the given {@link FastMapStateHolder} to handle neighbors and property lookups.
-     * This is called in a loop for each {@link net.minecraft.world.level.block.state.StateDefinition}, so all state holders of a given
-     * container will use the same {@link FastMap} instance.
-     */
     public static <S>
     void populateNeighbors(Map<Map<Property<?>, Comparable<?>>, S> states, FastMapStateHolder<S> holder) {
         if (states.size() == 1) {
-            // Only one state => (try)setValue will never be successful, so we do not need to populate the FastMap as it
-            // TODO update Map part of the comment, not true any more!
-            // can never be queried. Additionally, the state map is already initialized to an empty "official"
-            // ImmutableMap, which is a singleton and as such does not need to be replaced. Instead, we just initialize
-            // the neighbor table as a singleton empty table as there are no neighbor blockstates.
             holder.setNeighborTable(ImmutableTable.of());
             holder.replacePropertyMap(Reference2ObjectMaps.emptyMap());
             return;

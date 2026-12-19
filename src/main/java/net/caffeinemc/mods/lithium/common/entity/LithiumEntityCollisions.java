@@ -30,12 +30,6 @@ import java.util.List;
 public class LithiumEntityCollisions {
     public static final double EPSILON = 1.0E-7D;
 
-    /**
-     * [VanillaCopy] CollisionView#getBlockCollisions(Entity, Box)
-     * This is a much, much faster implementation which uses simple collision testing against full-cube block shapes.
-     * Checks against the world border are replaced with our own optimized functions which do not go through the
-     * VoxelShape system.
-     */
     public static List<VoxelShape> getBlockCollisions(Level world, Entity entity, AABB box) {
         return new ChunkAwareBlockCollisionSweeper(world, entity, box).collectAll();
     }
@@ -72,13 +66,6 @@ public class LithiumEntityCollisions {
         AABB expandedBox = box.inflate(EPSILON);
 
         for(Entity otherEntity : WorldHelper.getEntitiesForCollision(world, expandedBox, entity)) {
-            /*
-             * {@link Entity#isCollidable()} returns false by default, designed to be overridden by
-             * entities whose collisions should be "hard" (boats and shulkers, for now).
-             *
-             * {@link Entity#collidesWith(Entity)} only allows hard collisions if the calling entity is not riding
-             * otherEntity as a vehicle.
-             */
             if (entity == null) {
                 if (!otherEntity.canBeCollidedWith()) {
                     continue;
@@ -99,11 +86,6 @@ public class LithiumEntityCollisions {
         }
     }
 
-    /**
-     * [VanillaCopy] EntityView#getEntityCollisions
-     * Re-implements the function named above without stream code or unnecessary allocations. This can provide a small
-     * boost in some situations (such as heavy entity crowding) and reduces the allocation rate significantly.
-     */
     public static Iterable<VoxelShape> getEntityWorldBorderCollisionIterable(EntityGetter view, @Nullable Entity entity, AABB box, boolean includeWorldBorder) {
         assert !includeWorldBorder || entity != null;
         return new Iterable<>() {
@@ -121,10 +103,6 @@ public class LithiumEntityCollisions {
                     protected VoxelShape computeNext() {
                         //Initialize list that is shared between multiple iterators as late as possible
                         if (entityList == null) {
-                            /*
-                             * In case entity's class is overriding Entity#collidesWith(Entity), all types of entities may be (=> are assumed to be) required.
-                             * Otherwise, only get entities that override Entity#isCollidable(), as other entities cannot collide.
-                             */
                             entityList = WorldHelper.getEntitiesForCollision(view, box, entity);
                             nextFilterIndex = 0;
                         }
@@ -145,13 +123,6 @@ public class LithiumEntityCollisions {
 
                             otherEntity = list.get(this.index);
                             if (this.index >= nextFilterIndex) {
-                                /*
-                                 * {@link Entity#isCollidable()} returns false by default, designed to be overridden by
-                                 * entities whose collisions should be "hard" (boats and shulkers, for now).
-                                 *
-                                 * {@link Entity#collidesWith(Entity)} only allows hard collisions if the calling entity is not riding
-                                 * otherEntity as a vehicle.
-                                 */
                                 if (entity == null) {
                                     if (!otherEntity.canBeCollidedWith()) {
                                         otherEntity = null;
@@ -171,12 +142,6 @@ public class LithiumEntityCollisions {
         };
     }
 
-    /**
-     * This provides a faster check for seeing if an entity is within the world border as it avoids going through
-     * the slower shape system.
-     *
-     * @return True if the {@param box} is fully within the {@param border}, otherwise false.
-     */
     public static boolean isWithinWorldBorder(WorldBorder border, AABB box) {
         double wboxMinX = Math.floor(border.getMinX());
         double wboxMinZ = Math.floor(border.getMinZ());
@@ -209,11 +174,6 @@ public class LithiumEntityCollisions {
 
     public static @Nullable VoxelShape getSupportingCollisionForEntity(Level world, @Nullable Entity entity, AABB entityBoundingBox) {
         if (entity instanceof SupportingBlockCollisionShapeProvider supportingBlockCollisionShapeProvider) {
-            //Technically, the supporting block that vanilla calculates and caches is not always the one
-            // that cancels the downwards motion, but usually it is, and this is only for a quick, additional test.
-            //TODO: This may lead to the movement attempt not creating any chunk load tickets.
-            // Entities and pistons **probably** create these tickets elsewhere anyways. This probably also applies
-            // to usages of ChunkAwareBlockCollisionSweeper and others
             VoxelShape voxelShape = supportingBlockCollisionShapeProvider.lithium$getCollisionShapeBelow();
             if (voxelShape != null) {
                 return voxelShape;
@@ -259,9 +219,6 @@ public class LithiumEntityCollisions {
         double maxZ = entityBoundingBox.maxZ;
 
         if (velY > 0) {
-            //Reduced collision volume optimization for entities that only move in one direction:
-            // If the entity is already inside the collision surface, it will not collide with it
-            // Thus the surface / block can be skipped -> Only check for collisions outside the entity
             minY = maxY;
             maxY += velY;
         } else if (velY < 0) {

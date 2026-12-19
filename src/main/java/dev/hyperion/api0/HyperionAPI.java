@@ -13,12 +13,6 @@ public class HyperionAPI {
         this.modName = modName;
     }
 
-    /***
-     * Forces a render section to not render, guarantees the section will stay hidden until it is marked as visible
-     * @param x sectionX pos
-     * @param y sectionY pos
-     * @param z sectionZ pos
-     */
     public void hideSection(int x, int y, int z) {
         if (Hyperion.IS_ENABLED) {
             var renderer = ((IHyperionWorldRendererGetter) SodiumWorldRenderer.instance()).getRenderer();
@@ -28,12 +22,6 @@ public class HyperionAPI {
         }
     }
 
-    /***
-     * Unhides a render section if it was previously hidden
-     * @param x sectionX pos
-     * @param y sectionY pos
-     * @param z sectionZ pos
-     */
     public void showSection(int x, int y, int z) {
         if (Hyperion.IS_ENABLED) {
             var renderer = ((IHyperionWorldRendererGetter) SodiumWorldRenderer.instance()).getRenderer();
@@ -43,13 +31,6 @@ public class HyperionAPI {
         }
     }
 
-    /***
-     * Assigns a specified region to the supplied transformation id
-     * @param id id to set the region too (all regions have the default id of 0)
-     * @param x region X pos
-     * @param y region Y pos
-     * @param z region Z pos
-     */
     public void setRegionTransformId(int id, int x, int y, int z) {
         if (Hyperion.IS_ENABLED) {
             var renderer = ((IHyperionWorldRendererGetter) SodiumWorldRenderer.instance()).getRenderer();
@@ -59,11 +40,6 @@ public class HyperionAPI {
         }
     }
 
-    /***
-     * Sets the transform for the supplied id
-     * @param id The id to set the transform of
-     * @param transform The transform to set it too
-     */
     public void setTransformation(int id, Matrix4fc transform) {
         if (Hyperion.IS_ENABLED) {
             var renderer = ((IHyperionWorldRendererGetter) SodiumWorldRenderer.instance()).getRenderer();
@@ -73,13 +49,6 @@ public class HyperionAPI {
         }
     }
 
-    /***
-     * Sets the origin point of the transformation id, this is in chunk coordinates.
-     * @param id The id to set the origin of
-     * @param x Chunk coord x
-     * @param y Chunk coord y
-     * @param z Chunk coord z
-     */
     public void setOrigin(int id, int x, int y, int z) {
         if (Hyperion.IS_ENABLED) {
             var renderer = ((IHyperionWorldRendererGetter) SodiumWorldRenderer.instance()).getRenderer();

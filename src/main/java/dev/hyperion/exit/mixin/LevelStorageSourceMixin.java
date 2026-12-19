@@ -12,11 +12,6 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import java.nio.file.Path;
 
-/**
- * Порт FastQuit (MIT): перед созданием новой сессии дожидаемся
- * завершения сохранения мира (и всех миров, если запрещено несколько
- * одновременно), а также показываем сохраняющиеся миры в списке миров.
- */
 @Mixin(LevelStorageSource.class)
 public abstract class LevelStorageSourceMixin {
 

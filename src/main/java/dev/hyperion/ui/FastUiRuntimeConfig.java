@@ -2,10 +2,6 @@ package dev.hyperion.ui;
 
 import dev.hyperion.config.HyperionConfig;
 
-/**
- * Runtime-копия флагов FastUI: может временно отключаться (например,
- * конфликтными ресурс-паками) без изменения основного конфига.
- */
 public class FastUiRuntimeConfig {
 
     public boolean hud_batching;

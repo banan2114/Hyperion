@@ -8,11 +8,6 @@ import net.minecraft.world.level.storage.LevelStorageSource;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 
-/**
- * Порт FastQuit (MIT): редактирование/пересоздание/удаление мира, который
- * ещё сохраняется, — берём сессию из FastQuit вместо новой (иначе
- * конфликт блокировки).
- */
 @Mixin(WorldSelectionList.WorldListEntry.class)
 public abstract class WorldListEntryMixin {
 

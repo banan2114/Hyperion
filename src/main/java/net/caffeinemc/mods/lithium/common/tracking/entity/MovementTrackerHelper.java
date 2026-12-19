@@ -10,13 +10,6 @@ import net.minecraft.world.level.entity.EntityAccess;
 
 import java.util.List;
 
-/**
- * Helps to track in which entity sections entities of a certain type moved, appeared or disappeared by providing int
- * masks for all Entity classes.
- * Helps to track the entities within a world and provide notifications to listeners when a tracked entity enters or leaves a
- * watched area. This removes the necessity to constantly poll the world for nearby entities each tick and generally
- * provides a sizable boost to performance of hoppers.
- */
 public abstract class MovementTrackerHelper {
     public static final List<Class<?>> MOVEMENT_NOTIFYING_ENTITY_CLASSES;
     public static volatile Reference2IntOpenHashMap<Class<? extends EntityAccess>> CLASS_2_NOTIFY_MASK;

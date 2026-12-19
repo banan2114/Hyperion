@@ -9,12 +9,6 @@ import java.util.ArrayList;
 import java.util.Objects;
 import java.util.function.Predicate;
 
-/**
- * This LazyIterationConsumer collects item entities that the searching item entity can merge with.
- * The merging operation itself is NOT performed, as this would cause ConcurrentModificationException.
- * Instead, the merging operations are simulated to determine a list of item entities the merging operation
- * will be successful with.
- */
 public class ItemEntityLazyIterationConsumer implements AbortableIterationConsumer<ItemEntity> {
     private final ItemStack stack;
     private final AABB box;
@@ -58,20 +52,12 @@ public class ItemEntityLazyIterationConsumer implements AbortableIterationConsum
         return Continuation.CONTINUE;
     }
 
-    /**
-     * This method is a copies the merging logic from ItemEntity but without applying the changes.
-     * Here the number of items transferred between the two item entities is calculated after
-     * the two item entities have been determined to be mergeable.
-     */
     private static int predictReceivedItemCount(ItemEntity thisEntity, ItemStack thisStack, int adjustedStackCount, ItemEntity otherEntity) {
         ItemStack otherStack;
         if (Objects.equals(((ItemEntityAccessor) thisEntity).lithium$getOwner(), ((ItemEntityAccessor) otherEntity).lithium$getOwner())
                 && ItemEntity.areMergable(thisStack, otherStack = otherEntity.getItem())) {
             if (otherStack.getCount() < adjustedStackCount) {
                     return getTransferAmount(thisStack.getMaxStackSize(), adjustedStackCount, otherStack.getCount());
-//                return otherStack.getCount(); //This would make sense, but vanilla actually limits the transfer to 64 items.
-                // The itemEntity.canMerge call above ensures that in normal circumstances the entire stack is transferred.
-                // When the stack has a custom max stack size > 64, at most 64 items are transferred.
             } else {
                     return -getTransferAmount(otherStack.getMaxStackSize(), otherStack.getCount(), adjustedStackCount);
 //                return -adjustedStackCount;
@@ -80,10 +66,6 @@ public class ItemEntityLazyIterationConsumer implements AbortableIterationConsum
         return 0;
     }
 
-    /**
-     * This method is a copies the merging logic from ItemEntity but without applying the changes.
-     * Here the number of items transferred between the two item entities is calculated.
-     */
     private static int getTransferAmount(int maxCount, int targetStackCount, int sourceStackCount) {
         return Math.min(Math.min(maxCount, 64) - targetStackCount, sourceStackCount);
     }

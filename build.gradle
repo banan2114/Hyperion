@@ -75,7 +75,16 @@ dependencies {
     modImplementation "maven.modrinth:sodium:mc1.21.1-0.6.13-fabric"
     modCompileOnly "maven.modrinth:iris:1.8.8+1.21.1-fabric"
 
+    // Iris 1.8.8 embeds these exact parser versions in its Fabric jar.  The
+    // converter is an optional Iris integration, so keep them compile/test-only
+    // rather than bundling a second copy in Hyperion.
+    compileOnly "io.github.douira:glsl-transformer:2.0.1"
+    compileOnly "org.antlr:antlr4-runtime:4.13.1"
+
     testImplementation "org.junit.jupiter:junit-jupiter:5.10.2"
+    testImplementation "io.github.douira:glsl-transformer:2.0.1"
+    testImplementation "org.antlr:antlr4-runtime:4.13.1"
+    testImplementation "maven.modrinth:iris:1.8.8+1.21.1-fabric"
 }
 
 // Real-client validation is opt-in and never part of the production source set.
@@ -92,6 +101,9 @@ loom {
                 runDir("build/run/runtime-smoke")
             }
         }
+        named("server") {
+            runDir("build/run/dedicated-server")
+        }
     }
 }
 
@@ -100,6 +112,18 @@ tasks.matching { it.name == "runClient" }.configureEach {
         dependsOn runtimeSmokeSourceSet.classesTaskName
         classpath runtimeSmokeSourceSet.output
         jvmArgs "-Xmx2G", "-Dhyperion.runtime.smoke=true"
+    }
+}
+
+// The dedicated-server smoke run deliberately excludes the client-only
+// Sodium artifact so the optional-dependency path is exercised for real.
+tasks.matching { it.name == "runServer" }.configureEach {
+    if (project.hasProperty("runtimeSmoke")) {
+        args "nogui"
+        jvmArgs "-Dhyperion.runtime.smoke=true"
+        classpath = classpath.filter { file ->
+            !file.name.toLowerCase().contains("sodium")
+        }
     }
 }
 

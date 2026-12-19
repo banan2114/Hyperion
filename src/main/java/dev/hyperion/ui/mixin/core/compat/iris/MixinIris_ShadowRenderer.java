@@ -10,10 +10,6 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * Порт ImmediatelyFast: GeckoLib рисует в outline-буфер во время shadow-прохода
- * Iris — очищаем батч, чтобы не было утечки памяти. Pseudo: без Iris не применяется.
- */
 @SuppressWarnings("UnresolvedMixinReference")
 @Mixin(targets = "net.irisshaders.iris.shadows.ShadowRenderer", remap = false)
 @Pseudo

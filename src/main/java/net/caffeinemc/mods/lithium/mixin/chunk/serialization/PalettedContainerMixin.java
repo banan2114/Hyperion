@@ -23,10 +23,6 @@ import java.util.List;
 import java.util.Optional;
 import java.util.stream.LongStream;
 
-/**
- * Makes a number of patches to {@link PalettedContainer} to speed up integer array compaction. While I/O operations
- * in Minecraft 1.15+ are handled off-thread, NBT serialization is not and happens on the main server thread.
- */
 @Mixin(PalettedContainer.class)
 public abstract class PalettedContainerMixin<T> {
     private static final ThreadLocal<short[]> CACHED_ARRAY_4096 = ThreadLocal.withInitial(() -> new short[4096]);
@@ -48,17 +44,6 @@ public abstract class PalettedContainerMixin<T> {
     @Final
     private PaletteResize<T> dummyPaletteResize;
 
-    /**
-     * This patch incorporates a number of changes to significantly reduce the time needed to serialize.
-     * - If a palette only contains one entry, do not attempt to repack it
-     * - The packed integer array is iterated over using a specialized consumer instead of a naive for-loop.
-     * - A temporary fixed array is used to cache palette lookups and remaps while compacting a data array.
-     * - If the palette didn't change after compaction, avoid the step of re-packing the integer array and instead do
-     * a simple memory copy.
-     *
-     * @reason Optimize serialization
-     * @author JellySquid
-     */
     @Overwrite
     public PalettedContainerRO.PackedData<T> pack(IdMap<T> idList, PalettedContainer.Strategy provider) {
         this.acquire();
@@ -120,13 +105,6 @@ public abstract class PalettedContainerMixin<T> {
         };
     }
 
-    /**
-     * If we know the palette will contain a fixed number of elements, we can make a significant optimization by counting
-     * blocks with a simple array instead of a integer map. Since palettes make no guarantee that they are bounded,
-     * we have to try and determine for each implementation type how many elements there are.
-     *
-     * @author JellySquid
-     */
     @Inject(method = "count(Lnet/minecraft/world/level/chunk/PalettedContainer$CountConsumer;)V", at = @At("HEAD"), cancellable = true)
     public void count(PalettedContainer.CountConsumer<T> consumer, CallbackInfo ci) {
         int len = this.data.palette().getSize();

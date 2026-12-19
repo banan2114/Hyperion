@@ -4,11 +4,6 @@ import it.unimi.dsi.fastutil.doubles.DoubleArrayList;
 import it.unimi.dsi.fastutil.doubles.DoubleList;
 import net.minecraft.world.phys.shapes.IndexMerger;
 
-/**
- * Optimized variant of {@link net.minecraft.world.phys.shapes.IndirectMerger}. This implementation works directly against
- * flat arrays and tries to organize code in a manner that hits the JIT's happy path. In my testing, this is about
- * ~50% faster than the vanilla implementation.
- */
 public final class LithiumDoublePairList implements IndexMerger {
     private final double[] merged;
     private final int[] indicesFirst;

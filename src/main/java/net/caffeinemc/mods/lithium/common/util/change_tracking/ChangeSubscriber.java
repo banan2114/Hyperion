@@ -88,40 +88,17 @@ public interface ChangeSubscriber<T> {
     }
 
 
-    /**
-     * Notify the subscriber that the publisher will be changed immediately after this call.
-     * @param publisher The publisher that is about to change
-     * @param subscriberData The data associated with the subscriber, given when the subscriber was added
-     */
     void lithium$notify(@Nullable T publisher, int subscriberData);
 
-    /**
-     * Notify the subscriber about being unsubscribed from the publisher. Used when the publisher becomes invalid.
-     * The subscriber should not attempt to unsubscribe itself from the publisher in this method.
-     *
-     * @param publisher The publisher unsubscribed from
-     * @param subscriberData The data associated with the subscriber, given when the subscriber was added
-     */
     void lithium$forceUnsubscribe(T publisher, int subscriberData);
 
     interface CountChangeSubscriber<T> extends ChangeSubscriber<T> {
 
-        /**
-         * Notify the subscriber that the publisher's count data will be changed immediately after this call.
-         * @param publisher The publisher that is about to change
-         * @param subscriberData The data associated with the subscriber, given when the subscriber was added
-         * @param newCount The new count of the publisher
-         */
         void lithium$notifyCount(T publisher, int subscriberData, int newCount);
     }
 
     interface EnchantmentSubscriber<T> extends ChangeSubscriber<T> {
 
-        /**
-         * Notify the subscriber that the publisher's enchantment data has been changed immediately before this call.
-         * @param publisher The publisher that has changed
-         * @param subscriberData The data associated with the subscriber, given when the subscriber was added
-         */
         void lithium$notifyAfterEnchantmentChange(T publisher, int subscriberData);
     }
 

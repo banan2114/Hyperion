@@ -10,24 +10,6 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-/**
- * Boost: жёсткий потолок дальности отрисовки сущностей — по категориям.
- *
- * <p>Ванильная формула даёт крупным сущностям (лодки, слаймы) и viewScale на
- * больших render distance дальность в сотни блоков. Категории:</p>
- * <ul>
- *   <li>предметы (дроп) → {@code item_entity_distance} (по умолчанию 48)</li>
- *   <li>снаряды (стрелы, жемчуг) → {@code projectile_distance} (64)</li>
- *   <li>прочее → {@code entity_render_distance} (96)</li>
- * </ul>
- * <p>0 = ванильное поведение. Игроки (Player/RemotePlayer) не обрезаются
- * никогда — мультиплеер не затрагивается.</p>
- *
- * <p>Цепочка вызовов 1.21.1: LevelRenderer → EntityRenderDispatcher.shouldRender
- * → EntityRenderer.shouldRender → Entity.shouldRender(ddd) →
- * shouldRenderAtSqrDistance(distSqr) — вызывается каждый кадр для каждой
- * сущности.</p>
- */
 @Mixin(Entity.class)
 public abstract class EntityMixin {
 

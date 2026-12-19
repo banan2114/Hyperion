@@ -3,10 +3,6 @@ package dev.hyperion.ui.batching;
 import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.client.renderer.ShaderInstance;
 
-/**
- * Порт ImmediatelyFast: сохранение/восстановление состояния RenderSystem
- * (текстуры, шейдер, цвет, линия, блендинг) вокруг батчинга.
- */
 public record RenderSystemState(int texture0, int texture1, int texture2, ShaderInstance program, float[] color,
                                 float lineWidth, BlendFuncDepthFuncState blendFuncDepthFunc) {
 

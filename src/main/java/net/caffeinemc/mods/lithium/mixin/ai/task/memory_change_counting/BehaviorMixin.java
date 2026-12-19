@@ -33,10 +33,6 @@ public class BehaviorMixin<E extends LivingEntity> {
         this.entryCondition = new Reference2ObjectOpenHashMap<>(map);
     }
 
-    /**
-     * @reason Use cached required memory state test result if memory state is unchanged
-     * @author 2No2Name
-     */
     @Overwrite
     public boolean hasRequiredMemories(E entity) {
         Brain<?> brain = entity.getBrain();

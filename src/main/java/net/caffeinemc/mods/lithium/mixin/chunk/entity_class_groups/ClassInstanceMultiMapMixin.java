@@ -17,9 +17,6 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 
-/**
- * Patches {@link ClassInstanceMultiMap} to allow grouping entities by arbitrary groups of classes instead of one class only.
- */
 @Mixin(ClassInstanceMultiMap.class)
 public abstract class ClassInstanceMultiMapMixin<T> implements ClassGroupFilterableList<T> {
 

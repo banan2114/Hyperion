@@ -304,13 +304,6 @@ public class RenderPipeline {
         final int DEBUG_RENDER_LEVEL = 0;//0: no debug, 1: region debug, 2: section debug
         final boolean WRITE_DEPTH = false;
 
-        /*
-        for (int i = 0; i <3*3*3;i++) {
-            new HyperionAPI("hyperion").setRegionTransformId(1, i%3, (i/3)%3, ((i/3)/3)%3);
-        }
-        new HyperionAPI("hyperion").setTransformation(1, new Matrix4f().identity().scale(1,1  ,1));
-        new HyperionAPI("hyperion").setOrigin(1, 0,0,0);
-           */
 
         Vector3i chunkPos = this.chunkPos.set(
                 ((int) Math.floor(px)) >> 4,

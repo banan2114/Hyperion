@@ -1,8 +1,10 @@
 {
-  "required": true,
   "package": "dev.hyperion.ui.mixin",
+  "required": true,
   "compatibilityLevel": "JAVA_21",
-  "mixins": [
+  "plugin": "dev.hyperion.HyperionMixinPlugin",
+  "mixins": [],
+  "client": [
     "accessors.GuiGraphicsAccessor",
     "core.MixinDebugHud",
     "core.MixinGameRenderer",
@@ -34,7 +36,6 @@
     "text.MixinTextRenderer_Drawer",
     "upload.MixinVertexBuffer"
   ],
-  "client": [],
   "injectors": {
     "defaultRequire": 1
   }

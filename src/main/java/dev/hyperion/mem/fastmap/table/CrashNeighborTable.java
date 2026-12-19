@@ -8,10 +8,6 @@ import java.util.Collection;
 import java.util.Map;
 import java.util.Set;
 
-/**
- * Singleton, which is assigned as the neighbor table for all blockstates by default. This makes it clear who is to be
- * blamed for any crashes, and also how to work around them.
- */
 public class CrashNeighborTable<S> extends NeighborTableBase<S> {
     private static final CrashNeighborTable<?> INSTANCE = new CrashNeighborTable<>();
 

@@ -6,10 +6,6 @@ import java.lang.reflect.Field;
 import java.util.function.Consumer;
 import java.util.function.BooleanSupplier;
 
-/**
- * Порт ImmediatelyFast: доступ к внутренностям Iris (ImmediateState) через
- * рефлексию — без внешних библиотек.
- */
 public class IrisCompat {
 
     public static boolean IRIS_LOADED = false;

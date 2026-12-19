@@ -11,10 +11,6 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * Порт ImmediatelyFast (issue #265): see-through фон текстовых дисплеев
- * должен рисоваться до текста — принудительный flush батча.
- */
 @Mixin(DisplayRenderer.TextDisplayRenderer.class)
 public abstract class MixinTextDisplayEntityRenderer {
 

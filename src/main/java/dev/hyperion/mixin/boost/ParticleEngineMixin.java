@@ -14,15 +14,6 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * Boost для частиц:
- * <ul>
- *   <li>бюджет + отсечение дальних при спавне (главная причина просадок
- *       на фермах, в дождь и при взрывах);</li>
- *   <li>не рисовать частицы, оказавшиеся за плоскостью камеры
- *       (за спиной при любом FOV их не видно).</li>
- * </ul>
- */
 @Mixin(ParticleEngine.class)
 public class ParticleEngineMixin {
 
@@ -64,12 +55,6 @@ public class ParticleEngineMixin {
         }
     }
 
-    /**
-     * Рендер: единственная точка вызова Particle.render внутри ParticleEngine.render
-     * (проверено по байткоду 1.21.1 — ровно один вызов). Частица за спиной камеры
-     * пропускается. dot &lt; -1 = уверенно за плоскостью (плоскость перпендикулярна
-     * взгляду в точке камеры; при FOV &lt; 180° за ней не видно ничего).
-     */
     @Redirect(
             method = "render(Lnet/minecraft/client/renderer/LightTexture;Lnet/minecraft/client/Camera;F)V",
             at = @At(

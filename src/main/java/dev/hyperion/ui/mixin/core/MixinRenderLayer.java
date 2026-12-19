@@ -5,10 +5,6 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.ModifyArg;
 
-/**
- * Порт ImmediatelyFast: текстовые RenderType-слои теряют флаг translucency —
- * это позволяет батчить их (consolidate consecutive geometry).
- */
 @Mixin(value = RenderType.class, priority = 500)
 public abstract class MixinRenderLayer {
 

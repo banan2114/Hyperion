@@ -10,10 +10,6 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.ModifyConstant;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * Порт ImmediatelyFast: атлас глифов 256→2048 — меньше переключений
- * текстур при рендере текста (font_atlas_resizing).
- */
 @Mixin(FontTexture.class)
 public abstract class MixinGlyphAtlasTexture {
 

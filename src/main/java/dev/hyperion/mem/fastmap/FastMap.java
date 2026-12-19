@@ -15,9 +15,6 @@ public class FastMap<Value> {
 
     private final List<FastMapKey<?>> keys;
     private final List<Value> valueMatrix;
-    // It might be possible to get rid of this (and the equivalent map for values) by sorting the key vectors by
-    // property name (natural order for values) and using a binary search above a given size, but choosing that size
-    // would likely be more effort than it's worth
     private final Reference2IntMap<Property<?>> toKeyIndex;
     private final ReferenceSet<Property<?>> propertySet;
 
@@ -60,14 +57,6 @@ public class FastMap<Value> {
         }
     }
 
-    /**
-     * Computes the value for a neighbor state
-     *
-     * @param oldIndex The original state index
-     * @param prop     The property to be replaced
-     * @param value    The new value of this property
-     * @return The value corresponding to the specified neighbor, or null if value is not a valid value for prop
-     */
     @Nullable
     public Value with(int oldIndex, Property<?> prop, Object value) {
         if (!(value instanceof Comparable<?> valueComparable)) {
@@ -95,13 +84,6 @@ public class FastMap<Value> {
         return id;
     }
 
-    /**
-     * Returns the value assigned to a property at a given map index
-     *
-     * @param stateIndex The map index for the assignment to check
-     * @param property   The property to retrieve
-     * @return The value of the property or null if the state if not present
-     */
     @Nullable
     public <T extends Comparable<T>>
     T getValue(int stateIndex, Property<T> property) {
@@ -121,12 +103,6 @@ public class FastMap<Value> {
         }
     }
 
-    /**
-     * Returns the given property and its value in the given state
-     *
-     * @param propertyIndex The index of the property to retrieve
-     * @param stateIndex    The index of the state to use for the value
-     */
     public Map.Entry<Property<?>, Comparable<?>> getEntry(int propertyIndex, int stateIndex) {
         return new AbstractMap.SimpleImmutableEntry<>(
                 getKey(propertyIndex).getProperty(), getKey(propertyIndex).getValue(stateIndex)

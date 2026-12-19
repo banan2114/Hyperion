@@ -10,11 +10,7 @@ import net.minecraft.world.phys.shapes.DiscreteVoxelShape;
 import net.minecraft.world.phys.shapes.VoxelShape;
 
 public class VoxelShapeAlignedCuboidOffset extends VoxelShapeAlignedCuboid {
-    //keep track on how much the voxelSet was offset. minX,maxX,minY are stored offset already
-    //This is only required to calculate the position of the walls inside the VoxelShape.
-    //For shapes that are not offset the alignment is 0, but for offset shapes the walls move together with the shape.
     private final double xOffset, yOffset, zOffset;
-    //instead of keeping those variables, equivalent information can probably be recovered from minX, minY, minZ (which are 1/8th of a block aligned), but possibly with additional floating point error
 
     public VoxelShapeAlignedCuboidOffset(VoxelShapeAlignedCuboid originalShape, DiscreteVoxelShape voxels, double xOffset, double yOffset, double zOffset) {
         super(voxels,
@@ -84,10 +80,7 @@ public class VoxelShapeAlignedCuboidOffset extends VoxelShapeAlignedCuboid {
                     //no extra segments to collide with, because only one segment in total
                     return maxDist;
                 }
-                //extra segment walls / hitboxes inside this shape, evenly spaced out in 0..1 + shapeOffset
-                //round to the next segment wall, but with epsilon margin like vanilla
 
-                //using large epsilon and extra check here because +- shapeOffset can cause larger floating point errors
                 int segment = Mth.ceil((bMax - LARGE_EPSILON - shapeOffset) * segmentsPerUnit);
                 double wallPos = segment / (double) segmentsPerUnit + shapeOffset;
                 if (wallPos < bMax - EPSILON) {
@@ -113,10 +106,7 @@ public class VoxelShapeAlignedCuboidOffset extends VoxelShapeAlignedCuboid {
                     //no extra segments to collide with, because only one segment in total
                     return maxDist;
                 }
-                //extra segment walls / hitboxes inside this shape, evenly spaced out in 0..1
-                //round to the next segment wall, but with epsilon margin like vanilla
 
-                //using large epsilon and extra check here because +- shapeOffset can cause larger floating point errors
                 int segment = Mth.floor((bMin + LARGE_EPSILON - shapeOffset) * segmentsPerUnit);
                 double wallPos = segment / (double) segmentsPerUnit + shapeOffset;
                 if (wallPos > bMin + EPSILON) {

@@ -140,12 +140,6 @@ public class BlockStateCacheImpl {
         if (toKeep == toReplace) {
             return;
         }
-        // Mods have a tendency to keep their shapes in a custom cache, in addition to the blockstate cache. So removing
-        // duplicate shapes from the cache only fixes part of the problem. The proper fix would be to deduplicate the
-        // mod caches as well (or convince people to get rid of the larger ones), but that's not feasible. So: Accept
-        // that we can't do anything about shallow size and replace the internals with those used in the cache. This is
-        // not theoretically 100% safe since VSs can technically be modified after they are created, but handing out VSs
-        // that will be modified is unsafe in any case since a lot of vanilla code relies on VSs being immutable.
         ArrayVSAccess toReplaceAccess = (ArrayVSAccess) toReplace;
         ArrayVSAccess toKeepAccess = (ArrayVSAccess) toKeep;
         toReplaceAccess.setXPoints(toKeepAccess.getXPoints());

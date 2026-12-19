@@ -1,8 +1,13 @@
 {
-  "required": true,
   "package": "dev.hyperion.mixin",
+  "required": true,
   "compatibilityLevel": "JAVA_21",
+  "plugin": "dev.hyperion.HyperionMixinPlugin",
   "mixins": [
+    "loading.MinecraftServerLoadingMixin",
+    "loading.ServerLevelLoadingMixin"
+  ],
+  "client": [
     "boost.BeaconRendererMixin",
     "boost.BlockEntityRenderDispatcherMixin",
     "boost.EntityMixin",
@@ -13,8 +18,6 @@
     "boost.ParticleEngineAccessor",
     "boost.ParticleEngineMixin",
     "boost.TextureAtlasMixin",
-    "loading.MinecraftServerLoadingMixin",
-    "loading.ServerLevelLoadingMixin",
     "minecraft.LightTextureAccessor",
     "minecraft.MixinFogRenderer",
     "minecraft.MixinGameRenderer",
@@ -35,7 +38,6 @@
     "sodium.MixinSodiumWorldRenderer",
     "sodium.SodiumWorldRendererAccessor"
   ],
-  "client": [],
   "injectors": {
     "defaultRequire": 1
   }

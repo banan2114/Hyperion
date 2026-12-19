@@ -57,12 +57,6 @@ public abstract class PoiManagerMixin extends SectionStorage<PoiSection> impleme
                 .flatMap(set -> set.getRecords(predicate, status));
     }
 
-    /**
-     * Gets a random POI that matches the requirements. Uses spherical radius.
-     *
-     * @reason Retrieve all points of interest in one operation, avoid stream code
-     * @author JellySquid
-     */
     @Overwrite
     public Optional<BlockPos> getRandom(Predicate<Holder<PoiType>> typePredicate, Predicate<BlockPos> posPredicate,
                                         PoiManager.Occupancy status, BlockPos pos, int radius,
@@ -83,25 +77,12 @@ public abstract class PoiManagerMixin extends SectionStorage<PoiSection> impleme
         return Optional.empty();
     }
 
-    /**
-     * Gets the closest POI that matches the requirements.
-     *
-     * @reason Avoid stream-heavy code, use a faster iterator and callback-based approach
-     * @author 2No2Name
-     */
     @Overwrite
     public Optional<BlockPos> findClosest(Predicate<Holder<PoiType>> predicate, BlockPos pos, int radius,
                                           PoiManager.Occupancy status) {
         return this.findClosest(predicate, null, pos, radius, status);
     }
 
-    /**
-     * Gets the closest POI that matches the requirements.
-     * If there are several closest POIs, negative chunk coordinate first (sort by x, then z, then y)
-     *
-     * @reason Avoid stream-heavy code, use a faster iterator and callback-based approach
-     * @author JellySquid, 2No2Name
-     */
     @Overwrite
     public Optional<BlockPos> findClosest(Predicate<Holder<PoiType>> predicate,
                                           Predicate<BlockPos> posPredicate, BlockPos pos, int radius,
@@ -110,27 +91,12 @@ public abstract class PoiManagerMixin extends SectionStorage<PoiSection> impleme
         return pointOfInterestStream.map(PoiRecord::getPos).findFirst();
     }
 
-    /**
-     * Get number of matching POIs in sphere
-     *
-     * @reason Avoid stream-heavy code, use a faster iterator and callback-based approach
-     * @author JellySquid
-     */
     @Overwrite
     public long getCountInRange(Predicate<Holder<PoiType>> predicate, BlockPos pos, int radius,
                                 PoiManager.Occupancy status) {
         return this.withinSphereChunkSectionSorted(predicate, pos, radius, status).size();
     }
 
-    /**
-     * Get all POI in sphere around origin with given radius. Order is vanilla order
-     * Vanilla order (might be undefined, but pratically):
-     * Chunk section order: Negative X first, if equal, negative Z first, if equal, negative Y first.
-     * Within the chunk section: Whatever the internal order is (we are not modifying that)
-     *
-     * @author JellySquid
-     * @reason Avoid stream-heavy code, use faster filtering and fetches
-     */
     @Overwrite
     public Stream<PoiRecord> getInRange(Predicate<Holder<PoiType>> predicate, BlockPos sphereOrigin, int radius,
                                         PoiManager.Occupancy status) {
@@ -141,11 +107,6 @@ public abstract class PoiManagerMixin extends SectionStorage<PoiSection> impleme
     public Optional<PoiRecord> lithium$findNearestForPortalLogic(BlockPos origin, int radius, Holder<PoiType> type,
                                                                  PoiManager.Occupancy status,
                                                                  Predicate<PoiRecord> afterSortPredicate, WorldBorder worldBorder) {
-        // Order of the POI:
-        // return closest accepted POI (L2 distance). If several exist:
-        // return the one with most negative Y. If several exist:
-        // return the one with most negative X. If several exist:
-        // return the one with most negative Z. If several exist: Be confused about two POIs being in the same location.
 
         boolean worldBorderIsFarAway = worldBorder == null || worldBorder.getDistanceToBorder(origin.getX(), origin.getZ()) > radius + 3;
         Predicate<PoiRecord> poiPredicateAfterSorting;

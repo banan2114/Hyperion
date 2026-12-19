@@ -7,11 +7,6 @@ import net.minecraft.server.packs.metadata.MetadataSectionType;
 import java.util.Collections;
 import java.util.List;
 
-/**
- * Порт ImmediatelyFast: секция метаданных ресурс-пака "immediatelyfast" —
- * паки объявляют, какие оптимизации совместимы с их core-шейдерами.
- * Ключ сохранён как у оригинала для совместимости с существующими паками.
- */
 public record ImmediatelyFastResourcePackMetadata(List<String> compatibleFeatures) {
 
     public static final ImmediatelyFastResourcePackMetadata DEFAULT = new ImmediatelyFastResourcePackMetadata(Collections.emptyList());

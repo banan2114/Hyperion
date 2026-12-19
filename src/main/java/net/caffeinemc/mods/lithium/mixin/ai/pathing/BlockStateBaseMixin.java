@@ -35,9 +35,6 @@ public abstract class BlockStateBaseMixin implements BlockStatePathingCache {
             this.pathNodeType = null;
         }
         try {
-            //Passing null as previous node type to the method signals to other lithium mixins that we only want the neighbor behavior of this block and not its neighbors
-            //Using exceptions for control flow, but this way we do not need to copy the code for the cache initialization, reducing required maintenance and improving mod compatibility
-            //noinspection DataFlowIssue
             this.pathNodeTypeNeighbor = (WalkNodeEvaluator.checkNeighbourBlocks(new PathfindingContext(singleBlockBlockView, null), 1, 1, 1, null));
             //noinspection ConstantValue
             if (this.pathNodeTypeNeighbor == null) {

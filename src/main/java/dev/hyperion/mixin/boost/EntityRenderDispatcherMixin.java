@@ -14,15 +14,6 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * Boost на точке рендера сущности:
- * <ul>
- *   <li>отключение теней (полный пропуск прохода теней);</li>
- *   <li>LOS-куллинг: вызывается ПОСЛЕ проверок дистанции и фрустума,
- *       то есть только для сущностей, которые реально собрались рисовать —
- *       лишних рейкастов за спиной или вне экрана нет.</li>
- * </ul>
- */
 @Mixin(EntityRenderDispatcher.class)
 public class EntityRenderDispatcherMixin {
 

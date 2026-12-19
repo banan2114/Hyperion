@@ -30,14 +30,6 @@ public abstract class PathNodeCache {
         return ((BlockStatePathingCache) state).lithium$getNeighborPathNodeType();
     }
 
-    /**
-     * Returns whether a chunk section is free of dangers. This makes use of a caching layer to greatly
-     * accelerate neighbor danger checks when path-finding.
-     *
-     * @param section The chunk section to test for dangers
-     * @return True if this neighboring section is free of any dangers, otherwise false if it could
-     * potentially contain dangers
-     */
     public static boolean isSectionSafeAsNeighbor(LevelChunkSection section) {
         // Empty sections can never contribute a danger
         if (section.hasOnlyAir()) {
@@ -71,9 +63,6 @@ public abstract class PathNodeCache {
                 }
             }
 
-            // If we can guarantee that blocks won't be modified while the cache is active, try to see if the chunk
-            // section is empty or contains any dangerous blocks within the palette. If not, we can assume any checks
-            // against this chunk section will always fail, allowing us to fast-exit.
             if (section == null || PathNodeCache.isSectionSafeAsNeighbor(section)) {
                 return fallback; //TODO side effects of vanilla's path node caching (PathTypeCache maybe has broken invalidation for barely loaded chunks)
             }

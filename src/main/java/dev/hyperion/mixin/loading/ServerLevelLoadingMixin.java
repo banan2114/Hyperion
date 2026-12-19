@@ -6,13 +6,6 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.ModifyVariable;
 
-/**
- * Порт Ksyxis (MIT, Copyright (c) 2021-2026 VidTu):
- * не добавлять region-ticket на спавн при установке точки спавна
- * (ServerLevel.setDefaultSpawnPos читает spawnChunkRadius — подменяем на 0).
- * Дополняет MinecraftServerLoadingMixin: так спавн-чанки не грузятся и при
- * первичной установке спавна.
- */
 @Mixin(ServerLevel.class)
 public class ServerLevelLoadingMixin {
 

@@ -7,10 +7,6 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * Порт ImmediatelyFast: модификация model-view/projection матриц во время
- * батчинга требует сброса текущего батча (RenderSystem не обфусцируется).
- */
 @Mixin(value = RenderSystem.class, remap = false)
 public abstract class MixinRenderSystem {
 

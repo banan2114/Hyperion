@@ -101,10 +101,6 @@ public class BufferArena {
         return upload(stream, addr, (int) segments.getSize(addr));
     }
 
-    /**
-     * Uploads only the live quad range. The allocation may have a larger
-     * capacity after a previous rebuild, but stale tail data is not uploaded.
-     */
     public long upload(UploadingBufferStream stream, int addr, int quads) {
         int capacity = (int) segments.getSize(addr);
         if (!canReuseCapacity(capacity, quads)) {

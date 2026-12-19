@@ -38,15 +38,6 @@ public abstract class FlowingFluidMixin {
     public abstract Fluid getFlowing();
 
 
-    /*
-     * getSpread:
-     * Given block position and some new block state
-     * Caches for block offsets -> block/fluid state and
-     *                block offsets -> can flow down bool
-     * For each direction:
-     *   Cache block offset -> block/fluid state
-     *   Get "updated state" for block offset
-     */
 
     @Shadow
     /*Checks if creating a water source or flowing, and the correct block state in case the block is going to be set*/
@@ -155,19 +146,7 @@ public abstract class FlowingFluidMixin {
 
     @Unique
     private void calculateComplexFluidFlowDirections(Level world, BlockPos startPos, BlockState startState, BlockState[] blockStateCache, Map<Direction, FluidState> flowResultByDirection) {
-        //Search like breadth-first-search for paths the fluid can flow
-        //Only move in directions the fluid can move (e.g. block can contain / be replaced by fluid) (vanilla conditions)
-        //For each node remember the first move step (direction) of the paths that led to this node
-        //Break when the BFS found all paths of a length up to some length, if any of those paths found a node with a
-        // hole below. Then return the union of the stored first move steps of the nodes with a hole below.
-        //In total, this finds the directions from the starting location which are the first step towards one of the
-        // closest holes, just like vanilla.
 
-        //For each position relevant:
-        // Is there a hole below
-        // What is the shortest path length to center -
-        // Which direct neighbors of the center are on a shortest-path to this location - 4 bits
-        // Which direct neighbors of the pos are previous node on the path from center - 4 bits
 
         Byte2ByteOpenHashMap prevPositions = new Byte2ByteOpenHashMap();
         Byte2ByteOpenHashMap currentPositions = new Byte2ByteOpenHashMap();

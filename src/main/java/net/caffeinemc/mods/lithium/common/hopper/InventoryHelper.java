@@ -22,9 +22,6 @@ public class InventoryHelper {
     }
 
     private static LithiumStackList upgradeToLithiumStackList(LithiumInventory inventory) {
-        //generate loot to avoid any problems with directly accessing the inventory slots
-        //the loot that is generated here is not generated earlier than in vanilla, because vanilla generates loot
-        //when the hopper checks whether the inventory is empty or full
         inventory.generateLootLithium();
         //get the stack list after generating loot, just in case generating loot creates a new stack list
         NonNullList<ItemStack> stackList = inventory.getInventoryLithium();

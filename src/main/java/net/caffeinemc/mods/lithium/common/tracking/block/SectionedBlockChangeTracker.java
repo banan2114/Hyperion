@@ -167,13 +167,6 @@ public class SectionedBlockChangeTracker {
         }
     }
 
-    /**
-     * Method to quickly check whether any relevant blocks changed inside the relevant chunk sections after
-     * the last test.
-     *
-     * @param lastCheckedTime time of the last interaction attempt
-     * @return whether any relevant entity moved in the tracked area
-     */
     public boolean isUnchangedSince(long lastCheckedTime) {
         if (lastCheckedTime <= this.maxChangeTime) {
             return false;

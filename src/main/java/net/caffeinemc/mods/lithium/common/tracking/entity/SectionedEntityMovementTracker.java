@@ -48,13 +48,6 @@ public abstract class SectionedEntityMovementTracker<E extends EntityAccess, S> 
                 this.trackedWorldSections.equals(((SectionedEntityMovementTracker<?, ?>) obj).trackedWorldSections);
     }
 
-    /**
-     * Method to quickly check whether any relevant entities moved inside the relevant entity sections after
-     * the last interaction attempt.
-     *
-     * @param lastCheckedTime time of the last interaction attempt
-     * @return whether any relevant entity moved in the tracked area
-     */
     public boolean isUnchangedSince(long lastCheckedTime) {
         if (lastCheckedTime <= this.maxChangeTime) {
             return false;

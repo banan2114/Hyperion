@@ -4,10 +4,6 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.resources.ResourceLocation;
 
-/**
- * Порт ImmediatelyFast: атлас-текстура для карт — до 1024 карт на одной
- * текстуре вместо отдельных текстур (map_atlas_generation).
- */
 public class MapAtlasTexture implements AutoCloseable {
 
     public static final int ATLAS_SIZE = 4096;

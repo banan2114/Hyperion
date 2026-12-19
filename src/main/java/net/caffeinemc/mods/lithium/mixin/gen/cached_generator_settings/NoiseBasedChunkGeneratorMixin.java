@@ -20,13 +20,6 @@ public class NoiseBasedChunkGeneratorMixin {
     private Holder<NoiseGeneratorSettings> settings;
     private int cachedSeaLevel;
 
-    /**
-     * Use cached sea level instead of retrieving from the registry every time.
-     * This method is called for every block in the chunk so this will save a lot of registry lookups.
-     *
-     * @author SuperCoder79
-     * @reason avoid registry lookup
-     */
     @Overwrite
     public int getSeaLevel() {
         return this.cachedSeaLevel;

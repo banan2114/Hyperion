@@ -21,10 +21,6 @@ import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.Slice;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * Порт ImmediatelyFast: GuiGraphics — отложенная отрисовка украшений
- * предметов, корректный depth-test и flush при смене порядка.
- */
 @Mixin(GuiGraphics.class)
 public abstract class MixinDrawContext {
 

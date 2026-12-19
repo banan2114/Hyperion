@@ -13,16 +13,6 @@ import net.minecraft.world.level.chunk.status.ChunkStatus;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 
-/**
- * This is intended to be used to optimize Non-POI block searches by pre-checking the ChunkSections, getting the
- * ChunkAccesses which then allows for returning early or only calling getBlockState in possible ChunkSections.
- * <p>
- * Note: Please correctly specify shouldChunkLoad based on whether the getBlockState in vanilla can chunk load or not.
- * The default in game is that it can. Setting it to true will mean that the search will assume that unloaded chunks
- * may have the target and will chunk load then search them if and when it reaches it.
- *
- * @author jcw780
- */
 public class CheckAndCacheBlockChecker {
     private final FixedChunkAccessSectionBitBuffer chunkSections2MaybeContainsMatchingBlock;
     private final LevelReader levelReader;
@@ -60,11 +50,6 @@ public class CheckAndCacheBlockChecker {
                     chunkMaybeHas = this.checkChunkSection(chunkAccess, x, y, z) || chunkMaybeHas;
                 }
             } else if (this.shouldChunkLoad) {
-                /* If the search may chunk load then it is possible that target blocks may be revealed when the search
-                 * reaches it. Since we cannot load the chunks and check now, we cannot definitively exclude subchunks
-                 * inside the chunk. This means that we must flag subchunks that are within build limit - otherwise air
-                 * anyway - for the search.
-                 */
                 for (int y : this.chunkSections2MaybeContainsMatchingBlock.getSectionYInRange()) {
                     this.chunkSections2MaybeContainsMatchingBlock.setChunkSectionStatus(SectionPos.asLong(x, y, z),
                             !levelReader.isOutsideBuildHeight(SectionPos.sectionToBlockCoord(y)));

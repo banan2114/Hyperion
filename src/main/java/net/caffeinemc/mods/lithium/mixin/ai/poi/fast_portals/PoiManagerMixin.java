@@ -37,13 +37,6 @@ public abstract class PoiManagerMixin extends SectionStorage<PoiSection> {
     }
 
 
-    /**
-     * @author Crec0, 2No2Name
-     * @reason Streams in this method cause unnecessary lag. Simply rewriting this to not use streams, we gain
-     * considerable performance. Noticeable when large amount of entities are traveling through nether portals.
-     * Furthermore, caching whether all surrounding chunks are loaded is more efficient than caching the state
-     * of single chunks only.
-     */
     @Overwrite
     public void ensureLoadedAndValid(LevelReader worldView, BlockPos pos, int radius) {
         if (this.preloadRadius != radius) {

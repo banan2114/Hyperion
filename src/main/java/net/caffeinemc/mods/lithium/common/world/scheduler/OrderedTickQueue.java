@@ -93,10 +93,6 @@ public class OrderedTickQueue<T> extends AbstractQueue<ScheduledTick<T>> {
             this.arr = copyArray(this.arr, HashCommon.nextPowerOfTwo(this.arr.length + 1));
         }
         if (tick.subTickOrder() <= this.currentMaxSubTickOrder) {
-            //Set to unsorted instead of slowing down the insertion
-            //This is rare but may happen in bulk
-            //Sorting later needs O(n*log(n)) time, but it only needs to happen when unordered insertion needs to happen
-            //Therefore it is better than n times log(n) time of the PriorityQueue that happens on ordered insertion too
             ScheduledTick<T> firstTick = this.isSorted ? this.size() > 0 ? this.arr[this.firstIndex] : null : this.unsortedPeekResult;
             this.isSorted = false;
             this.unsortedPeekResult = firstTick == null || tick.subTickOrder() < firstTick.subTickOrder() ? tick : firstTick;

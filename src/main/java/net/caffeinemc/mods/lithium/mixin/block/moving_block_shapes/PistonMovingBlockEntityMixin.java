@@ -37,10 +37,6 @@ public abstract class PistonMovingBlockEntityMixin {
     @Shadow
     private BlockState movedState;
 
-    /**
-     * Avoid calling {@link Shapes#or(VoxelShape, VoxelShape)} whenever possible - use precomputed merged piston head + base shapes and
-     * cache the results for all union calls with an empty shape as first argument. (these are all other cases)
-     */
     @Inject(
             method = "getCollisionShape(Lnet/minecraft/world/level/BlockGetter;Lnet/minecraft/core/BlockPos;)Lnet/minecraft/world/phys/shapes/VoxelShape;",
             at = @At(
@@ -73,17 +69,6 @@ public abstract class PistonMovingBlockEntityMixin {
         }
     }
 
-    /**
-     * We cache the offset and simplified VoxelShapes that are otherwise constructed on every call of getCollisionShape.
-     * For each offset direction and distance (6 directions, 2 distances each, and no direction with 0 distance) we
-     * store the offset and simplified VoxelShapes in the original VoxelShape when they are accessed the first time.
-     * We use safe publication, because both the Render and Server thread are using the cache.
-     *
-     * @param blockShape the original shape, must not be modified after passing it as an argument to this method
-     * @param offset     the offset distance
-     * @param direction  the offset direction
-     * @return blockShape offset and simplified
-     */
     private static VoxelShape getOffsetAndSimplified(VoxelShape blockShape, float offset, Direction direction) {
         VoxelShape offsetSimplifiedShape = ((OffsetVoxelShapeCache) blockShape).lithium$getOffsetSimplifiedShape(offset, direction);
         if (offsetSimplifiedShape == null) {
@@ -94,11 +79,6 @@ public abstract class PistonMovingBlockEntityMixin {
         return offsetSimplifiedShape;
     }
 
-    /**
-     * Precompute all 18 possible configurations for the merged piston base and head shape.
-     *
-     * @return The array of the merged VoxelShapes, indexed by {@link PistonBlockEntityMixin#getIndexForMergedShape(float, Direction)}
-     */
     private static VoxelShape[] precomputePistonBaseWithMovingHeadShapes() {
         float[] offsets = {0f, 0.5f, 1f};
         Direction[] directions = Direction.values();
@@ -109,11 +89,6 @@ public abstract class PistonMovingBlockEntityMixin {
             VoxelShape baseShape = Blocks.PISTON.defaultBlockState().setValue(PistonBaseBlock.EXTENDED, true)
                     .setValue(PistonBaseBlock.FACING, facing).getCollisionShape(null, null);
             for (float offset : offsets) {
-                //this cache is only required for the merged piston head + base shape.
-                //this shape is only used when !this.extending
-                //here: isShort = this.extending != 1.0F - this.progress < 0.25F can be simplified to:
-                //isShort = f < 0.25F , because f = getAmountExtended(this.progress) can be simplified to f == 1.0F - this.progress
-                //therefore isShort is dependent on the offset:
                 boolean isShort = offset < 0.25f;
 
                 VoxelShape headShape = (Blocks.PISTON_HEAD.defaultBlockState().setValue(PistonHeadBlock.FACING, facing))

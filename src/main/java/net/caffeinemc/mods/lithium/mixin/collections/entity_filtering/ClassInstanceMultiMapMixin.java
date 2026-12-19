@@ -22,11 +22,6 @@ public class ClassInstanceMultiMapMixin<T> {
     @Final
     private List<T> allInstances;
 
-    /**
-     * @reason Only perform the slow Class#isAssignableFrom(Class) if a list doesn't exist for the type, otherwise
-     * we can assume it's already valid. The slow-path code is moved to a separate method to help the JVM inline this.
-     * @author JellySquid
-     */
     @SuppressWarnings("unchecked")
     @Overwrite
     public <S> Collection<S> find(Class<S> type) {

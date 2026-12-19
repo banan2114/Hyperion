@@ -10,11 +10,6 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 
-/**
- * Optimizations for Explosions: Remove duplicate {@link Explosion#getSeenPercent(Vec3, Entity)} calls.
- *
- * @author Crosby
- */
 @Mixin(Explosion.class)
 public abstract class ExplosionMixin implements ExplosionCache {
     @Unique

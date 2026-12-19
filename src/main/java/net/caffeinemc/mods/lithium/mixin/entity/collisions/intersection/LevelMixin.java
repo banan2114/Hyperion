@@ -14,11 +14,6 @@ import org.spongepowered.asm.mixin.Mixin;
 @Mixin(Level.class)
 public abstract class LevelMixin implements LevelAccessor {
 
-    /**
-     * Checks whether the area is empty from blocks, hard entities and the world border.
-     * Only access relevant entity classes, use more efficient block access
-     * @author 2No2Name
-     */
     @Override
     public boolean noCollision(@Nullable Entity entity, AABB box) {
         boolean ret = !LithiumEntityCollisions.doesBoxCollideWithBlocks((Level) (Object) this, entity, box);

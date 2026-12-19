@@ -9,10 +9,6 @@ import net.minecraft.world.level.chunk.status.ChunkStatus;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;
 
-/**
- * Implement the interface members of {@link LevelReader} and {@link CollisionGetter} directly to avoid complicated
- * method invocations between interface boundaries, helping the JVM to inline and optimize code.
- */
 @Mixin(Level.class)
 public abstract class LevelMixin implements LevelAccessor {
     /**

@@ -20,12 +20,6 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import org.spongepowered.asm.mixin.injection.callback.LocalCapture;
 
-/**
- * Keep track of how many blocks that meet certain criteria are in this chunk section.
- * E.g. if no over-sized blocks are there, collision code can skip a few blocks.
- *
- * @author 2No2Name
- */
 @Mixin(LevelChunkSection.class)
 public abstract class LevelChunkSectionMixin implements BlockCountingSection, BlockListeningSection {
 
@@ -142,10 +136,6 @@ public abstract class LevelChunkSectionMixin implements BlockCountingSection, Bl
         int flags = ((BlockStateFlagHolder) newState).lithium$getAllFlags();
 
         int flagsXOR = prevFlags ^ flags;
-        //we need to iterate over indices that changed or are in the listeningMask
-        //Some Listening Flags are sensitive to both the previous and the new block. Others are only sensitive to
-        //blocks that are different according to the predicate (XOR). For XOR, the block counting needs to be updated
-        //as well.
         int iterateFlags = (~BlockStateFlags.LISTENING_MASK_OR & flagsXOR) |
                 (BlockStateFlags.LISTENING_MASK_OR & this.listeningMask & (prevFlags | flags));
         int flagIndex;

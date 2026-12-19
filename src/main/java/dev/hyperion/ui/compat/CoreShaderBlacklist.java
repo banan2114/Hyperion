@@ -2,10 +2,6 @@ package dev.hyperion.ui.compat;
 
 import java.util.List;
 
-/**
- * Порт ImmediatelyFast: список core-шейдеров, модификация которых в
- * ресурс-паках конфликтует с оптимизациями (атлас шрифтов/батчинг HUD).
- */
 public class CoreShaderBlacklist {
 
     private static final List<String> BLACKLIST = List.of(

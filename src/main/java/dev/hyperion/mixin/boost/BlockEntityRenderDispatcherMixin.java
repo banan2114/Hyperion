@@ -17,16 +17,6 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * Boost для блок-сущностей:
- * <ul>
- *   <li>дальность: сундуки/знаки/маяки дальше {@code block_entity_render_distance};</li>
- *   <li>LOS: закрытые стеной сундуки и пр. не рисуются (сундук в стене
- *       на складе — типичный выигрыш).</li>
- * </ul>
- * <p>Маяк и кондуит исключены из LOS: их рендер (луч/лучи) выходит за
- * пределы бокса блока.</p>
- */
 @Mixin(BlockEntityRenderDispatcher.class)
 public class BlockEntityRenderDispatcherMixin {
 

@@ -14,12 +14,6 @@ import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Redirect;
 
-/**
- * Вариант {@link NoiseBasedChunkGeneratorMixin} для Lithium (порт Noisium,
- * LGPL-3.0): Lithium переработал подсчёт блоков в LevelChunkSection,
- * поэтому счётчики не ведутся вручную, а пересчитываются через
- * recalcBlockCounts() после генерации.
- */
 @Mixin(NoiseBasedChunkGenerator.class)
 public abstract class LithiumNoiseBasedChunkGeneratorMixin {
 
@@ -39,11 +33,6 @@ public abstract class LithiumNoiseBasedChunkGeneratorMixin {
         return section.getStates().getAndSetUnchecked(x, y, z, state);
     }
 
-    /**
-     * @author Steveplays28 (порт: Hyperion)
-     * @reason Индексный цикл по массиву секций + recalcBlockCounts()
-     *         для совместимости с Lithium.
-     */
     @Overwrite
     private ChunkAccess method_38332(ChunkAccess chunk, int heightFloorDiv, NoiseSettings settings, int minY,
                                      Blender blender, StructureManager structureManager, RandomState randomState, int minYFloorDiv) {

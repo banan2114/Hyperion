@@ -26,19 +26,6 @@ import java.util.function.Predicate;
 public class WorldHelper {
     public static final boolean CUSTOM_TYPE_FILTERABLE_LIST_DISABLED = !ClassGroupFilterableList.class.isAssignableFrom(ClassInstanceMultiMap.class);
 
-    /**
-     * Partial [VanillaCopy]
-     * The returned entity iterator is only used for collision interactions. As most entities do not collide with other
-     * entities (cramming is different), getting them is not necessary. This is why we only get entities when they override
-     * {@link Entity#canBeCollidedWith()} if the reference entity does not override {@link Entity#canCollideWith(Entity)}.
-     * Note that the returned iterator contains entities that override these methods. This does not mean that these methods
-     * always return true.
-     *
-     * @param entityView      the world
-     * @param box             the box the entities have to collide with
-     * @param collidingEntity the entity that is searching for the colliding entities
-     * @return iterator of entities with collision boxes
-     */
     public static List<Entity> getEntitiesForCollision(EntityGetter entityView, AABB box, Entity collidingEntity) {
         if (!CUSTOM_TYPE_FILTERABLE_LIST_DISABLED && entityView instanceof Level world && (collidingEntity == null || !EntityClassGroup.CUSTOM_COLLIDE_LIKE_MINECART_BOAT_WINDCHARGE.contains(collidingEntity))) {
             EntitySectionStorage<Entity> cache = getEntityCacheOrNull(world);

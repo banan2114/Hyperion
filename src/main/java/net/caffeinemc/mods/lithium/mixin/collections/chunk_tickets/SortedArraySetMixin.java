@@ -15,11 +15,6 @@ public abstract class SortedArraySetMixin<T> implements Collection<T> {
     @Shadow
     T[] contents;
 
-    /**
-     * Add an optimized implementation of {@link Collection#removeIf(Predicate)} which doesn't attempt to shift
-     * the values in the array multiple times with each removal. This also eliminates a number of object allocations
-     * and works on the direct backing array, speeding things up a fair chunk.
-     */
     @Override
     public boolean removeIf(Predicate<? super T> filter) {
         T[] arr = this.contents;

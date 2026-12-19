@@ -36,10 +36,6 @@ public abstract class EntitySectionMixin<T extends EntityAccess> implements Clim
     @Shadow
     private Visibility chunkStatus;
 
-    /**
-     * Contains entities that are pushable under some conditions. Entities that are cached to be inside a climbable block
-     * and therefore cannot be pushed (only applied to some entity types) are hidden by the mask until the cache is cleared.
-     */
     @Unique
     private ReferenceMaskedList<Entity> pushableEntities;
 
@@ -144,14 +140,6 @@ public abstract class EntitySectionMixin<T extends EntityAccess> implements Clim
         }
     }
 
-    /**
-     * Whether entities with the given feet BlockState should be considered to be pushable. Some entity types are not
-     * pushable when they are inside climbable blocks like ladders. Returns true for edge-cases
-     * like entity in a trapdoor (which maybe is climbable due to a ladder below).
-     *
-     * @param cachedFeetBlockState cached BlockState at entity feet
-     * @return whether the entity should be treated as pushable
-     */
     @Unique
     private static boolean entityPushableHeuristic(BlockState cachedFeetBlockState) {
         return cachedFeetBlockState == null || !cachedFeetBlockState.is(BlockTags.CLIMBABLE);

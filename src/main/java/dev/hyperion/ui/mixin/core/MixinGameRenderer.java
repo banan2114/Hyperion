@@ -12,10 +12,6 @@ import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import dev.hyperion.ui.batching.BatchingBuffers;
 
-/**
- * Порт ImmediatelyFast (LGPL-3.0, RK_01/RaphiMC): universal batching —
- * GameRenderer получает отложенные буферы вместо немедленных.
- */
 @Mixin(GameRenderer.class)
 public abstract class MixinGameRenderer {
 

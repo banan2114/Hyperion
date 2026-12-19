@@ -20,16 +20,6 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-/**
- * Порт FastQuit (MIT): завершение фонового сохранения.
- *
- * <ul>
- *   <li>onServerExit — убирает сервер из savingWorlds, показывает тост
- *       «мир сохранён (время)»;</li>
- *   <li>stopServer — не сохраняет игроков, если мир удаляется;</li>
- *   <li>saveAllChunks — не сохраняет мир, если он удаляется.</li>
- * </ul>
- */
 @Mixin(MinecraftServer.class)
 public abstract class MinecraftServerMixin {
 
