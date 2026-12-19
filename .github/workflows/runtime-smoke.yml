@@ -31,8 +31,22 @@ jobs:
           jars=$(find "$HOME/.gradle/caches" -type f -name '*.jar' -print)
           classpath=$(printf '%s' "$jars" | tr '\n' ':')
           javap -classpath "$classpath" -c -p net.minecraft.client.Minecraft > /tmp/hyperion-minecraft-javap.txt
-          grep -A90 -E 'public void (run|close|stop|destroy|disconnect)\(' /tmp/hyperion-minecraft-javap.txt | head -500 | while IFS= read -r line; do
-            echo "::error::$line"
+          python3 - <<'PY'
+import re
+lines = open('/tmp/hyperion-minecraft-javap.txt').read().splitlines()
+selected = []
+active = False
+for line in lines:
+    if re.match(r'  (?:public|private|protected|static).*\b(?:run|close|stop|destroy|disconnect)\(', line):
+        active = True
+    elif re.match(r'  (?:public|private|protected|static)', line):
+        active = False
+    if active:
+        selected.append(line)
+open('/tmp/hyperion-minecraft-shutdown.txt', 'w').write('\n'.join(selected))
+PY
+          base64 -w0 /tmp/hyperion-minecraft-shutdown.txt | fold -w 16000 | while IFS= read -r chunk; do
+            echo "::error::JAVAP:$chunk"
           done
 
       - name: Install virtual display and Mesa
@@ -91,6 +105,9 @@ jobs:
           cp /tmp/hyperion-glxinfo.log artifact/runtime-smoke/glxinfo.log
           if [ -f /tmp/hyperion-minecraft-javap.txt ]; then
             cp /tmp/hyperion-minecraft-javap.txt artifact/runtime-smoke/minecraft-javap.txt
+          fi
+          if [ -f /tmp/hyperion-minecraft-shutdown.txt ]; then
+            cp /tmp/hyperion-minecraft-shutdown.txt artifact/runtime-smoke/minecraft-shutdown.txt
           fi
           run_dir=build/run/runtime-smoke
           if [ -d "$run_dir" ]; then
