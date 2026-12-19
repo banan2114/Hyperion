@@ -108,7 +108,7 @@ public final class RuntimeSmoke implements ClientModInitializer {
             clickCreateWorld();
             awaitWorld();
 
-            server = onClient(client -> client.getSingleplayerServer());
+            server = computeOnClient(client -> client.getSingleplayerServer());
             if (server == null) {
                 throw new AssertionError("The world loaded without an integrated server");
             }
@@ -179,15 +179,15 @@ public final class RuntimeSmoke implements ClientModInitializer {
     private void awaitWorld() throws Exception {
         long deadline = System.nanoTime() + WORLD_TIMEOUT_NANOS;
         while (true) {
-            if (onClient(RuntimeSmoke::isExperimentalWarning)) {
+            if (computeOnClient(RuntimeSmoke::isExperimentalWarning)) {
                 clickButton("gui.yes");
                 continue;
             }
-            if (onClient(client -> client.screen instanceof BackupConfirmScreen)) {
+            if (computeOnClient(client -> client.screen instanceof BackupConfirmScreen)) {
                 clickButton("selectWorld.backupJoinSkipButton");
                 continue;
             }
-            boolean loaded = onClient(client -> client.level != null && client.player != null
+            boolean loaded = computeOnClient(client -> client.level != null && client.player != null
                     && client.getSingleplayerServer() != null
                     && !(client.screen instanceof LevelLoadingScreen)
                     && !(client.screen instanceof ReceivingLevelScreen));
@@ -204,7 +204,7 @@ public final class RuntimeSmoke implements ClientModInitializer {
     private void awaitChunks() throws Exception {
         long deadline = System.nanoTime() + WORLD_TIMEOUT_NANOS;
         while (true) {
-            boolean ready = onClient(client -> {
+            boolean ready = computeOnClient(client -> {
                 if (client.level == null || client.player == null || client.levelRenderer == null) {
                     return false;
                 }
@@ -279,7 +279,7 @@ public final class RuntimeSmoke implements ClientModInitializer {
     }
 
     private void scheduleBlockActivity() throws Exception {
-        BlockPos pos = onClient(client -> client.player.blockPosition().offset(3, 4, 3));
+        BlockPos pos = computeOnClient(client -> client.player.blockPosition().offset(3, 4, 3));
         String base = pos.getX() + " " + pos.getY() + " " + pos.getZ();
         runServerCommand("setblock " + base + " minecraft:stone replace");
         runServerCommand("setblock " + base + " minecraft:air destroy");
@@ -305,7 +305,7 @@ public final class RuntimeSmoke implements ClientModInitializer {
         });
         long deadline = System.nanoTime() + WORLD_TIMEOUT_NANOS;
         while (true) {
-            boolean closed = onClient(client -> client.level == null && server.isShutdown());
+            boolean closed = computeOnClient(client -> client.level == null && server.isShutdown());
             if (closed) {
                 onClient(client -> client.setScreen(new TitleScreen()));
                 return;
@@ -431,13 +431,28 @@ public final class RuntimeSmoke implements ClientModInitializer {
         return false;
     }
 
+    private interface ClientAction {
+        void run(Minecraft client) throws Throwable;
+    }
+
     private interface ClientTask<T> {
         T run(Minecraft client) throws Throwable;
     }
 
-    private static <T> T onClient(ClientTask<T> task) throws Exception {
+    private static void onClient(ClientAction task) throws Exception {
+        invokeClient(() -> {
+            task.run(Minecraft.getInstance());
+            return null;
+        });
+    }
+
+    private static <T> T computeOnClient(ClientTask<T> task) throws Exception {
+        return invokeClient(() -> task.run(Minecraft.getInstance()));
+    }
+
+    private static <T> T invokeClient(RuntimeSmokeThreading.Task<T> task) throws Exception {
         try {
-            return RuntimeSmokeThreading.onClient(() -> task.run(Minecraft.getInstance()));
+            return RuntimeSmokeThreading.onClient(task);
         } catch (RuntimeException | Error e) {
             throw e;
         } catch (Throwable throwable) {
