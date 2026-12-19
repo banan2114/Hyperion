@@ -23,7 +23,8 @@ import java.util.Map;
 public final class HyperionProfilerClient {
     private static final int WARMUP_FRAMES = 300;
     private static final int SAMPLE_FRAMES = 600;
-    private static final int APPLY_TIMEOUT_FRAMES = 120;
+    private static final int APPLY_TIMEOUT_FRAMES = 100_000;
+    private static final long APPLY_TIMEOUT_NANOS = 60_000_000_000L;
     private static final DateTimeFormatter RUN_ID_FORMAT =
             DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss-SSS").withZone(ZoneId.systemDefault());
 
@@ -40,6 +41,7 @@ public final class HyperionProfilerClient {
     private boolean requestedHyperionEnabled = true;
     private boolean reloadRequested = true;
     private int applyFrames;
+    private long applyStartedNanos;
     private FrameTimeRecorder recorder;
     private Map<String, String> runMetadata;
     private Map<String, String> enabledMetadata;
@@ -160,8 +162,16 @@ public final class HyperionProfilerClient {
     }
 
     private void frameEnd() {
-        if (minecraft.level == null || minecraft.level != worldIdentity) {
+        boolean worldChanged = minecraft.level == null || minecraft.level != worldIdentity;
+        if (worldChanged && stage != Stage.RESTORE) {
             fail("The world changed or unloaded during the benchmark");
+            return;
+        }
+        if (minecraft.level == null) {
+            if (stage == Stage.RESTORE) {
+                restorationReason = "The world unloaded before the renderer could be restored";
+                finishRestore();
+            }
             return;
         }
         if (reloadRequested) {
@@ -200,12 +210,22 @@ public final class HyperionProfilerClient {
             beginRun();
             return;
         }
-        applyFrames++;
-        if (applyFrames >= APPLY_TIMEOUT_FRAMES) {
+        if (applyTimeoutReached()) {
             fail("Timed out waiting for Hyperion mode " + requestedHyperionEnabled
                     + "; actual=" + state.actualHyperionEnabled()
                     + ", rendererPresent=" + state.rendererPresent());
+            return;
         }
+        applyFrames++;
+    }
+
+    private boolean applyTimeoutReached() {
+        long now = System.nanoTime();
+        if (applyFrames == 0) {
+            applyStartedNanos = now;
+        }
+        return applyFrames >= APPLY_TIMEOUT_FRAMES
+                || now - applyStartedNanos >= APPLY_TIMEOUT_NANOS;
     }
 
     private void beginRun() {
@@ -313,14 +333,17 @@ public final class HyperionProfilerClient {
             finishRestore();
             return;
         }
-        applyFrames++;
-        if (applyFrames >= APPLY_TIMEOUT_FRAMES) {
+        if (applyTimeoutReached()) {
             fail("Could not restore the original Hyperion setting; actual="
                     + state.actualHyperionEnabled() + ", rendererPresent=" + state.rendererPresent());
+            return;
         }
+        applyFrames++;
     }
 
     private void finishRestore() {
+        // Also restore the flag when a world unload prevented a renderer reload.
+        Hyperion.FORCE_DISABLE = originalForceDisable;
         finished = true;
         if (active == this) {
             active = null;

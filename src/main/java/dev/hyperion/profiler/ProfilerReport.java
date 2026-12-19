@@ -125,7 +125,7 @@ public final class ProfilerReport {
         lines.add("enabled_run=" + (enabled == null ? "missing" : enabled.id()));
         lines.add("disabled_run=" + (disabled == null ? "missing" : disabled.id()));
         if (!comparable) {
-            lines.add("invalid_reason=" + reason);
+            lines.add("invalid_reason=" + singleLine(reason));
         }
         if (enabled != null) {
             addRunSummary(lines, "enabled", enabled);
@@ -170,7 +170,7 @@ public final class ProfilerReport {
         Path path = directory.resolve(safeId(id) + ".txt");
         List<String> lines = new ArrayList<>();
         lines.add("status=INVALID");
-        lines.add("invalid_reason=" + reason);
+        lines.add("invalid_reason=" + singleLine(reason));
         addMetadata(lines, metadata);
         writeLines(path, lines);
         return path;
@@ -214,7 +214,7 @@ public final class ProfilerReport {
             lines.add(prefix + "_p99_frame_ms=" + run.statistics().p99FrameMs());
         }
         if (run.invalidReason() != null) {
-            lines.add(prefix + "_invalid_reason=" + run.invalidReason());
+            lines.add(prefix + "_invalid_reason=" + singleLine(run.invalidReason()));
         }
     }
 
