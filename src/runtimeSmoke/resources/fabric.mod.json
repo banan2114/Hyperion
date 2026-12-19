@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "id": "hyperion-runtime-smoke",
+  "version": "1.0.0",
+  "name": "Hyperion real-client smoke test (test only)",
+  "description": "Creates an isolated world, verifies the integrated server and rendering, and records frame times. Never packaged in the production mod.",
+  "license": "LGPL-3.0",
+  "environment": "client",
+  "entrypoints": {
+    "client": [
+      "dev.hyperion.runtime.RuntimeSmoke"
+    ]
+  },
+  "mixins": [
+    "hyperion-runtime-smoke.mixins.json"
+  ],
+  "depends": {
+    "fabricloader": ">=0.15.1",
+    "minecraft": ["1.21", "1.21.1"],
+    "hyperion": "*",
+    "sodium": "=0.6.13"
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "dev.hyperion.runtime.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "client": [
+    "RuntimeSmokeMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

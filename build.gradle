@@ -78,6 +78,31 @@ dependencies {
     testImplementation "org.junit.jupiter:junit-jupiter:5.10.2"
 }
 
+// Real-client validation is opt-in and never part of the production source set.
+// The test mod is added to Loom's development classpath only for this run.
+def runtimeSmokeSourceSet = sourceSets.create("runtimeSmoke") {
+    compileClasspath += sourceSets.main.compileClasspath + sourceSets.main.output
+    runtimeClasspath += sourceSets.main.runtimeClasspath + sourceSets.main.output
+}
+
+loom {
+    runs {
+        named("client") {
+            if (project.hasProperty("runtimeSmoke")) {
+                runDir("build/run/runtime-smoke")
+            }
+        }
+    }
+}
+
+tasks.matching { it.name == "runClient" }.configureEach {
+    if (project.hasProperty("runtimeSmoke")) {
+        dependsOn runtimeSmokeSourceSet.classesTaskName
+        classpath runtimeSmokeSourceSet.output
+        jvmArgs "-Xmx2G", "-Dhyperion.runtime.smoke=true"
+    }
+}
+
 tasks.withType(JavaCompile).configureEach {
     it.options.release = 21
     it.options.encoding = "UTF-8"

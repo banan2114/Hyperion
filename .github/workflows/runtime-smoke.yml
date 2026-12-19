@@ -1,0 +1,93 @@
+name: Real-client runtime smoke
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - arena/b052adb5-hyperion
+
+jobs:
+  runtime-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10'
+
+      - name: Install virtual display and Mesa
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb xauth mesa-utils libgl1-mesa-dri libegl1 mesa-vulkan-drivers
+
+      - name: Record software OpenGL capabilities
+        run: glxinfo -B | tee /tmp/hyperion-glxinfo.log
+
+      - name: Run real client and integrated server
+        env:
+          SDL_VIDEO_FORCE_EGL: '1'
+          LIBGL_ALWAYS_SOFTWARE: '1'
+        run: |
+          set +e
+          timeout 1800s xvfb-run -a -s "-screen 0 1280x720x24" \
+            gradle runClient -PruntimeSmoke --no-daemon --console=plain \
+            > /tmp/hyperion-runtime.log 2>&1
+          status=$?
+          tail -300 /tmp/hyperion-runtime.log
+          echo "Runtime Gradle exit status: $status"
+          if [ -f build/run/runtime-smoke/runtime-smoke-result.txt ]; then
+            echo '--- smoke result ---'
+            cat build/run/runtime-smoke/runtime-smoke-result.txt
+          fi
+          if [ $status -ne 0 ]; then
+            exit $status
+          fi
+          test -f build/run/runtime-smoke/runtime-smoke-result.txt
+          grep -qx 'PASS' build/run/runtime-smoke/runtime-smoke-result.txt
+
+      - name: Capture runtime evidence
+        if: always()
+        run: |
+          mkdir -p artifact/runtime-smoke
+          cp /tmp/hyperion-runtime.log artifact/runtime-smoke/gradle.log
+          cp /tmp/hyperion-glxinfo.log artifact/runtime-smoke/glxinfo.log
+          run_dir=build/run/runtime-smoke
+          if [ -d "$run_dir" ]; then
+            for file in runtime-smoke-result.txt runtime-smoke-summary.txt runtime-smoke-frames.csv; do
+              if [ -f "$run_dir/$file" ]; then
+                cp "$run_dir/$file" "artifact/runtime-smoke/$file"
+              fi
+            done
+            if [ -f "$run_dir/screenshots/integrated-server.png" ]; then
+              cp "$run_dir/screenshots/integrated-server.png" artifact/runtime-smoke/
+            fi
+            if [ -f "$run_dir/logs/latestlog.log" ]; then
+              cp "$run_dir/logs/latestlog.log" artifact/runtime-smoke/minecraft.log
+            fi
+            if [ -f "$run_dir/config/hyperion-config.json" ]; then
+              cp "$run_dir/config/hyperion-config.json" artifact/runtime-smoke/
+            fi
+            if [ -f "$run_dir/config/lithium.properties" ]; then
+              cp "$run_dir/config/lithium.properties" artifact/runtime-smoke/
+            fi
+          fi
+          tar -cf artifact/hyperion-runtime-smoke.tar -C artifact runtime-smoke
+          find artifact/runtime-smoke -maxdepth 1 -type f -printf '%f %s bytes\n'
+
+      - name: Upload runtime evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: hyperion-runtime-smoke
+          path: artifact/hyperion-runtime-smoke.tar
+          if-no-files-found: warn
