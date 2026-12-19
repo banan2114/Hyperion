@@ -56,10 +56,18 @@ jobs:
               tail -100 /tmp/hyperion-runtime.log
               echo '```'
             } >> "$GITHUB_STEP_SUMMARY"
-            grep -E -A 5 -B 2 'error:|FAILURE:|What went wrong|Caused by:|Exception|FAILED|Could not|Cannot|Invalid|failed' \
-              /tmp/hyperion-runtime.log | grep -v '\[MIXIN\]' | grep -v ':remapping' | tail -60 | while IFS= read -r line; do
-                echo "::error::$line"
+            if [ -d build/run/runtime-smoke/crash-reports ]; then
+              for report in build/run/runtime-smoke/crash-reports/*.txt; do
+                [ -f "$report" ] || continue
+                echo "::error::Crash report: $report"
+                grep -E 'Description:|Exception|Error|Caused by:|Hyperion|RuntimeSmoke|Mixin|at ' "$report" | tail -10 | while IFS= read -r line; do
+                  echo "::error::$line"
+                done
               done
+            fi
+            grep -E 'Caused by:|Exception|RuntimeSmoke|Hyperion|ERROR' /tmp/hyperion-runtime.log | tail -10 | while IFS= read -r line; do
+              echo "::error::$line"
+            done
             exit $status
           fi
           test -f build/run/runtime-smoke/runtime-smoke-result.txt
@@ -83,6 +91,9 @@ jobs:
             fi
             if [ -f "$run_dir/logs/latestlog.log" ]; then
               cp "$run_dir/logs/latestlog.log" artifact/runtime-smoke/minecraft.log
+            fi
+            if [ -d "$run_dir/crash-reports" ]; then
+              cp "$run_dir"/crash-reports/*.txt artifact/runtime-smoke/ 2>/dev/null || true
             fi
             if [ -f "$run_dir/config/hyperion-config.json" ]; then
               cp "$run_dir/config/hyperion-config.json" artifact/runtime-smoke/
