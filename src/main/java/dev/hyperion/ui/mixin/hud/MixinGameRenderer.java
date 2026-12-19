@@ -19,7 +19,7 @@ public abstract class MixinGameRenderer {
 
     @WrapOperation(
             method = "render",
-            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/Gui;render(Lnet/minecraft/client/gui/GuiGraphics;Lnet/minecraft/util/DeltaTracker;)V")
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/Gui;render(Lnet/minecraft/client/gui/GuiGraphics;Lnet/minecraft/client/DeltaTracker;)V")
     )
     private void hudBatching(final Gui instance, final GuiGraphics context, final DeltaTracker tickCounter, final Operation<Void> original) {
         if (FastUi.runtimeConfig.hud_batching) {
