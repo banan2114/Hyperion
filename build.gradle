@@ -94,10 +94,6 @@ loom {
         }
         named("server") {
             runDir("build/run/dedicated-server")
-            if (project.hasProperty("runtimeSmoke")) {
-                args "nogui"
-                jvmArgs "-Dhyperion.runtime.smoke=true"
-            }
         }
     }
 }
@@ -114,6 +110,8 @@ tasks.matching { it.name == "runClient" }.configureEach {
 // Sodium artifact so the optional-dependency path is exercised for real.
 tasks.matching { it.name == "runServer" }.configureEach {
     if (project.hasProperty("runtimeSmoke")) {
+        args "nogui"
+        jvmArgs "-Dhyperion.runtime.smoke=true"
         classpath = classpath.filter { file ->
             !file.name.toLowerCase().contains("sodium")
         }
