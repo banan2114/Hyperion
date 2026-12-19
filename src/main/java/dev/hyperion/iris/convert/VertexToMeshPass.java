@@ -88,6 +88,7 @@ public final class VertexToMeshPass {
     };
 
     private static final Pattern VERSION_LINE = Pattern.compile("(?m)^[ \\t]*#[ \\t]*version[^\\n]*\\n?");
+    private static final Pattern VERSION_NUMBER = Pattern.compile("(?m)^[ \\t]*#[ \\t]*version[ \\t]+(\\d+)");
 
     /** One former vertex output, in mesh-output form. */
     record Output(String meshDeclaration, List<String> copyStatements, int slots) {}
@@ -129,7 +130,8 @@ public final class VertexToMeshPass {
         t.setRootSupplier(RootSupplier.PREFIX_UNORDERED_ED_EXACT);
         t.setPrintType(PrintType.INDENTED);
         t.setThrowParseErrors(true);
-        // Same as Iris (TransformPatcher): lex as GLSL 3.30 so newer keywords are plain identifiers we can rename.
+        // Iris normally supplies a versioned, already-patched shader.  convert()
+        // selects the lexer version from that source before parsing it.
         t.getLexer().version = Version.GLSL33;
         t.setTransformation((TranslationUnit tree, Root root) -> {
             this.tree = tree;
@@ -141,6 +143,8 @@ public final class VertexToMeshPass {
     /** Runs the pass. Throws {@link UnsupportedPackException} for constructs it doesn't handle. */
     public void convert(String irisPatchedVertex) {
         this.usesPreciseOrInvariant = MatrixReassociation.usesPreciseOrInvariant(irisPatchedVertex);
+        Matcher version = VERSION_NUMBER.matcher(irisPatchedVertex);
+        t.getLexer().version = version.find() ? Version.fromNumber(Integer.parseInt(version.group(1))) : Version.GLSL33;
         String printed = t.transform(irisPatchedVertex);
         printed = VERSION_LINE.matcher(printed).replaceFirst("");
         this.printedBody = printed;

@@ -110,6 +110,44 @@ class MeshShaderConverterTest {
     }
 
     @Test
+    void rejectsKnownAttributeTypeMismatchInsteadOfInventingComponents() {
+        String vertex = IRIS_PATCHED_VERTEX.replace("in vec4 iris_Normal;", "in vec3 iris_Normal;");
+
+        UnsupportedPackException error = assertThrows(UnsupportedPackException.class,
+                () -> MeshShaderConverter.convert(vertex, FRAGMENT));
+        assertTrue(error.getMessage().contains("iris_Normal"), error.getMessage());
+        assertTrue(error.getMessage().contains("incompatible"), error.getMessage());
+    }
+
+    @Test
+    void rejectsUnknownAttributeUsedByGlobalInitializer() {
+        String vertex = IRIS_PATCHED_VERTEX
+                .replace("in vec2 mc_midTexCoord;", "in vec2 mc_midTexCoord;\nin vec4 mystery;")
+                .replace("float iris_Entity =", "float mysteryValue = mystery.x;\n            float iris_Entity =");
+
+        UnsupportedPackException error = assertThrows(UnsupportedPackException.class,
+                () -> MeshShaderConverter.convert(vertex, FRAGMENT));
+        assertTrue(error.getMessage().contains("mystery"), error.getMessage());
+    }
+
+    @Test
+    void keepsVersionSensitiveKeywordsOutOfReservedIdentifierRenaming() {
+        String vertex = """
+                #version 400 core
+                sample in float unused;
+                void _vert_init() {
+                }
+                void main() {
+                    _vert_init();
+                }
+                """;
+
+        MeshShaderConverter.Result result = assertDoesNotThrow(
+                () -> MeshShaderConverter.convert(vertex, FRAGMENT));
+        assertFalse(result.body().contains("iris_renamed_sample"), result.body());
+    }
+
+    @Test
     void rejectsMissingVertInitCallEvenWithoutHoistedInitializers() {
         String vertex = """
                 #version 330 core

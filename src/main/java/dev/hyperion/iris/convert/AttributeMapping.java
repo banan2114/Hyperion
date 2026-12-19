@@ -47,16 +47,9 @@ public final class AttributeMapping {
             return value.expression();
         }
 
-        String expression = value.expression();
-        if (value.type().equals("vec4") && declaredType.equals("vec3")) {
-            return "vec3(" + expression + ".xyz)";
-        }
-        if (value.type().equals("vec4") && declaredType.equals("vec2")) {
-            return "vec2(" + expression + ".xy)";
-        }
-        if (value.type().equals("vec2") && declaredType.equals("vec4")) {
-            return "vec4(" + expression + ", 0.0, 1.0)";
-        }
+        // Iris has already reconstructed the semantic value (including any
+        // vector expansion) before this pass.  A different declaration therefore
+        // does not describe the same input; never invent missing components.
         throw new UnsupportedPackException("vertex attribute '" + attributeName
                 + "' has incompatible declared type " + declaredType
                 + " (expected " + value.type() + ")");
