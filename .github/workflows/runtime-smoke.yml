@@ -30,7 +30,12 @@ jobs:
           gradle compileRuntimeSmokeJava --no-daemon --console=plain
           jars=$(find "$HOME/.gradle/caches" -type f -name '*.jar' -print)
           classpath=$(printf '%s' "$jars" | tr '\n' ':')
-          javap -classpath "$classpath" -c -p net.minecraft.client.renderer.RenderType > /tmp/hyperion-render-type-javap.txt
+          javap -classpath "$classpath" -c -p net.minecraft.client.renderer.RenderType > /tmp/hyperion-render-type-javap.txt 2> /tmp/hyperion-render-type-javap.err
+          probe_status=$?
+          echo "::error::PROBE:status=$probe_status lines=$(wc -l < /tmp/hyperion-render-type-javap.txt) bytes=$(wc -c < /tmp/hyperion-render-type-javap.txt)"
+          cat /tmp/hyperion-render-type-javap.err
+          head -3 /tmp/hyperion-render-type-javap.txt | while IFS= read -r line; do echo "::error::PROBE_HEAD:$line"; done
+          tail -3 /tmp/hyperion-render-type-javap.txt | while IFS= read -r line; do echo "::error::PROBE_TAIL:$line"; done
           grep -E '^  ' /tmp/hyperion-render-type-javap.txt | grep -F ');' | grep -E 'RenderType|lambda' | while IFS= read -r line; do
             echo "::error::RENDER_TYPE:$line"
           done
