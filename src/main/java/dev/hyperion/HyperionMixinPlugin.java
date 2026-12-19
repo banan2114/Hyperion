@@ -49,6 +49,12 @@ public class HyperionMixinPlugin implements IMixinConfigPlugin {
                 && !FabricLoader.getInstance().isModLoaded("sodium")) {
             return false;
         }
+        // The profiler command and frame hooks use Sodium's renderer lifecycle.
+        // Keep them out of installations which use Hyperion without Sodium.
+        if (mixinClassName.startsWith("dev.hyperion.mixin.profiler.")
+                && !FabricLoader.getInstance().isModLoaded("sodium")) {
+            return false;
+        }
         if (mixinClassName.startsWith("dev.hyperion.mem.")) {
             return !FabricLoader.getInstance().isModLoaded("ferritecore");
         }
