@@ -31,7 +31,7 @@ jobs:
           jars=$(find "$HOME/.gradle/caches" -type f -name '*.jar' -print)
           classpath=$(printf '%s' "$jars" | tr '\n' ':')
           javap -classpath "$classpath" -c -p net.minecraft.client.renderer.RenderType > /tmp/hyperion-render-type-javap.txt
-          grep -E '^  .*\\(' /tmp/hyperion-render-type-javap.txt | grep -E 'RenderType|lambda' | while IFS= read -r line; do
+          grep -E '^  ' /tmp/hyperion-render-type-javap.txt | grep -F ');' | grep -E 'RenderType|lambda' | while IFS= read -r line; do
             echo "::error::RENDER_TYPE:$line"
           done
 
