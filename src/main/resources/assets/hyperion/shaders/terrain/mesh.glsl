@@ -51,6 +51,9 @@ taskNV in Task {
 // Note, all threads in the work group are probably going to take the same path
 uint getOffset() {
     uint gii = gl_GlobalInvocationID.x >> 1;
+    if (gii >= quadCount) {
+        return uint(-1);
+    }
 
     // Binary search over the eight cumulative bin ends. Every vector component
     // is constant here, so this avoids dynamic indexing and up to eight serial
