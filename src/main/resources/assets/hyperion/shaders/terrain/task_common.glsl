@@ -1,4 +1,5 @@
 #define MESH_WORKLOAD_PER_INVOCATION 32
+#define INVALID_BIN_END 0xFFFFFFFFu
 
 taskNV out Task {
     vec3 origin;
@@ -41,8 +42,8 @@ void populateTasks(ivec3 relChunkPos, uvec4 ranges) {
 
     // Unused bin ends must sort after every valid quad. putBinData overwrites
     // emitted entries; mesh.glsl rejects out-of-range invocations.
-    binIa = uvec4(0xFFFFFFFFu);
-    binIb = uvec4(0xFFFFFFFFu);
+    binIa = uvec4(INVALID_BIN_END);
+    binIb = uvec4(INVALID_BIN_END);
 
     uint fr = (ranges.w>>16)&0xFFFF;
 

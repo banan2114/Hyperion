@@ -3,6 +3,7 @@
 #extension GL_ARB_shading_language_include : enable
 #pragma optionNV(unroll all)
 #define UNROLL_LOOP
+#define INVALID_QUAD_ID 0xFFFFFFFFu
 #extension GL_NV_mesh_shader : require
 #extension GL_NV_gpu_shader5 : require
 #extension GL_NV_bindless_texture : require
@@ -52,7 +53,7 @@ taskNV in Task {
 uint getOffset() {
     uint gii = gl_GlobalInvocationID.x >> 1;
     if (gii >= quadCount) {
-        return uint(-1);
+        return INVALID_QUAD_ID;
     }
 
     // Binary search over the eight cumulative bin ends. Every vector component
@@ -87,7 +88,7 @@ uint getOffset() {
             if (gii < binIb.w) {
                 return binVb.w + (gii - binIb.z) + baseOffset;
             } else {
-                return uint(-1);
+                return INVALID_QUAD_ID;
             }
         }
     }
@@ -128,7 +129,7 @@ void main() {
     uint quadId = getOffset();
 
     //If its over, dont render
-    if (quadId == uint(-1)) {
+    if (quadId == INVALID_QUAD_ID) {
         return;
     }
     transformMat = transformationArray[transformationId];
