@@ -20,15 +20,23 @@ public class PersistentClientMappedBuffer extends GlObject implements IClientMap
     public PersistentClientMappedBuffer(long size, boolean readable) {
         super(glCreateBuffers());
         this.size = size;
-        int access = GL_MAP_WRITE_BIT | (readable ? GL_MAP_READ_BIT : 0);
-        glNamedBufferStorage(id, size, GL_MAP_PERSISTENT_BIT | GL_CLIENT_STORAGE_BIT | access);
-        addr = nglMapNamedBufferRange(id, 0, size,
-                GL_MAP_PERSISTENT_BIT | GL_MAP_UNSYNCHRONIZED_BIT | GL_MAP_FLUSH_EXPLICIT_BIT | access);
+        glNamedBufferStorage(id, size, GL_MAP_PERSISTENT_BIT | GL_CLIENT_STORAGE_BIT | accessFlags(readable));
+        addr = nglMapNamedBufferRange(id, 0, size, mapFlags(readable));
         if (addr == 0) {
             glDeleteBuffers(id);
             super.free0();
             throw new IllegalStateException("Could not map client buffer");
         }
+    }
+
+    private static int accessFlags(boolean readable) {
+        return GL_MAP_WRITE_BIT | (readable ? GL_MAP_READ_BIT : 0);
+    }
+
+    static int mapFlags(boolean readable) {
+        int flags = GL_MAP_PERSISTENT_BIT | GL_MAP_FLUSH_EXPLICIT_BIT | accessFlags(readable);
+        // OpenGL rejects GL_MAP_READ_BIT together with GL_MAP_UNSYNCHRONIZED_BIT.
+        return readable ? flags : flags | GL_MAP_UNSYNCHRONIZED_BIT;
     }
 
     @Override
