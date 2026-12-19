@@ -431,9 +431,13 @@ public final class RuntimeSmoke implements ClientModInitializer {
         return false;
     }
 
-    private static <T> T onClient(RuntimeSmokeThreading.Task<T> task) throws Exception {
+    private interface ClientTask<T> {
+        T run(Minecraft client) throws Throwable;
+    }
+
+    private static <T> T onClient(ClientTask<T> task) throws Exception {
         try {
-            return RuntimeSmokeThreading.onClient(task);
+            return RuntimeSmokeThreading.onClient(() -> task.run(Minecraft.getInstance()));
         } catch (RuntimeException | Error e) {
             throw e;
         } catch (Throwable throwable) {
