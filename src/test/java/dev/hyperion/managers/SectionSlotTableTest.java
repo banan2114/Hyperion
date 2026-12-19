@@ -78,6 +78,28 @@ class SectionSlotTableTest {
         }
     }
 
+    @Test
+    void fullCapacityAndBoundaryRemovalsPreserveBounds() {
+        SectionSlotTable table = new SectionSlotTable();
+        TreeSet<Integer> occupied = new TreeSet<>();
+        for (int pos = 0; pos < SectionSlotTable.CAPACITY; pos++) {
+            table.allocate(pos);
+            occupied.add(pos);
+            assertBounds(table, occupied, 100, pos);
+        }
+        for (int pos = 0; pos < SectionSlotTable.CAPACITY; pos += 2) {
+            table.remove(pos);
+            occupied.remove(pos);
+            assertBounds(table, occupied, 101, pos);
+        }
+        for (int pos = 1; pos < SectionSlotTable.CAPACITY; pos += 2) {
+            table.remove(pos);
+            occupied.remove(pos);
+            assertBounds(table, occupied, 102, pos);
+        }
+        table.verifyIntegrity();
+    }
+
     private static void assertBounds(SectionSlotTable table, TreeSet<Integer> occupied, int seed, int step) {
         if (occupied.isEmpty()) {
             assertEquals(0, table.getMinX(), "seed " + seed + ", step " + step);

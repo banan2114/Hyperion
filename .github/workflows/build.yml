@@ -33,6 +33,19 @@ jobs:
           tail -200 /tmp/hyperion-gradle.log
           exit $status
 
+      - name: Validate access wideners
+        run: |
+          set +e
+          gradle validateAccessWidener --no-daemon --console=plain > /tmp/hyperion-aw.log 2>&1
+          status=$?
+          tail -100 /tmp/hyperion-aw.log
+          if [ $status -ne 0 ]; then
+            grep -E -A 8 -B 2 'error:|FAILURE:|What went wrong|Execution failed|Caused by:|FAILED|AccessWidener' /tmp/hyperion-aw.log | head -120 | while IFS= read -r line; do
+              echo "::error::$line"
+            done
+          fi
+          exit $status
+
       - name: Report Gradle errors
         if: failure()
         run: |
@@ -77,6 +90,103 @@ jobs:
             ls -lh build/libs
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Verify packaged mod and tests
+        run: |
+          set +e
+          python3 - <<'PY' > /tmp/hyperion-verify.log 2>&1
+          from pathlib import Path
+          import json
+          import xml.etree.ElementTree as ET
+          import zipfile
+
+          def aw_directives(text):
+              actions = {"accessible", "extendable", "mutable", "transitive-accessible", "transitive-extendable", "transitive-mutable"}
+              return [line for line in text.splitlines() if line.split() and line.split()[0] in actions]
+
+          jar_path = Path("build/libs/hyperion-1.6.0.jar")
+          assert jar_path.is_file(), f"missing packaged mod: {jar_path}"
+          with zipfile.ZipFile(jar_path) as jar:
+              names = set(jar.namelist())
+              required = {
+                  "fabric.mod.json",
+                  "lithium.mixins.json",
+                  "lithium-fabric.mixins.json",
+                  "hyperion.accesswidener",
+                  "assets/lithium/lithium-mixin-config-default.properties",
+                  "assets/lithium/lithium-mixin-config-dependencies.properties",
+                  "net/caffeinemc/mods/lithium/common/LithiumMod.class",
+                  "net/caffeinemc/mods/lithium/fabric/LithiumFabricMod.class",
+                  "net/caffeinemc/mods/lithium/mixin/minimal_nonvanilla/collisions/empty_space/BitSetDiscreteVoxelShapeAccessor.class",
+                  "dev/hyperion/mem/mixin/accessors/BitSetDVSAccess.class",
+              }
+              assert not required - names, f"missing JAR entries: {sorted(required - names)}"
+              experimental = sorted(name for name in names if "/experimental/" in name)
+              assert not experimental, f"experimental classes packaged: {experimental}"
+
+              common = json.loads(jar.read("lithium.mixins.json"))
+              fabric = json.loads(jar.read("lithium-fabric.mixins.json"))
+              common_entries = common.get("mixins", []) + common.get("client", []) + common.get("server", [])
+              fabric_entries = fabric.get("mixins", []) + fabric.get("client", []) + fabric.get("server", [])
+              assert len(common_entries) == 230, len(common_entries)
+              assert len(fabric_entries) == 6, len(fabric_entries)
+              assert not any("experimental" in entry for entry in common_entries + fabric_entries)
+
+              metadata = json.loads(jar.read("fabric.mod.json"))
+              assert metadata["custom"]["lithium:version"] == "0.15.4+mc1.21.1"
+              assert metadata["entrypoints"]["main"] == ["net.caffeinemc.mods.lithium.fabric.LithiumFabricMod"]
+              assert "lithium.mixins.json" in metadata["mixins"]
+              assert "lithium-fabric.mixins.json" in metadata["mixins"]
+
+              services = {
+                  "net.caffeinemc.mods.lithium.common.services.PlatformMappingInformation": "net.caffeinemc.mods.lithium.fabric.FabricMappingInformation",
+                  "net.caffeinemc.mods.lithium.common.services.PlatformMixinOverrides": "net.caffeinemc.mods.lithium.fabric.FabricMixinOverrides",
+                  "net.caffeinemc.mods.lithium.common.services.PlatformModCompat": "net.caffeinemc.mods.lithium.fabric.FabricModCompat",
+                  "net.caffeinemc.mods.lithium.common.services.PlatformRuntimeInformation": "net.caffeinemc.mods.lithium.fabric.FabricRuntimeInformation",
+              }
+              for service, provider in services.items():
+                  path = "META-INF/services/" + service
+                  assert path in names, path
+                  assert jar.read(path).decode().strip() == provider, path
+
+              source_aw = Path("src/main/resources/hyperion.accesswidener").read_text()
+              source_lithium_aw = source_aw.split("# === Lithium 0.15.4", 1)[1]
+              source_lithium_directives = aw_directives(source_lithium_aw)
+              assert len(source_lithium_directives) == 22, len(source_lithium_directives)
+              source_directives = aw_directives(source_aw)
+              packaged_aw = jar.read("hyperion.accesswidener").decode()
+              assert packaged_aw.splitlines()[0].split() == ["accessWidener", "v1", "intermediary"], packaged_aw.splitlines()[0]
+              packaged_directives = aw_directives(packaged_aw)
+              assert len(packaged_directives) == len(source_directives), (len(packaged_directives), len(source_directives))
+              assert b"lithium$getStorage" in jar.read("net/caffeinemc/mods/lithium/common/shapes/VoxelShapeHelper.class")
+              assert b"lithium$getStorage" in jar.read("net/caffeinemc/mods/lithium/mixin/minimal_nonvanilla/collisions/empty_space/BitSetDiscreteVoxelShapeAccessor.class")
+              dev_jar_path = Path("build/devlibs/hyperion-1.6.0-dev.jar")
+              assert dev_jar_path.is_file(), f"missing development mod: {dev_jar_path}"
+              with zipfile.ZipFile(dev_jar_path) as dev_jar:
+                  assert b"getStorage" in dev_jar.read("dev/hyperion/mem/mixin/accessors/BitSetDVSAccess.class")
+              print(f"Packaged JAR OK: {len(names)} entries, 230 common + 6 Fabric mixin entries, {len(source_lithium_directives)} Lithium AW directives; {len(packaged_directives)} remapped directives")
+
+          result_files = sorted(Path("build/test-results/test").glob("TEST-*.xml"))
+          assert result_files, "no JUnit XML results found"
+          tests = failures = errors = skipped = 0
+          for result_file in result_files:
+              suite = ET.parse(result_file).getroot()
+              tests += int(suite.attrib.get("tests", 0))
+              failures += int(suite.attrib.get("failures", 0))
+              errors += int(suite.attrib.get("errors", 0))
+              skipped += int(suite.attrib.get("skipped", 0))
+          assert failures == 0 and errors == 0, (failures, errors)
+          print(f"JUnit XML OK: {tests} tests, {failures} failures, {errors} errors, {skipped} skipped")
+          PY
+          status=$?
+          cat /tmp/hyperion-verify.log
+          if [ $status -ne 0 ]; then
+            echo "::error::Packaged verification failed with status $status"
+            grep -E 'AssertionError|Error|missing|experimental|JUnit|Packaged|Traceback|File "' /tmp/hyperion-verify.log | head -80 | while IFS= read -r line; do
+              echo "::error::$line"
+            done
+          fi
+          exit $status
 
       - name: Upload mod jar
         uses: actions/upload-artifact@v4

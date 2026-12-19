@@ -65,12 +65,14 @@ public class HyperionMixinPlugin implements IMixinConfigPlugin {
             if (FabricLoader.getInstance().isModLoaded("noisium")) {
                 return false;
             }
-            boolean lithiumLoaded = isLithiumLoaded();
+            // Lithium is part of this mod, not an optional external mod. Use
+            // the counter-recalculating variant deterministically; the original
+            // Noisium variant would bypass Lithium's block-tracking hooks.
             if (mixinClassName.contains("Lithium")) {
-                return lithiumLoaded;
+                return true;
             }
             if (mixinClassName.endsWith("NoiseBasedChunkGeneratorMixin")) {
-                return !lithiumLoaded;
+                return false;
             }
             return true;
         }
@@ -119,11 +121,6 @@ public class HyperionMixinPlugin implements IMixinConfigPlugin {
             return true;
         }
         return true;
-    }
-
-    private static boolean isLithiumLoaded() {
-        FabricLoader loader = FabricLoader.getInstance();
-        return loader.isModLoaded("lithium") || loader.isModLoaded("canary") || loader.isModLoaded("radium");
     }
 
     @Override

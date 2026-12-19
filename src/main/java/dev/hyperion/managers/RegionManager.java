@@ -131,7 +131,7 @@ public class RegionManager {
                             TOTAL_SECTION_META_SIZE);
                     MemoryUtil.memSet(sectionUpload, 0, TOTAL_SECTION_META_SIZE);
                 }
-            } else if (region.sectionData != 0) {
+            } else if (region.sectionData.address() != 0) {
                 if (region.metadataDirty) {
                     long regionUpload = this.uploadStream.upload(this.regionBuffer, (long) region.id * META_SIZE, META_SIZE);
                     this.setRegionMetadata(regionUpload, region);
@@ -175,8 +175,7 @@ public class RegionManager {
         long sectionUpload = this.uploadStream.upload(this.ensureSectionBuffer(),
                 (long) region.id * TOTAL_SECTION_META_SIZE + sectionOffset,
                 size);
-        // MemoryUtil.memCopy takes source before destination.
-        MemoryUtil.memCopy(region.sectionData + sectionOffset, sectionUpload, size);
+        region.sectionData.copyTo(sectionUpload, first, last);
     }
 
     private static int countSectionRuns(BitSet sections) {
@@ -248,8 +247,9 @@ public class RegionManager {
         if (denseId >= SectionSlotTable.CAPACITY || region.sections.getSectionPos(denseId) < 0) {
             throw new IllegalStateException("Section is not allocated");
         }
+        region.ensureSectionDataCapacity(denseId + 1);
         this.markSectionDirty(region, denseId);
-        return region.sectionData + (denseId * (long) SectionManager.SECTION_SIZE);
+        return region.sectionData.address() + (denseId * (long) SectionManager.SECTION_SIZE);
     }
 
     public void removeSection(int sectionId) {
@@ -264,22 +264,27 @@ public class RegionManager {
         }
 
         SectionSlotTable.Removal removal = region.sections.remove(sectionPos);
-        MemoryUtil.memSet(region.sectionData + removedId * (long) SectionManager.SECTION_SIZE,
+        region.ensureSectionDataCapacity(removedId + 1);
+        if (removal.moved()) {
+            region.ensureSectionDataCapacity(removal.movedFromId() + 1);
+        }
+        long sectionData = region.sectionData.address();
+        MemoryUtil.memSet(sectionData + removedId * (long) SectionManager.SECTION_SIZE,
                 0, SectionManager.SECTION_SIZE);
 
         if (removal.moved()) {
             int from = removal.movedFromId();
             int to = removal.movedToId();
             // Copy the last dense entry into the hole, then clear its old slot.
-            MemoryUtil.memCopy(region.sectionData + from * (long) SectionManager.SECTION_SIZE,
-                    region.sectionData + to * (long) SectionManager.SECTION_SIZE,
+            MemoryUtil.memCopy(sectionData + from * (long) SectionManager.SECTION_SIZE,
+                    sectionData + to * (long) SectionManager.SECTION_SIZE,
                     SectionManager.SECTION_SIZE);
-            MemoryUtil.memSet(region.sectionData + from * (long) SectionManager.SECTION_SIZE,
+            MemoryUtil.memSet(sectionData + from * (long) SectionManager.SECTION_SIZE,
                     0, SectionManager.SECTION_SIZE);
 
             // The translucency shader reads this embedded dense id from the
             // moved section header, so update it along with the CPU mapping.
-            long ptr = region.sectionData + to * (long) SectionManager.SECTION_SIZE + 4;
+            long ptr = sectionData + to * (long) SectionManager.SECTION_SIZE + 4;
             int data = MemoryUtil.memGetInt(ptr);
             data &= ~(0xFF << 18);
             data |= to << 18;
@@ -334,6 +339,7 @@ public class RegionManager {
         int sectionKey = ((sectionY & 3) << 6) | (sectionX & 7) | ((sectionZ & 7) << 3);
         // allocate() validates before incrementing the dense count.
         int sectionId = region.sections.allocate(sectionKey);
+        region.ensureSectionDataCapacity(sectionId + 1);
         region.geometryDirty = true;
 
         this.markRegionMetadataDirty(region);
@@ -494,16 +500,13 @@ public class RegionManager {
         private long metadataZ;
         private BitSet dirtySections;
 
-        // Native staging storage for all 256 section metadata entries.
-        private long sectionData;
+        // Native staging storage grows with the occupied dense-id range.
+        private final SectionDataStorage sectionData;
 
         private Region(int id, int rx, int ry, int rz) {
-            this.sectionData = MemoryUtil.nmemAlloc((long) SectionSlotTable.CAPACITY * SectionManager.SECTION_SIZE);
-            MemoryUtil.memSet(sectionData, 0, (long) SectionSlotTable.CAPACITY * SectionManager.SECTION_SIZE);
-            // Initialize translucencyIndex to -1.
-            for (int i = 0; i < SectionSlotTable.CAPACITY; i++) {
-                MemoryUtil.memSet(sectionData + (SectionManager.SECTION_SIZE * (long) i) + 32, -1, 16);
-            }
+            this.sectionData = new SectionDataStorage(SectionManager.SECTION_SIZE, 16,
+                    SectionSlotTable.CAPACITY, 32, 16);
+            initializeTranslucencyIndices(0, this.sectionData.capacity());
             this.key = SectionPos.asLong(rx, ry, rz);
             this.id = id;
             this.rx = rx;
@@ -513,11 +516,21 @@ public class RegionManager {
             this.dirtySections.set(0, SectionSlotTable.CAPACITY);
         }
 
-        public void delete() {
-            if (this.sectionData != 0) {
-                MemoryUtil.nmemFree(this.sectionData);
-                this.sectionData = 0;
+        private void ensureSectionDataCapacity(int required) {
+            int oldCapacity = this.sectionData.capacity();
+            this.sectionData.ensureCapacity(required);
+            initializeTranslucencyIndices(oldCapacity, this.sectionData.capacity());
+        }
+
+        private void initializeTranslucencyIndices(int first, int end) {
+            for (int i = first; i < end; i++) {
+                MemoryUtil.memSet(this.sectionData.address() + (SectionManager.SECTION_SIZE * (long) i) + 32,
+                        -1, 16);
             }
+        }
+
+        public void delete() {
+            this.sectionData.free();
         }
 
         public void verifyIntegrity() {

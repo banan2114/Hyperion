@@ -42,6 +42,7 @@ void main() {
         ivec4 header = initialSection.header;
         //If the section is empty, we dont care about it at all, so ignore it and return
         if (sectionEmpty(header)) {
+            gl_TaskCountNV = 0;
             return;
         }
         //Compute the redirected section index

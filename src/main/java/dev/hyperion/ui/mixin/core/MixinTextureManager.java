@@ -20,10 +20,10 @@ public abstract class MixinTextureManager {
 
     @Shadow
     @Final
-    private Map<ResourceLocation, AbstractTexture> textures;
+    private Map<ResourceLocation, AbstractTexture> byPath;
 
     @Inject(method = "release", at = @At("RETURN"))
     private void removeDestroyedTexture(final ResourceLocation id, final CallbackInfo ci) {
-        this.textures.remove(id);
+        this.byPath.remove(id);
     }
 }

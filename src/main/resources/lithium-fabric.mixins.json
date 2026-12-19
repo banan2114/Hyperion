@@ -1,0 +1,21 @@
+{
+  "package": "net.caffeinemc.mods.lithium.fabric.mixin",
+  "required": true,
+  "compatibilityLevel": "JAVA_21",
+  "plugin": "net.caffeinemc.mods.lithium.mixin.LithiumMixinPlugin",
+  "injectors": {
+    "defaultRequire": 1
+  },
+  "overwrites": {
+    "conformVisibility": true
+  },
+  "mixins": [
+    "block.hopper.LevelMixin",
+    "collections.poi_types.PoiTypesMixin",
+    "compat.worldedit.LevelChunkMixin",
+    "entity.collisions.fluid.EntityMixin",
+    "util.inventory_change_listening.BlockEntityMixin",
+    "util.inventory_change_listening.ChestBlockEntityMixin"
+  ],
+  "client": []
+}

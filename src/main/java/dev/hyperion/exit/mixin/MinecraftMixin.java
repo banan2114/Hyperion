@@ -48,7 +48,9 @@ public abstract class MinecraftMixin {
     }
 
     @Inject(
-            method = "stop",
+            // In 1.21.1 stop() only clears running; destroy() performs the
+            // disconnect before closing the client resources.
+            method = "destroy",
             at = @At(
                     value = "INVOKE",
                     target = "Lnet/minecraft/client/Minecraft;disconnect()V",
