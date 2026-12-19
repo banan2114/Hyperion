@@ -57,7 +57,7 @@ jobs:
               echo '```'
             } >> "$GITHUB_STEP_SUMMARY"
             grep -E -A 5 -B 2 'error:|FAILURE:|What went wrong|Caused by:|Exception|FAILED|Could not|Cannot|Invalid|failed' \
-              /tmp/hyperion-runtime.log | head -60 | while IFS= read -r line; do
+              /tmp/hyperion-runtime.log | grep -v '\[MIXIN\]' | grep -v ':remapping' | tail -60 | while IFS= read -r line; do
                 echo "::error::$line"
               done
             exit $status
