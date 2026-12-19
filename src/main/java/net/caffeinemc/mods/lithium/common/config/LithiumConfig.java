@@ -11,9 +11,6 @@ import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
 
-/**
- * Documentation of these options: <a href="https://github.com/jellysquid3/lithium-fabric/wiki/Configuration-File">...</a>
- */
 @SuppressWarnings("CanBeFinal")
 public class LithiumConfig {
     private static final Logger LOGGER = LogManager.getLogger("LithiumConfig");
@@ -67,10 +64,6 @@ public class LithiumConfig {
         }
     }
 
-    /**
-     * Loads the configuration file from the specified location. If it does not exist, a new configuration file will be
-     * created. The file on disk will then be updated to include any new options.
-     */
     public static LithiumConfig load(File file) {
         LithiumConfig config = new LithiumConfig();
 
@@ -100,14 +93,6 @@ public class LithiumConfig {
 
     }
 
-    /**
-     * Defines a dependency between two registered mixin rules. If a dependency is not satisfied, the mixin will
-     * be disabled.
-     *
-     * @param rule          the mixin rule that requires another rule to be set to a given value
-     * @param dependency    the mixin rule the given rule depends on
-     * @param requiredValue the required value of the dependency
-     */
     @SuppressWarnings("SameParameterValue")
     private void addRuleDependency(String rule, String dependency, boolean requiredValue) {
         Option option = this.options.get(rule);
@@ -125,13 +110,6 @@ public class LithiumConfig {
     }
 
 
-    /**
-     * Defines a Mixin rule which can be configured by users and other mods.
-     *
-     * @param mixin   The name of the mixin package which will be controlled by this rule
-     * @param enabled True if the rule will be enabled by default, otherwise false
-     * @throws IllegalStateException If a rule with that name already exists
-     */
     private void addMixinRule(String mixin, boolean enabled) {
         if (this.options.putIfAbsent(mixin, new Option(mixin, enabled, false)) != null) {
             throw new IllegalStateException("Mixin rule already defined: " + mixin);
@@ -187,14 +165,6 @@ public class LithiumConfig {
         }
     }
 
-    /**
-     * Returns the effective option for the specified class name. This traverses the package path of the given mixin
-     * and checks each root for configuration rules. If a configuration rule disables a package, all mixins located in
-     * that package and its children will be disabled. The effective option is that of the highest-priority rule, either
-     * a enable rule at the end of the chain or a disable rule at the earliest point in the chain.
-     *
-     * @return Null if no options matched the given mixin name, otherwise the effective option for this Mixin
-     */
     public Option getEffectiveOptionForMixin(String mixinClassName) {
         int lastSplit = 0;
         int nextSplit;
@@ -224,9 +194,6 @@ public class LithiumConfig {
      * Tests all dependencies and disables options when their dependencies are not met.
      */
     private void applyDependencies() {
-        // Check dependencies several times, because one iteration may disable a rule required by another rule
-        // This terminates because each additional iteration will disable one or more rules, and there is only a finite number of rules
-        //noinspection StatementWithEmptyBody
         while (this.applyDependenciesOnce()) {
         }
     }

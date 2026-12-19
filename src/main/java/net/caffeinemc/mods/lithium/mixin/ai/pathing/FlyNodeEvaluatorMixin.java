@@ -11,10 +11,6 @@ import org.spongepowered.asm.mixin.injection.Redirect;
 @Mixin(FlyNodeEvaluator.class)
 public class FlyNodeEvaluatorMixin {
 
-    /**
-     * @reason Use optimized implementation which avoids scanning blocks for dangers where possible
-     * @author JellySquid, 2No2Name
-     */
     @Redirect(method = "getPathType", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/level/pathfinder/FlyNodeEvaluator;checkNeighbourBlocks(Lnet/minecraft/world/level/pathfinder/PathfindingContext;IIILnet/minecraft/world/level/pathfinder/PathType;)Lnet/minecraft/world/level/pathfinder/PathType;"))
     private PathType getNodeTypeFromNeighbors(PathfindingContext pathContext, int x, int y, int z, PathType pathNodeType) {
         return PathNodeCache.getNodeTypeFromNeighbors(pathContext, x, y, z, pathNodeType);

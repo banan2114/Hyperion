@@ -22,10 +22,6 @@ import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 
-/**
- * Порт ImmediatelyFast: ресурс-паки с чужими core-шейдерами конфликтуют с
- * батчингом HUD и ресайзом атласа шрифтов — временно отключаем флаги.
- */
 @Mixin(GameRenderer.class)
 public abstract class MixinGameRendererResourcePackConflict {
 

@@ -7,9 +7,6 @@ import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 
-/**
- * Extends {@link SimpleBitStorage} with a special compaction method defined in {@link CompactingPackedIntegerArray}.
- */
 @Mixin(SimpleBitStorage.class)
 public abstract class SimpleBitStorageMixin implements CompactingPackedIntegerArray {
     @Shadow

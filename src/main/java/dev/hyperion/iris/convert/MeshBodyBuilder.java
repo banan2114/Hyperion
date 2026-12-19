@@ -6,12 +6,6 @@ import org.slf4j.LoggerFactory;
 
 import java.util.List;
 
-/**
- * Assembles {@link MeshShaderConverter.Result} from a {@link VertexToMeshPass}: the printed pack code followed by the
- * generated mesh output declarations, {@code nvd_assignAttributes()} and {@code nvd_copyOut(uint)}.
- *
- * <p>Kept free of Minecraft / Nvidium-runtime classes so it can be exercised by the offline harness.</p>
- */
 public final class MeshBodyBuilder {
     private static final Logger LOGGER = LoggerFactory.getLogger("Nvidium/IrisMeshConverter");
 

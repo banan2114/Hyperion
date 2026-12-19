@@ -29,22 +29,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
 
-/**
- * Opt-in (config {@code iris_reassociate_matrices}, plan2 §2.1) rewrite of uniform matrix products in the converted pack
- * vertex shader. Mesh threads pay for lane-uniform math per vertex, so a {@code mat4 * mat4} costs 64 FMA per vertex.
- * <ol>
- *   <li>Step a: Iris replaces {@code gl_ModelViewProjectionMatrix} with {@code (iris_ProjectionMatrix * iris_ModelViewMatrix)}
- *   (SodiumTransformer). That product becomes the uniform {@code nvd_ModelViewProjectionMatrix}, which
- *   IrisTerrainProgram computes on the CPU next to the other matrices.</li>
- *   <li>Step b: {@code (F1 * F2 * ... * Fk) * X}, where every Fi is a global uniform square float matrix of one size,
- *   becomes {@code (F1 * (F2 * (... * (Fk * (X)))))}. Valid for any X (vector, matrix or scalar); with a vector X the
- *   k-1 matrix products become matrix-vector products.</li>
- * </ol>
- * Guards: the whole rewrite is skipped for shaders that use {@code precise} or {@code invariant} (the caller checks);
- * a uniform only counts if every other occurrence of its name is a plain reference (no local, parameter, struct field
- * or member access of that name); pure-uniform products with nothing to apply them to are left alone. Results differ
- * from the original only by float rounding, and every program built from the same source gets the same rewrite.
- */
 final class MatrixReassociation {
     static final String MVP_UNIFORM = "nvd_ModelViewProjectionMatrix";
     private static final Pattern PRECISE_OR_INVARIANT = Pattern.compile("(?<![A-Za-z0-9_])(precise|invariant)(?![A-Za-z0-9_])");

@@ -9,14 +9,6 @@ import net.minecraft.world.phys.shapes.CubePointRange;
 import net.minecraft.world.phys.shapes.DiscreteVoxelShape;
 import net.minecraft.world.phys.shapes.VoxelShape;
 
-/**
- * An efficient implementation of {@link VoxelShape} for a shape with one simple cuboid.
- * This is an alternative to VoxelShapeSimpleCube with extra hitboxes inside.
- * Vanilla has extra hitboxes at steps of 1/8th or 1/4th of a block depending on the exact coordinates of the shape.
- * We are mimicking the effect on collisions here, as otherwise some contraptions would not behave like vanilla.
- *
- * @author 2No2Name
- */
 public class VoxelShapeAlignedCuboid extends VoxelShapeSimpleCube {
     //EPSILON for use in cases where it must be a lot smaller than 1/256 and larger than EPSILON
     static final double LARGE_EPSILON = 10 * EPSILON;

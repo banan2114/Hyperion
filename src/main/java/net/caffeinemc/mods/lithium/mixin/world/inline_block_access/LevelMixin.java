@@ -22,10 +22,6 @@ public abstract class LevelMixin implements LevelHeightAccessor {
     @Shadow
     public abstract LevelChunk getChunk(int i, int j);
 
-    /**
-     * @reason Reduce method size to help the JVM inline, Avoid excess height limit checks
-     * @author 2No2Name
-     */
     @Overwrite
     public BlockState getBlockState(BlockPos pos) {
         LevelChunk worldChunk = this.getChunk(SectionPos.blockToSectionCoord(pos.getX()), SectionPos.blockToSectionCoord(pos.getZ()));

@@ -11,15 +11,6 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * Boost: никнеймы (над мобами/игроками) дальше {@code nametag_distance}
- * не рисуются. Текст — один из самых дорогих элементов кадра (батчинг,
- * бэкграунд-квад, рендер через font). 0 = ваниль.
- *
- * <p>Цепочка: EntityRenderer.render → shouldShowName → renderNameTag
- * (protected, есть на базовом EntityRenderer — сюда приходят все сущности,
- * чей рендерер не переопределил метод).</p>
- */
 @Mixin(EntityRenderer.class)
 public abstract class EntityRendererMixin {
 

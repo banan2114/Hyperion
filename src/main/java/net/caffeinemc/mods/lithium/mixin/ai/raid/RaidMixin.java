@@ -35,10 +35,6 @@ public abstract class RaidMixin {
         }
     }
 
-    /**
-     * @reason Delay re-calculating and sending progress bar updates until the next tick to avoid excessive updates
-     * @author JellySquid
-     */
     @Overwrite
     public void updateBossbar() {
         this.isBarDirty = true;

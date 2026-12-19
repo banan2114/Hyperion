@@ -4,13 +4,6 @@ import org.lwjgl.system.MemoryUtil;
 
 import java.nio.ByteBuffer;
 
-/**
- * Growable native storage for dense section metadata.
- *
- * <p>The GPU buffer still uses the fixed 256-slot region stride. This class
- * only reduces the CPU/native staging allocation; {@link #copyTo(long, int,
- * int)} zero-fills slots which have not been allocated yet.</p>
- */
 final class SectionDataStorage {
     private static final int TEMPLATE_ENTRY_SIZE = 48;
     private static final int TEMPLATE_CAPACITY = 256;
@@ -91,10 +84,6 @@ final class SectionDataStorage {
         this.capacity = newCapacity;
     }
 
-    /**
-     * Copies the live prefix to the destination and zeroes the unallocated
-     * tail, so a reused GPU region can never expose stale section metadata.
-     */
     void copyTo(long destination, int first, int last) {
         if (destination == 0 || first < 0 || last < first || last >= this.maxCapacity) {
             throw new IllegalArgumentException("Invalid section copy range");

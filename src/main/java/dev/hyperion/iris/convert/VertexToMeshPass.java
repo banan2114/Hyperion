@@ -51,12 +51,6 @@ import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/**
- * Second glsl-transformer pass over Iris's Sodium-patched vertex shader that turns it into a per-vertex function body for
- * the Nvidium mesh shader (see docs/IRIS_CONTRACTS.md "B <-> C" and synthesis §4.2).
- *
- * <p>One instance per conversion; not thread safe.</p>
- */
 public final class VertexToMeshPass {
     /** Prefix of the private copy of a former output (and of gl_Position etc.). */
     static final String VS_PREFIX = "iris_vs_";
@@ -202,10 +196,6 @@ public final class VertexToMeshPass {
         }
     }
 
-    /**
-     * Renames a variable without touching struct member declarations or member accesses ({@code x.name}), so that a
-     * varying named like a struct member or a swizzle ({@code xy}) doesn't break unrelated code.
-     */
     private void renameVariable(String from, String to) {
         for (Identifier id : new ArrayList<>(root.identifierIndex.get(from))) {
             ASTNode parent = id.getParent();
@@ -415,13 +405,6 @@ public final class VertexToMeshPass {
         }
     }
 
-    /**
-     * Global initializers run once per invocation before main in a VS. Here the former attributes are only valid once
-     * the wrapper has assigned them (and GLSL 4.60 requires constant global initializers), so every global initializer
-     * that reads a non-constant global (uniform, former in/out, other non-const global) or calls a user function becomes
-     * an assignment at the top of iris_vertMain (in declaration order). Constant initializers stay where they are, which
-     * also keeps implicitly sized arrays ({@code vec3 x[] = vec3[](...)}) legal.
-     */
     private List<String> hoistGlobalInitializers() {
         Set<String> nonConstGlobals = new HashSet<>();
         Set<String> userFunctions = new HashSet<>();
@@ -512,12 +495,6 @@ public final class VertexToMeshPass {
 
     private static final Pattern EXTENSION = Pattern.compile("#\\s*extension\\s+([A-Za-z0-9_]+)\\s*:\\s*([A-Za-z]+)");
 
-    /**
-     * Normalizes a pack {@code #extension} line for the mesh header. Directives for the extensions the header itself
-     * requires (and {@code all}) are dropped so a pack can't disable them; {@code require} becomes {@code enable}, so an
-     * extension the driver doesn't expose in the mesh stage only warns (code that really needs it still fails to
-     * compile, which blacklists the pack as before).
-     */
     static String extensionLine(String printed) {
         Matcher m = EXTENSION.matcher(printed);
         if (!m.find()) return null;

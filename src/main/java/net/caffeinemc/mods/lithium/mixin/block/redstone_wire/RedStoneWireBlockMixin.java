@@ -14,44 +14,6 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-/**
- * Optimizing redstone dust is tricky, but even more so if you wish to preserve behavior
- * perfectly. There are two big reasons redstone wire is laggy:
- * <br>
- * - It updates recursively. Each wire updates its power level in isolation, rather than
- * in the context of the network it is a part of. This means each wire in a network
- * could check and update its power level over half a dozen times. This also leads to
- * way more shape and block updates than necessary.
- * <br>
- * - It emits copious amounts of duplicate and redundant shape and block updates. While
- * the recursive updates are largely to blame, even a single state change leads to 18
- * redundant block updates and up to 16 redundant shape updates.
- *
- * <p>
- * Unfortunately fixing either of these aspects can be detected in-game, even if it is
- * through obscure mechanics. Removing redundant block updates can be detected with
- * something as simple as a redstone wire on a trapdoor, while removing the recursive
- * updates can be detected with locational setups that rely on a specific block update
- * order.
- *
- * <p>
- * What we can optimize, however, are the power calculations. In vanilla, these are split
- * into two parts:
- * <br>
- * - Power from non-wire components.
- * <br>
- * - Power from other redstone wires.
- * <br>
- * We can combine the two to reduce calls to World.getBlockState and BlockState.isSolidBlock
- * as well as calls to BlockState.getWeakRedstonePower and BlockState.getStrongRedstonePower.
- * We can avoid calling those last two methods on redstone wires altogether, since we know
- * they should return 0.
- * <br>
- * These changes can lead to a mspt reduction of up to 30% on top of Lithium's other
- * performance improvements.
- *
- * @author Space Walker
- */
 @Mixin(RedStoneWireBlock.class)
 public class RedStoneWireBlockMixin extends Block {
 
@@ -113,11 +75,6 @@ public class RedStoneWireBlockMixin extends Block {
         return power;
     }
 
-    /**
-     * Calculate the redstone power a wire receives from a block above or below it.
-     * We do these positions separately because there are no wire connections
-     * vertically. This simplifies the calculations a little.
-     */
     private int getPowerFromVertical(Level world, BlockPos pos, BlockState state, Direction toDir) {
         int power = state.getSignal(world, pos, toDir);
 

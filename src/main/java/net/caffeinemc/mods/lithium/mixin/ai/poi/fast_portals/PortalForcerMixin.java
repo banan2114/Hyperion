@@ -22,11 +22,6 @@ public class PortalForcerMixin {
     @Final
     private ServerLevel level;
 
-    /**
-     * @author JellySquid, 2No2Name
-     * @reason Use optimized search for nearby points, avoid slow filtering, check for valid locations first
-     * [VanillaCopy] everything but the Optional<PointOfInterest> lookup
-     */
     @Overwrite
     public Optional<BlockPos> findClosestPortalPosition(BlockPos centerPos, boolean dstIsNether, WorldBorder worldBorder) {
         int searchRadius = dstIsNether ? 16 : 128;

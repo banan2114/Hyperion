@@ -24,20 +24,6 @@ public class HyperionCompactChunkVertex implements ChunkVertexType {
     private static final float TEXTURE_SCALE = (1.0f / TEXTURE_MAX_VALUE);
 
 
-//    @Override
-//    public float getTextureScale() {
-//        return TEXTURE_SCALE;
-//    }
-//
-//    @Override
-//    public float getPositionScale() {
-//        return MODEL_SCALE;
-//    }
-//
-//    @Override
-//    public float getPositionOffset() {
-//        return -MODEL_ORIGIN;
-//    }
 
     @Override
     public GlVertexFormat getVertexFormat() {

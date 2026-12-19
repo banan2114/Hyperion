@@ -15,10 +15,6 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.LocalCapture;
 
-/**
- * This mixin uses the block caching system to be able to skip entity block interactions when the entity is not a player
- * and the nearby blocks cannot be interacted with by touching them.
- */
 @Mixin(Entity.class)
 public abstract class EntityMixin implements BlockCacheProvider {
     @Inject(

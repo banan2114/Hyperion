@@ -24,11 +24,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-/**
- * Counts vec4 varying slots (the unit of mesh output memory, GL_NV_mesh_shader "Output memory"), conservatively:
- * every scalar / vec2 / vec3 / vec4 takes one slot (no packing assumed), 64-bit vec3/vec4 take two, a matCxR takes C
- * (2C for 64-bit with R > 2), arrays multiply, structs and blocks sum their members.
- */
 final class SlotCounter {
     private final Map<String, StructSpecifier> structs = new HashMap<>();
     private final Map<String, Long> intConstants = new HashMap<>();

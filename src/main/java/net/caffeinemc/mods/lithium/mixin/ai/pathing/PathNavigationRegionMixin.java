@@ -18,11 +18,6 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * The hottest part of path-finding is reading blocks out from the world. This patch makes a number of changes to
- * avoid slow paths in the game and to better inline code. In testing, it shows a small improvement in path-finding
- * code.
- */
 @Mixin(PathNavigationRegion.class)
 public abstract class PathNavigationRegionMixin implements BlockGetter {
     private static final BlockState DEFAULT_BLOCK = Blocks.AIR.defaultBlockState();

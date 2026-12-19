@@ -10,18 +10,6 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * Порт FastQuit (MIT): ядро быстрого выхода.
- *
- * <p>В disconnect(Screen,boolean) ваниль ждёт полной остановки
- * интегрированного сервера ({@code IntegratedServer.isShutdown()}) прямо в
- * клиентском потоке. Мы подменяем результат на true: сервер регистрируется
- * в {@link FastQuit#savingWorlds} и продолжает сохраняться в фоне, а
- * клиент сразу уходит на титульный экран.</p>
- *
- * <p>При закрытии игры (stop) и краше — наоборот, дожидаемся всех
- * сохранений через {@link FastQuit#exit()}, чтобы не потерять данные.</p>
- */
 @Mixin(Minecraft.class)
 public abstract class MinecraftMixin {
 

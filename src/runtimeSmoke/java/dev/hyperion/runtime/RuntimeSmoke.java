@@ -43,10 +43,6 @@ import org.lwjgl.opengl.GL11;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-/**
- * Real-client smoke test for the development run. It is enabled only by
- * {@code -Dhyperion.runtime.smoke=true} and lives in a separate source set.
- */
 public final class RuntimeSmoke implements ClientModInitializer {
     private static final Logger LOGGER = LoggerFactory.getLogger("HyperionRuntimeSmoke");
     private static final String ENABLED_PROPERTY = "hyperion.runtime.smoke";

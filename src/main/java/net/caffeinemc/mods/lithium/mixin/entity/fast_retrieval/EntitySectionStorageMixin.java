@@ -20,10 +20,6 @@ public abstract class EntitySectionStorageMixin<T extends EntityAccess> {
     @Nullable
     public abstract EntitySection<T> getSection(long sectionPos);
 
-    /**
-     * @author 2No2Name
-     * @reason avoid iterating through LongAVLTreeSet, possibly iterating over hundreds of irrelevant longs to save up to 8 hash set gets
-     */
     @SuppressWarnings("DiscouragedShift")
     @Inject(
             method = "forEachAccessibleNonEmptySection",
@@ -38,18 +34,10 @@ public abstract class EntitySectionStorageMixin<T extends EntityAccess> {
     )
     public void forEachInBox(AABB box, AbortableIterationConsumer<EntitySection<T>> action, CallbackInfo ci, int i, int minX, int minY, int minZ, int maxX, int maxY, int maxZ) {
         if (maxX >= minX + 4 || maxZ >= minZ + 4) {
-            return; // Vanilla is likely more optimized when shooting entities with TNT cannons over huge distances.
-            // Choosing a cutoff of 4 chunk size, as it becomes more likely that these entity sections do not exist when
-            // they are far away from the shot entity (player despawn range, position maybe not on the ground, etc.)
+            return;
         }
         ci.cancel();
 
-        // Vanilla order of the AVL long set is sorting by ascending long value. The x, y, z positions are packed into
-        // a long with the x position's lowest 22 bits placed at the MSB.
-        // Therefore, the long is negative iff the 22nd bit of the x position is set, which happens iff the x position
-        // is negative. A positive x position will never have its 22nd bit set, as these big coordinates are far outside
-        // the world. y and z positions are treated as unsigned when sorting by ascending long value, as their sign bits
-        // are placed somewhere inside the packed long
 
         for (int x = minX; x <= maxX; x++) {
             for (int z = Math.max(minZ, 0); z <= maxZ; z++) {

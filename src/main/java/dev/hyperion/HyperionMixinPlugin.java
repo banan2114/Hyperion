@@ -19,27 +19,6 @@ import org.spongepowered.asm.util.Annotations;
 import java.util.List;
 import java.util.Set;
 
-/**
- * Mixin-плагин Hyperion:
- * <ul>
- *   <li>порты FerriteCore (dev.hyperion.mem.*) молча отключаются, если
- *       установлен настоящий FerriteCore;</li>
- *   <li>порты FastQuit (dev.hyperion.exit.*) — то же для FastQuit;</li>
- *   <li>порты Noisium (dev.hyperion.worldgen.*) — то же для Noisium,
- *       плюс переключение вариантов под Lithium;</li>
- *   <li>порты Ksyxis (dev.hyperion.mixin.loading.*) — то же для Ksyxis;</li>
- *   <li>после применения FastMapStateHolderMixin переписывает дескриптор
- *       поля StateHolder.values (Reference2ObjectArrayMap → Reference2ObjectMap)
- *       — логика перенесена из FerriteMixinConfig (MIT);</li>
- *   <li>методы LevelStorageAccessMixin с {@link Synchronized} получают
- *       ACC_SYNCHRONIZED — логика перенесена из FastQuitMixinConfigPlugin
- *       (MIT).</li>
- * </ul>
- *
- * <p>На ранней стадии плагин обращается только к FabricLoader; при
- * пост-обработке — ещё к логгеру {@link Hyperion} (класс инициализируется
- * при bootstrap, когда конфиг уже читается).</p>
- */
 public class HyperionMixinPlugin implements IMixinConfigPlugin {
 
     private static final String FAST_MAP_MIXIN = "dev.hyperion.mem.mixin.fastmap.FastMapStateHolderMixin";
@@ -174,11 +153,6 @@ public class HyperionMixinPlugin implements IMixinConfigPlugin {
         }
     }
 
-    /**
-     * Делает synchronized все методы с {@link Synchronized} (порт
-     * FastQuitMixinConfigPlugin, MIT): гонки между главным потоком и
-     * фоново сохраняющимся сервером за одну сессию.
-     */
     private static void makeAnnotatedMethodsSynchronized(ClassNode targetClass) {
         for (MethodNode method : targetClass.methods) {
             if (Annotations.getInvisible(method, Synchronized.class) != null) {
@@ -187,11 +161,6 @@ public class HyperionMixinPlugin implements IMixinConfigPlugin {
         }
     }
 
-    /**
-     * Меняет тип поля values с Reference2ObjectArrayMap на Reference2ObjectMap
-     * в самом StateHolder (поле + все инструкции доступа), включая код,
-     * пришедший из уже применённых миксинов.
-     */
     private static void replaceStateHolderValuesType(String targetClassName, ClassNode targetClass) {
         final String oldType = "it/unimi/dsi/fastutil/objects/Reference2ObjectArrayMap";
         final String newType = "it/unimi/dsi/fastutil/objects/Reference2ObjectMap";

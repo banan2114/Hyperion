@@ -10,11 +10,6 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * Boost: луч маяка дальше {@code beacon_beam_distance} не рисуется
- * (луч — вертикальный стенд-арт на десятки блоков, отдельный draw call
- * с блендингом). Сам блок маяка рисуется как обычно. 0 = ваниль.
- */
 @Mixin(BeaconRenderer.class)
 public class BeaconRendererMixin {
 

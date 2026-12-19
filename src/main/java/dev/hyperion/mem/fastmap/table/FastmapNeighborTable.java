@@ -9,9 +9,6 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.*;
 
-/**
- * This is mostly untested, and is only used when mods are present that are known to access the neighbor table directly.
- */
 public class FastmapNeighborTable<S> extends NeighborTableBase<S> {
     private final FastMapStateHolder<S> owner;
 

@@ -16,12 +16,6 @@ import org.spongepowered.asm.mixin.injection.Redirect;
 import java.util.HashMap;
 import java.util.Map;
 
-/**
- * Use {@link Object2ObjectOpenHashMap} instead of {@link HashMap} to reduce NBT memory consumption and improve
- * iteration speed.
- *
- * @author Maity
- */
 @Mixin(CompoundTag.class)
 public class CompoundTagMixin {
 

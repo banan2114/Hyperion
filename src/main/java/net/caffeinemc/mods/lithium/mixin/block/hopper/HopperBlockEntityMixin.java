@@ -132,12 +132,6 @@ public abstract class HopperBlockEntityMixin extends BlockEntity implements Hopp
         return inventory;
     }
 
-    /**
-     * Effectively overwrites {@link HopperBlockEntity#ejectItems(Level, BlockPos, BlockState, Container)} (only usage redirect)
-     * [VanillaCopy] general hopper insert logic, modified for optimizations
-     *
-     * @reason Adding the inventory caching into the static method using mixins seems to be unfeasible without temporarily storing state in static fields.
-     */
     @SuppressWarnings("JavadocReference")
     @Inject(
             cancellable = true,
@@ -210,13 +204,6 @@ public abstract class HopperBlockEntityMixin extends BlockEntity implements Hopp
         cir.setReturnValue(false);
     }
 
-    /**
-     * Inject to replace the extract method with an optimized but equivalent replacement.
-     * Uses the vanilla method as fallback for non-optimized Inventories.
-     *
-     * @param to   Hopper or Hopper Minecart that is extracting
-     * @param from Inventory the hopper is extracting from
-     */
     @Inject(method = "suckInItems(Lnet/minecraft/world/level/Level;Lnet/minecraft/world/level/block/entity/Hopper;)Z", at = @At(value = "FIELD", target = "Lnet/minecraft/core/Direction;DOWN:Lnet/minecraft/core/Direction;", shift = At.Shift.AFTER), cancellable = true)
     private static void lithiumExtract(Level world, Hopper to, CallbackInfoReturnable<Boolean> cir, @Local Container from) {
         if (!(to instanceof HopperBlockEntityMixin hopperBlockEntity)) {
@@ -384,11 +371,6 @@ public abstract class HopperBlockEntityMixin extends BlockEntity implements Hopp
         return itemEntities;
     }
 
-    /**
-     * Makes this hopper remember the given inventory.
-     *
-     * @param insertInventory Block inventory / Blockentity inventory to be remembered
-     */
     private void cacheInsertBlockInventory(Container insertInventory) {
         assert !(insertInventory instanceof Entity);
         if (insertInventory instanceof LithiumInventory optimizedInventory) {
@@ -432,11 +414,6 @@ public abstract class HopperBlockEntityMixin extends BlockEntity implements Hopp
         this.extractStackListModCount = extractInventoryStackList.getModCount() - 1;
     }
 
-    /**
-     * Makes this hopper remember the given inventory.
-     *
-     * @param extractInventory Block inventory / Blockentity inventory to be remembered
-     */
     private void cacheExtractBlockInventory(Container extractInventory) {
         assert !(extractInventory instanceof Entity);
         if (extractInventory instanceof LithiumInventory optimizedInventory) {

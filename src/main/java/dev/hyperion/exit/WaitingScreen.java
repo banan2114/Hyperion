@@ -6,11 +6,6 @@ import net.minecraft.network.chat.Component;
 import org.jetbrains.annotations.Nullable;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * Экран ожидания сохранения (порт FastQuit): показывается, пока мир
- * дописывается в фоне, если пользователь отменил ожидание или загружает
- * другой мир одновременно.
- */
 public class WaitingScreen extends GenericMessageScreen {
 
     private final CallbackInfo callbackInfo;

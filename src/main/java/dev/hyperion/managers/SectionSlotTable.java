@@ -2,18 +2,6 @@ package dev.hyperion.managers;
 
 import java.util.Arrays;
 
-/**
- * Dense section ids with a stable spatial position mapping.
- *
- * <p>A region has 256 spatial positions, but only its occupied positions have
- * a dense id. Removing a section moves the last dense entry into the hole;
- * callers must use the returned {@link Removal} to update every external
- * mapping and every GPU visibility slot.</p>
- *
- * <p>Spatial bounds are maintained independently for X, Y and Z. Small
- * per-coordinate occupancy counters let a boundary removal recompute only the
- * affected axis instead of scanning all 256 positions.</p>
- */
 public final class SectionSlotTable {
     public static final int CAPACITY = 256;
     private static final int X_SIZE = 8;
@@ -92,11 +80,6 @@ public final class SectionSlotTable {
         return id;
     }
 
-    /**
-     * Removes a spatial position and performs the same swap-remove as the GPU
-     * metadata layout. The returned ids are packed region-independent slot
-     * numbers; the region id is added by {@link RegionManager}.
-     */
     public Removal remove(int sectionPos) {
         checkPosition(sectionPos);
         int removedId = pos2id[sectionPos];

@@ -44,11 +44,6 @@ public abstract class EntityMixin implements BlockCacheProvider {
             )
     )
     private Stream<BlockState> skipFireTestIfResultDoesNotMatterOrIsCached(Level world, AABB box) {
-        // Skip scanning the blocks around the entity touches by returning null when the result does not matter
-        // Return null when there is no fire / lava => the branch of noneMatch is not taken
-        // Otherwise return anything non-null. Here: Stream.empty. See skipNullStream(...) below.
-        // Passing null vs Stream.empty() isn't nice but necessary to avoid the slow Stream API. Also
-        // [VanillaCopy] the fire / lava check and the side effects (this.fireTicks) and their conditions needed to be copied. This might affect compatibility with other mods.
         if ((this.remainingFireTicks > 0 || this.remainingFireTicks == -this.getFireImmuneTicks()) && (!this.wasOnFire || !this.isInPowderSnow && !this.isInWaterRainOrBubble())) {
             return null;
         }

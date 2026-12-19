@@ -18,14 +18,6 @@ import java.util.function.BiPredicate;
 import java.util.function.Supplier;
 import java.util.logging.Logger;
 
-/**
- * Class for grouping Entity classes and Entity types by some property for use in TypeFilterableList
- * It is intended that an EntityClassGroup acts as if it was immutable, however we cannot predict which subclasses of
- * Entity might appear. Therefore, we evaluate whether a class belongs to the class group when it is first seen.
- * Once a class was evaluated the result of it is cached and cannot be changed.
- *
- * @author 2No2Name
- */
 public class EntityClassGroup {
 
     private static final byte ABSENT_VALUE = (byte) 3;
@@ -89,8 +81,6 @@ public class EntityClassGroup {
 
     boolean testAndAddClass(Class<?> entityClass, EntityType<?> entityType) {
         boolean contains;
-        //synchronizing here to avoid multiple threads replacing the map at the same time, and therefore possibly undoing progress
-        //it could also be fixed by using an AtomicReference's CAS, but we are writing very rarely (less than 150 times for the total game runtime in vanilla)
         synchronized (this) {
             //test the same condition again after synchronizing, as the collection might have been updated while this thread blocked
             if (this.class2GroupContains.containsKey(entityClass)) {

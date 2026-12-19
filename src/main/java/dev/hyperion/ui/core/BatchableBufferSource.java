@@ -23,17 +23,8 @@ import java.util.Map;
 import java.util.SequencedMap;
 import java.util.Set;
 
-/**
- * Порт ImmediatelyFast: буфер-источник с отложенным батчингом — геометрия
- * разных слоёв копится в отдельных буферах и рисуется отсортированно в конце
- * (главная «универсальная» оптимизация immediate-mode рендера).
- */
 public class BatchableBufferSource extends MultiBufferSource.BufferSource implements AutoCloseable {
 
-    /**
-     * Fallback-буфер не может быть null — Iris пытается его освободить;
-     * повторное использование безопасно (в него ничего не пишется).
-     */
     private final static ByteBufferBuilder FALLBACK_BUFFER = new ByteBufferBuilder(0);
 
     protected final Map<RenderType, ReferenceSet<BufferBuilder>> pendingBuffers =

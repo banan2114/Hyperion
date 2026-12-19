@@ -15,13 +15,6 @@ public class VoxelShapeMatchesAnywhere {
 
         if (shapeA instanceof VoxelShapeSimpleCube && shapeB instanceof VoxelShapeSimpleCube) {
             if (((VoxelShapeSimpleCube) shapeA).isTiny || ((VoxelShapeSimpleCube) shapeB).isTiny) {
-                //vanilla fallback: Handling this special case would mean using the whole
-                //pointPosition merging code in SimplePairList. A tiny shape can have very odd effects caused by
-                //having three pointPositions within 2e-7 or even 1e-7. Vanilla merges the point positions
-                //by always taking the most negative one and skipping those with less than 1e-7 distance to it.
-                //The optimization partially relies on only having to check the previous point position, which is
-                //not possible when 3 or more are within 2e-7 of another, as the previous point position could have
-                //been skipped by the merging code.
                 return;
             }
             //both shapes are simple cubes, matching two cubes anywhere is really simple. Also handle epsilon margins.
@@ -83,9 +76,6 @@ public class VoxelShapeMatchesAnywhere {
 
             //iterate over all entries of the VoxelSet
             for (int x = voxelSet.firstFull(X); x < xMax; x++) {
-                //all of the positions of +1e-7 and -1e-7 and >, >=, <, <= are carefully chosen:
-                //for example for the following line:                       >= here fails the test
-                //                                        moving the - 1e-7 here to the other side of > as + 1e-7 fails the test
                 boolean simpleCubeIntersectsXSlice = (simpleCubeMaxX - 1e-7 > pointPositionsX.getDouble(x) && simpleCubeMinX < pointPositionsX.getDouble(x + 1) - 1e-7);
                 if (!acceptOtherShapeAlone && !simpleCubeIntersectsXSlice) {
                     //if we cannot return when the simple cube is not intersecting the area, skip forward

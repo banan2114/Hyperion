@@ -77,10 +77,6 @@ public abstract class EntityMixin implements FluidCachingEntity {
         cir.setReturnValue(false);
     }
 
-    /**
-     * Avoid a hard reference to the client-only ClientLevel class on a
-     * dedicated server while preserving subclasses of the vanilla level.
-     */
     @Unique
     private boolean hyperion$isSupportedLevel() {
         if (this.level instanceof ServerLevel) {

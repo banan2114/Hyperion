@@ -198,10 +198,6 @@ public class MixinRenderSectionManager implements IHyperionWorldRendererGetter {
 
     @Inject(method = "scheduleRebuild", at = @At(value = "INVOKE", target = "Lnet/caffeinemc/mods/sodium/client/render/chunk/RenderSection;setPendingUpdate(Lnet/caffeinemc/mods/sodium/client/render/chunk/ChunkUpdateType;)V", shift = At.Shift.AFTER), locals = LocalCapture.CAPTURE_FAILHARD)
     private void instantReschedule(int x, int y, int z, boolean important, CallbackInfo ci, RenderSection section, ChunkUpdateType pendingUpdate) {
-        // this might result in the section being enqueued multiple times, if this gets executed,
-        // and the async search sees it at the exactly wrong moment
-        // This is a problem when sodium translucency sorting is enabled since translucentData.getGeometryPlanes()
-        // can be null on the second ChunkBuildOutput resulting in a NPE
         if (Hyperion.IS_ENABLED && Hyperion.config.async_bfs) {
             var queue = taskLists.get(pendingUpdate);
             if (isSectionVisibleBfs(section)  && queue.size() < pendingUpdate.getMaximumQueueSize() && !queue.contains(section)) {

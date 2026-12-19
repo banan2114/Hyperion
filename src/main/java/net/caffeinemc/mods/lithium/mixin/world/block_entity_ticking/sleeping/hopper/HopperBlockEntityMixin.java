@@ -79,9 +79,6 @@ public class HopperBlockEntityMixin extends BlockEntity implements SleepingBlock
             this.lithium$setSleepingTicker(tickWrapper.getWrapped());
             tickWrapper.callSetWrapped(SleepingBlockEntity.SLEEPING_BLOCK_ENTITY_TICKER);
 
-            // Set the last tick time to max value, so other hoppers transferring into this hopper will set it to 7gt
-            // cooldown. Then when waking up, we make sure to not tick this hopper in the same gametick.
-            // This makes the observable hopper cooldown not be different from vanilla.
             this.tickedGameTime = Long.MAX_VALUE;
             return true;
         }

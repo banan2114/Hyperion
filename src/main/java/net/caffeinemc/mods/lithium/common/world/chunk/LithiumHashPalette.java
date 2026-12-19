@@ -19,10 +19,6 @@ import java.util.function.Predicate;
 
 import static it.unimi.dsi.fastutil.Hash.FAST_LOAD_FACTOR;
 
-/**
- * Generally provides better performance over the vanilla {@link net.minecraft.world.level.chunk.HashMapPalette} when calling
- * {@link LithiumHashPalette#idFor(Object)} through using a faster backing map and reducing pointer chasing.
- */
 public class LithiumHashPalette<T> implements Palette<T> {
     private static final int ABSENT_VALUE = -1;
 

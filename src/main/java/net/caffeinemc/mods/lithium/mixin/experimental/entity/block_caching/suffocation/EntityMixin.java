@@ -86,7 +86,6 @@ public abstract class EntityMixin implements BlockCacheProvider {
                     blockPos.set(x, y, z);
                     BlockState blockState = world.getBlockState(blockPos);
                     if (!blockState.isAir() && blockState.isSuffocating(this.level, blockPos)) {
-                        //We must never cache suffocation with shulker boxes, as they can change suffocation behavior without block state changes and the block listening system therefore does not detect these changes.
                         if (shouldCache && blockState.is(BlockTags.SHULKER_BOXES)) {
                             shouldCache = false;
                         }

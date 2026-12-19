@@ -9,20 +9,6 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * Iris: переключение пакета шейдеров на лету, без перезахода в мир.
- *
- * <p>Состояние Iris обычно оценивается при создании RenderSectionManager
- * (захват мира / смена render distance). Если шейдеры переключили во время
- * игры, пайплайн надо пересобрать — вызываем {@code LevelRenderer.allChanged()}:
- * это тот же ванильный путь, что и при перезагрузке ресурс-паков; Sodium
- * внутри него зовёт {@code SodiumWorldRenderer.reload()}, что пересоздаёт
- * RenderSectionManager, а тот заново оценивает Iris, vertex format и
- * создаёт/уничтожает GPU-рендерер.</p>
- *
- * <p>Проверка дешёвая (чтение boolean), выполняется раз в тик и только
- * в мире; повторная перезагрузка ограничена паузой 2 секунды.</p>
- */
 @Mixin(Minecraft.class)
 public class MixinIrisShaderToggle {
 

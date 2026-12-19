@@ -32,13 +32,6 @@ import java.util.Collection;
 import java.util.HashSet;
 import java.util.Optional;
 
-/**
- * Optimizations for Explosions: Reduce allocations and getChunk/getBlockState calls
- * Original implementation by
- * @author Jellyquid
- * Slight performance and mod compatibility improvements by
- * @author 2No2Name
- */
 @Mixin(Explosion.class)
 public abstract class ExplosionMixin {
     @Shadow
@@ -77,10 +70,6 @@ public abstract class ExplosionMixin {
     // The chunk belonging to prevChunkPos.
     private ChunkAccess prevChunk;
 
-    /**
-     * Whether the explosion cares about air blocks. If false, air blocks do not have to be added to the set of destroyed blocks.
-     * Skipping air blocks reduces the number of BlockPos allocations, shuffling and getBlockState calls in {@link Explosion#finalizeExplosion(boolean)}
-     */
     private boolean explodeAirBlocks;
 
     private int bottomY, topY;
@@ -128,10 +117,6 @@ public abstract class ExplosionMixin {
     @Redirect(method = "explode()V",
             at = @At(value = "INVOKE", target = "Lit/unimi/dsi/fastutil/objects/ObjectArrayList;addAll(Ljava/util/Collection;)Z", remap = false))
     public boolean collectBlocks(ObjectArrayList<BlockPos> affectedBlocks, Collection<BlockPos> collection) {
-        // Using integer encoding for the block positions provides a massive speedup and prevents us from needing to
-        // allocate a block position for every step we make along each ray, eliminating essentially all the memory
-        // allocations of this function. The overhead of packing block positions into integer format is negligible
-        // compared to a memory allocation and associated overhead of hashing real objects in a set.
         final LongOpenHashSet touched = new LongOpenHashSet(0);
 
         final RandomSource random = this.level.random;
@@ -201,10 +186,6 @@ public abstract class ExplosionMixin {
 
             float resistance;
 
-            // Check whether we have actually moved into a new block this step. Due to how rays are stepped through,
-            // over-sampling of the same block positions will occur. Changing this behaviour would introduce differences in
-            // aliasing and sampling, which is unacceptable for our purposes. As a band-aid, we can simply re-use the
-            // previous result and get a decent boost.
             if (prevX != blockX || prevY != blockY || prevZ != blockZ) {
                 if (blockY < boundMinY || blockY >= boundMaxY || blockX < -30000000 || blockZ < -30000000 || blockX >= 30000000 || blockZ >= 30000000) {
                     return;
@@ -231,15 +212,6 @@ public abstract class ExplosionMixin {
         }
     }
 
-    /**
-     * Called for every step made by a ray being cast by an explosion.
-     *
-     * @param strength The strength of the ray during this step
-     * @param blockX   The x-coordinate of the block the ray is inside of
-     * @param blockY   The y-coordinate of the block the ray is inside of
-     * @param blockZ   The z-coordinate of the block the ray is inside of
-     * @return The resistance of the current block space to the ray
-     */
     @Unique
     private float traverseBlock(float strength, int blockX, int blockY, int blockZ, LongOpenHashSet touched) {
         BlockPos pos = this.cachedPos.set(blockX, blockY, blockZ);
@@ -276,9 +248,6 @@ public abstract class ExplosionMixin {
 
                     // If the block state is air, it cannot have fluid or any kind of resistance, so just leave
                     if (blockState.getBlock() != Blocks.AIR) {
-                        // Rather than query the fluid state from the container as we just did with the block state, we can
-                        // simply ask the block state we retrieved what fluid it has. This is exactly what the call would
-                        // do anyways, except that it would have to retrieve the block state a second time, adding overhead.
                         FluidState fluidState = blockState.getFluidState();
 
                         // Get the explosion resistance like vanilla

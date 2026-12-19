@@ -13,11 +13,6 @@ import org.spongepowered.asm.mixin.Overwrite;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 
-/**
- * Порт Noisium (LGPL-3.0, Copyright (c) Steveplays28): порядок обхода
- * осей при заполнении биомов — X самый внутренний (палитра хранит
- * индексы с непрерывным X, доступ к storage кэше-дружелюбнее).
- */
 @Mixin(LevelChunkSection.class)
 public abstract class LevelChunkSectionMixin {
 

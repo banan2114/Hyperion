@@ -28,10 +28,6 @@ import java.util.NoSuchElementException;
 
 import static net.caffeinemc.mods.lithium.common.entity.LithiumEntityCollisions.EPSILON;
 
-/**
- * ChunkAwareBlockCollisionSweeper iterates over blocks in one chunk section at a time. Together with the chunk
- * section keeping track of the amount of oversized blocks inside the number of iterations can often be reduced.
- */
 public class ChunkAwareBlockCollisionSweeper extends AbstractIterator<VoxelShape> {
 
     private final BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
@@ -150,9 +146,6 @@ public class ChunkAwareBlockCollisionSweeper extends AbstractIterator<VoxelShape
                             this.chunkX = Pos.ChunkCoord.fromBlockCoord(expandMin(this.minX));
                             this.chunkZ++;
                         } else {
-                            //Important: No field assignment / mutation happens in the code path to this, so
-                            // consecutive nextSection calls keep returning false, instead of working on invalid data
-                            // Otherwise this additional chunk sections to be iterated wrongly: https://github.com/CaffeineMC/lithium/issues/628
                             return false; //no more sections to iterate
                         }
                     }
@@ -192,11 +185,6 @@ public class ChunkAwareBlockCollisionSweeper extends AbstractIterator<VoxelShape
         return true;
     }
 
-    /**
-     * Advances the sweep forward until finding a block with a box-colliding VoxelShape
-     *
-     * @return null if no VoxelShape is left in the area, otherwise the next VoxelShape
-     */
     @Override
     public VoxelShape computeNext() {
         while (true) {
@@ -213,9 +201,6 @@ public class ChunkAwareBlockCollisionSweeper extends AbstractIterator<VoxelShape
             final int y = this.cY;
             final int z = this.cZ;
 
-            //The iteration order within a chunk section is chosen so that it causes a mostly linear array access in the storage.
-            //In net.minecraft.world.chunk.PalettedContainer.toIndex x gets the 4 least significant bits, z the 4 above, and y the 4 even higher ones.
-            //Linearly accessing arrays is faster than other access patterns.
             if (this.cX < this.cEndX) {
                 this.cX++;
             } else if (this.cZ < this.cEndZ) {
@@ -257,9 +242,6 @@ public class ChunkAwareBlockCollisionSweeper extends AbstractIterator<VoxelShape
                         this.maxHitX = x;
                         this.maxHitY = y;
                         this.maxHitZ = z;
-                        //Always make sure the shape at the maximum position is the last one returned, because
-                        // the last shape has a different 1e-7 behavior (no next shape that clips movement to 0).
-                        // This does affect certain contraptions: https://github.com/CaffeineMC/lithium-fabric/issues/443
                         VoxelShape previousMaxShape = this.maxShape;
                         this.maxShape = collidedShape;
                         if (previousMaxShape != null) {
@@ -281,23 +263,10 @@ public class ChunkAwareBlockCollisionSweeper extends AbstractIterator<VoxelShape
         return this.endOfData();
     }
 
-    /**
-     * This is an artifact from vanilla which is used to avoid testing shapes in the extended portion of a volume
-     * unless they are a shape which exceeds their voxel. Pistons must be special-cased here.
-     *
-     * @return True if the shape can be interacted with at the given edge boundary
-     */
     private static boolean canInteractWithBlock(BlockState state, int edgesHit) {
         return (edgesHit != 1 || state.hasLargeCollisionShape()) && (edgesHit != 2 || state.getBlock() == Blocks.MOVING_PISTON);
     }
 
-    /**
-     * Checks if the {@param entityShape} or {@param entityBox} intersects the given {@param shape} which is translated
-     * to the given position. This is a very specialized implementation which tries to avoid going through VoxelShape
-     * for full-cube shapes.
-     *
-     * @return A {@link VoxelShape} which contains the shape representing that which was collided with, otherwise null
-     */
     private static VoxelShape getCollidedShape(AABB entityBox, VoxelShape entityShape, VoxelShape shape, int x, int y, int z) {
         if (shape == Shapes.block()) {
             return entityBox.intersects(x, y, z, x + 1.0, y + 1.0, z + 1.0) ? shape.move(x, y, z) : null;
@@ -326,11 +295,6 @@ public class ChunkAwareBlockCollisionSweeper extends AbstractIterator<VoxelShape
         return coord + 1;
     }
 
-    /**
-     * Checks the cached information whether the {@param chunkY} section of the {@param chunk} has oversized blocks.
-     *
-     * @return Whether there are any oversized blocks in the chunk section.
-     */
     private static boolean hasChunkSectionOversizedBlocks(ChunkAccess chunk, int chunkY) {
         if (BlockStateFlags.ENABLED) {
             LevelChunkSection section = chunk.getSections()[chunkY];

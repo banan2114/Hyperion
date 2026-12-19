@@ -119,12 +119,6 @@ public class HyperionWorldRenderer {
 
     public void addDebugInfo(ArrayList<String> debugInfo) {
         debugInfo.add("Using hyperion renderer: "+ Hyperion.MOD_VERSION);
-        /*
-        debugInfo.add("Memory limit: " + max_geometry_memory + " mb");
-        debugInfo.add("Terrain Memory MB: " +);
-        debugInfo.add(String.format("Fragmentation: %.2f", sectionManager.terrainAreana.getFragmentation()*100));
-        debugInfo.add("Regions: " + sectionManager.getRegionManager().regionCount() + "/" + sectionManager.getRegionManager().maxRegions());
-         */
         debugInfo.add("Mem" + (Hyperion.SUPPORTS_PERSISTENT_SPARSE_ADDRESSABLE_BUFFER?"":" (fallback)") + ": " +
                 (Hyperion.SUPPORTS_PERSISTENT_SPARSE_ADDRESSABLE_BUFFER?
                         this.sectionManager.terrainAreana.getAllocatedMB() + "+" + this.sectionManager.translucencyIndexArena.getAllocatedMB() :

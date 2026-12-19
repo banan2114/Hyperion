@@ -32,10 +32,6 @@ public abstract class VoxelShapeMixin {
     @Shadow
     public abstract DoubleList getCoords(Direction.Axis axis);
 
-    /**
-     * @reason Use optimized implementation which delays searching for coordinates as long as possible
-     * @author JellySquid
-     */
     @Overwrite
     public double collideX(AxisCycle cycleDirection, AABB box, double maxDist) {
         if (this.isEmpty()) {
@@ -118,13 +114,6 @@ public abstract class VoxelShapeMixin {
         return maxDist;
     }
 
-    /**
-     * Inlines the lambda passed to MathHelper#binarySearch. Simplifies the implementation very slightly for additional
-     * speed.
-     *
-     * @reason Use faster implementation
-     * @author JellySquid
-     */
     @Overwrite
     public int findIndex(Direction.Axis axis, double coord) {
         DoubleList list = this.getCoords(axis);

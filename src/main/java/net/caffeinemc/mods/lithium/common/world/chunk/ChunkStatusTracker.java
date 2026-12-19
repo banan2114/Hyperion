@@ -19,27 +19,14 @@ public class ChunkStatusTracker {
         UNLOAD_CALLBACKS = new ArrayList<>();
         LOAD_CALLBACKS = new ArrayList<>();
         ChunkSectionChangeCallback.init();
-        //LevelChunk.init() //We don't need to directly add the callbacks from LevelChunkMixin here, because
-        // LevelChunk will always be loaded before the first chunk becomes loaded. Thus, we don't need to synchronize
-        // the read access on the static fields here.
     }
 
-    /**
-     * Callback will be invoked a bit before the chunk is set to be accessible via the chunk map.
-     * NOTE: There might be duplicate invocations
-     * @param callback Callback that receives the level and the chunk as argument.
-     */
     public static void registerLoadCallback(BiConsumer<ServerLevel, LevelChunk> callback) {
         synchronized (LOAD_CALLBACKS) {
             LOAD_CALLBACKS.add(callback);
         }
     }
 
-    /**
-     * Callback will be invoked immediately after the chunk is set to be inaccessible via the chunk map.
-     *
-     * @param callback Callback that receives the level and the chunk position as argument. The chunk itself is inaccessible now.
-     */
     public static void registerUnloadCallback(BiConsumer<ServerLevel, ChunkPos> callback) {
         synchronized (UNLOAD_CALLBACKS) {
             UNLOAD_CALLBACKS.add(callback);

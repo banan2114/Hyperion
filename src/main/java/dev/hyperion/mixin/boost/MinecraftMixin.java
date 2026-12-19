@@ -7,14 +7,6 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-/**
- * Boost: Dynamic FPS — когда окно не в фокусе (Alt-Tab) или свёрнуто,
- * ограничиваем FPS значением {@code unfocused_fps_limit} (по умолчанию 20).
- *
- * <p>Точка: Minecraft.getFramerateLimit() вызывается из runTick каждый кадр
- * (проверено по байткоду 1.21.1). Состояние фокуса читаем через
- * isWindowActive() — его выставляет Window.onFocus через WindowEventHandler.</p>
- */
 @Mixin(Minecraft.class)
 public class MinecraftMixin {
 

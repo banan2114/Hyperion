@@ -14,9 +14,6 @@ public class ComposterMixin {
         @Shadow
         private boolean changed;
 
-        /**
-         * Fixes composter inventories becoming blocked forever for no reason, which makes them not cacheable.
-         */
         @Inject(
                 method = "setChanged",
                 at = @At(

@@ -23,14 +23,6 @@ public class LithiumDoubleInventory extends CompoundContainer implements Lithium
     ReferenceOpenHashSet<InventoryChangeListener> inventoryChangeListeners = null;
     ReferenceOpenHashSet<InventoryChangeListener> inventoryHandlingTypeListeners = null;
 
-    /**
-     * This method returns the same LithiumDoubleInventory instance for equal (same children in same order)
-     * doubleInventory parameters until {@link #lithium$emitRemoved()} is called. After that a new LithiumDoubleInventory object
-     * may be in use.
-     *
-     * @param doubleInventory A double inventory
-     * @return The only non-removed LithiumDoubleInventory instance for the double inventory. Null if not compatible
-     */
     public static LithiumDoubleInventory getLithiumInventory(CompoundContainer doubleInventory) {
         Container vanillaFirst = ((CompoundContainerAccessor) doubleInventory).getFirst();
         Container vanillaSecond = ((CompoundContainerAccessor) doubleInventory).getSecond();

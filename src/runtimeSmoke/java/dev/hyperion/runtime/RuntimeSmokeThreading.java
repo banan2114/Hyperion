@@ -12,10 +12,6 @@ import java.util.function.BooleanSupplier;
 
 import net.minecraft.server.MinecraftServer;
 
-/**
- * Small, test-only bridge between the render thread and the smoke-test thread.
- * Client tasks are drained at the start of every real Minecraft frame.
- */
 final class RuntimeSmokeThreading {
     private static final long TASK_TIMEOUT_MINUTES = 10;
     private static final long STALL_TIMEOUT_MILLIS = TimeUnit.MINUTES.toMillis(5);

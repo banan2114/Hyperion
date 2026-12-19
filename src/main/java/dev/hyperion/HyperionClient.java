@@ -10,12 +10,6 @@ public final class HyperionClient {
     private HyperionClient() {
     }
 
-    /**
-     * Hyperion: детальный отчёт о возможностях GPU.
-     * Вместо одного общего предупреждения логируем каждый требуемый
-     * GL-расширение отдельно + имя драйвера/видеокарты, чтобы пользователь
-     * точно видел, чего не хватает (обычно — старый драйвер или не-NVIDIA GPU).
-     */
     public static void checkSystemIsCapable() {
         var cap = GL.getCapabilities();
 

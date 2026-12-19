@@ -50,10 +50,6 @@ public abstract class DistanceManagerMixin {
         return ticket.getType().timeout() != 0;
     }
 
-    /**
-     * Mark all locations that have tickets that can expire as such. Allows iterating only over locations with
-     * tickets that can expire when purging expired tickets.
-     */
     @Inject(
             method = "addTicket(JLnet/minecraft/server/level/Ticket;)V",
             at = @At(value = "INVOKE", target = "Lnet/minecraft/server/level/Ticket;setCreatedTick(J)V"),

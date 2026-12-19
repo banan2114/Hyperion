@@ -12,11 +12,6 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-/**
- * Optimizations for Explosions: Remove duplicate {@link Explosion#getSeenPercent(Vec3, Entity)} calls.
- *
- * @author Crosby
- */
 @Mixin(ExplosionDamageCalculator.class)
 public class ExplosionDamageCalculatorMixin {
     @Unique
@@ -27,14 +22,6 @@ public class ExplosionDamageCalculatorMixin {
         this.explosion = (ExplosionCache) explosion;
     }
 
-    /**
-     * Try to use the exposure value pre-calculated in {@link Explosion#explode()}.
-     * Check entity equality to prevent undefined behaviour caused by calling
-     * {@link ExplosionDamageCalculator#getEntityDamageAmount(Explosion, Entity)} from outside of
-     * {@link Explosion#explode()}.
-     *
-     * @author Crosby
-     */
     @Redirect(method = "getEntityDamageAmount", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/level/Explosion;getSeenPercent(Lnet/minecraft/world/phys/Vec3;Lnet/minecraft/world/entity/Entity;)F"))
     private float useCachedExposure(Vec3 source, Entity entity) {
         float exposure = Explosion.getSeenPercent(source, entity);

@@ -8,11 +8,6 @@ import net.minecraft.world.item.ItemStack;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
-/**
- * Class to allow DoubleInventory to have LithiumStackList optimizations.
- * The objects should be immutable and their state should be limited to the first and second inventory.
- * Other state must be managed carefully, as at any time objects of this class may be replaced with new instances.
- */
 public class LithiumDoubleStackList extends LithiumStackList {
     private final LithiumStackList first;
     private final LithiumStackList second;
@@ -109,10 +104,6 @@ public class LithiumDoubleStackList extends LithiumStackList {
         this.second.clearSignalStrengthOverride();
     }
 
-    /**
-     * @param masterStackList the stacklist of the inventory that comparators read from (double inventory for double chests)
-     * @param inventory the blockentity / inventory that this stacklist is inside
-     */
     public void runComparatorUpdatePatternOnFailedExtract(LithiumStackList masterStackList, Container inventory) {
         if (inventory instanceof CompoundContainer) {
             this.first.runComparatorUpdatePatternOnFailedExtract(

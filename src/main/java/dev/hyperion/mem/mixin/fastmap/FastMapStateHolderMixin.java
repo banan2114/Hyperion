@@ -42,11 +42,6 @@ public abstract class FastMapStateHolderMixin<O, S> implements FastMapStateHolde
         );
     }
 
-    /**
-     * @reason This Mixin completely replaces the data structures initialized by this method, as the original ones waste
-     * a lot of memory
-     * @author malte0811
-     */
     @Overwrite
     public void populateNeighbours(Map<Map<Property<?>, Comparable<?>>, S> states) {
         StateHolderImpl.populateNeighbors(states, this);

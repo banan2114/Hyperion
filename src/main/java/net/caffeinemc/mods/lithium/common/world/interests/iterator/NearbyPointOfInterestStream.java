@@ -23,12 +23,6 @@ import java.util.Spliterators;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 
-/**
- * A specialized spliterator which returns points of interests fom the center of the search radius, outwards. This can
- * provide a huge reduction in time for situations where an entity needs to search for a point of interest around a
- * location in the world. For example, nether portals ordinarily search a huge volume around the "expected" location
- * of a portal, but it is almost always right at or nearby to the search origin.
- */
 public class NearbyPointOfInterestStream extends Spliterators.AbstractSpliterator<PoiRecord> {
     private final RegionBasedStorageSectionExtended<PoiSection> storage;
 
@@ -157,15 +151,8 @@ public class NearbyPointOfInterestStream extends Spliterators.AbstractSpliterato
 
     @Override
     public boolean tryAdvance(Consumer<? super PoiRecord> action) {
-        // Accepted POI:
 
-        // Order of the POI:
-        // return closest accepted POI (L2 distance). If several exist:
-        // return the one with most negative Y. If several exist:
-        // return the one with most negative X. If several exist:
-        // return the one with most negative Z. If several exist: Be confused about two POIs being in the same location.
 
-        // Check to see if we still have points to return
         if (this.pointIndex < this.points.size()) {
             if (this.tryAdvancePoint(action)) {
                 return true;

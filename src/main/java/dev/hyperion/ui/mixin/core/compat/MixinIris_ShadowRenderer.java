@@ -5,10 +5,6 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Redirect;
 
-/**
- * Порт ImmediatelyFast: shadow-шейдер Iris получает HUD-буферы (безопасно
- * отключается, если Iris обновился — Pseudo-mixin).
- */
 @Mixin(targets = "net.irisshaders.iris.mixin.MixinShadowRenderer", remap = false, priority = 1000)
 public class MixinIris_ShadowRenderer {
 

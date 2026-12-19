@@ -16,10 +16,6 @@ import java.util.Collection;
 import java.util.Comparator;
 import java.util.Map;
 
-/**
- * Provides a way of converting between values of a property and indices in [0, #values). Most properties are covered
- * by one of the (faster) specific implementations, all other properties use the {@link GenericIndexer}
- */
 public abstract class PropertyIndexer<T extends Comparable<T>> {
     private static final Map<Property<?>, PropertyIndexer<?>> KNOWN_INDEXERS = new Reference2ObjectOpenHashMap<>();
 
@@ -148,11 +144,6 @@ public abstract class PropertyIndexer<T extends Comparable<T>> {
         }
     }
 
-    /**
-     * This is a kind of hack for a vanilla quirk: BlockStateProperties.FACING (which is used everywhere) has the order
-     * NORTH, EAST, SOUTH, WEST, UP, DOWN
-     * instead of the "canonical" order given by the enum
-     */
     private static class WeirdVanillaDirectionIndexer extends PropertyIndexer<Direction> {
         private static final Direction[] ORDER = {
                 Direction.NORTH, Direction.EAST, Direction.SOUTH, Direction.WEST, Direction.UP, Direction.DOWN

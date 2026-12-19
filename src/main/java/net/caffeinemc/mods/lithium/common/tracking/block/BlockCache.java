@@ -25,7 +25,6 @@ public final class BlockCache {
     private byte cachedTouchingFireLava;
     //0 if not suffocating. 1 if touching suffocating. -1 if not cached
     private byte cachedIsSuffocating;
-    //Touched fluid's height IF fluid pushing is 0. Touched fluid height is 0 when not touching that fluid. Not in collection: No cached value (uninitialized OR fluid pushing is not 0)
     private final Reference2DoubleArrayMap<TagKey<Fluid>> fluidType2FluidHeightMap;
 
     //Future: maybe cache last failed movement vector

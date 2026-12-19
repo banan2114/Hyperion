@@ -10,10 +10,6 @@ import java.util.function.BiFunction;
 
 import static net.minecraft.Util.memoize;
 
-/**
- * Порт ImmediatelyFast: собственные RenderType для батчинга текстур GUI
- * (аналоги ванильных texture/colored_texture без state-shard-ов).
- */
 public class BatchingRenderLayers {
 
     public static final BiFunction<Integer, BlendFuncDepthFuncState, RenderType> TEXTURE = memoize((id, blendFuncDepthFunc) ->

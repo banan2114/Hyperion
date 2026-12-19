@@ -15,20 +15,6 @@ import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Redirect;
 
-/**
- * Порт Noisium (LGPL-3.0, Copyright (c) Steveplays28): ускорение
- * генерации чанков.
- *
- * <ul>
- *   <li>прямая запись блок-состояний в палитру при doFill (populateNoise)
- *       минуя детектор потоков — главный вклад в скорость генерации;</li>
- *   <li>method_38332 (захват секций вокруг doFill): вместо HashSet с
- *       итератором — индексный цикл по массиву секций + try/finally.</li>
- * </ul>
- *
- * <p>Отключается при установленном Noisium (HyperionMixinPlugin).
- * С Lithium используется {@link LithiumNoiseBasedChunkGeneratorMixin}.</p>
- */
 @Mixin(NoiseBasedChunkGenerator.class)
 public abstract class NoiseBasedChunkGeneratorMixin {
 
@@ -82,11 +68,6 @@ public abstract class NoiseBasedChunkGeneratorMixin {
         return old;
     }
 
-    /**
-     * @author Steveplays28 (порт: Hyperion)
-     * @reason Индексный цикл по массиву секций вместо HashSet/итераторов
-     *         и гарантированный release через try/finally.
-     */
     @Overwrite
     private ChunkAccess method_38332(ChunkAccess chunk, int heightFloorDiv, NoiseSettings settings, int minY,
                                      Blender blender, StructureManager structureManager, RandomState randomState, int minYFloorDiv) {

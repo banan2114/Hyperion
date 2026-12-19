@@ -34,10 +34,6 @@ public class EntityCollisionContextMixin {
     @Nullable
     private Entity entity;
 
-    /**
-     * Mixin the instanceof to always return false to avoid the expensive inventory access.
-     * No need to use Opcodes.INSTANCEOF or similar.
-     */
     @ModifyConstant(
             method = "<init>(Lnet/minecraft/world/entity/Entity;)V",
             constant = @Constant(classValue = LivingEntity.class, ordinal = 0)

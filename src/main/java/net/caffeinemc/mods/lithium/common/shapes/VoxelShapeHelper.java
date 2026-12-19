@@ -15,21 +15,6 @@ import java.util.Optional;
 
 public class VoxelShapeHelper {
 
-    /**
-     * Get the closest point to the target point that is inside the collidingShape but not inside any of the boxes.
-     * [VanillaCopy] This is a copy of VoxelShape.getClosestPointTo(Vec3d target) with the difference that it does
-     * not construct many unnecessary shapes. Instead, the resulting shape is constructed directly from a bitset.
-     * <p>
-     * [NotVanilla] This method is slightly different from vanilla if there are multiple point positions from
-     * {@link VoxelShape#getCoords(Direction.Axis)} that are within 1e-7 of each other. In that case, vanilla
-     * discards one of the point positions, effectively shifting one shape boundary by up to 1e-7.
-     * This implementation just keeps all point positions, possibly leading to a completely different result.
-     *
-     * @param target The target point
-     * @param collidingShape The shape that the point must be inside
-     * @param boxes The boxes that the point must not be inside
-     * @return The closest point to the target point that is inside the collidingShape but not inside any of the boxes
-     */
     public static Optional<Vec3> getClosestPointTo(Vec3 target, VoxelShape collidingShape, List<AABB> boxes) {
         // First create a shape that contains the volume: collidingShape \ boxes
 

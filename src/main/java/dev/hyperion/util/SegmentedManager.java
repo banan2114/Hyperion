@@ -4,14 +4,6 @@ import java.util.Map;
 import java.util.Random;
 import java.util.TreeMap;
 
-/**
- * A bounded, coalescing segment allocator.
- *
- * <p>Addresses and sizes use the same packed representation as the original
- * implementation, but the bookkeeping is kept in two explicit indexes. This
- * makes the important invariant simple: every byte is either in {@code taken}
- * or in exactly one free block, and free blocks are coalesced on both sides.</p>
- */
 public class SegmentedManager {
     public static final long SIZE_LIMIT = -1;
 

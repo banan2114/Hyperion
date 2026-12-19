@@ -15,13 +15,6 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-/**
- * Fix {@link BlockBehaviour.BlockStateBase#onPlace(Level, BlockPos, BlockState, boolean)}
- * being able to change the blockState but the blockEntity's cached state still being set to the old blockState.
- * This only affects hoppers, as hoppers are the only block with a blockentity that also implements onBlockAdded.
- *
- * @author 2No2name
- */
 @Mixin(LevelChunk.class)
 public abstract class LevelChunkMixin {
 

@@ -4,18 +4,6 @@ import dev.hyperion.iris.UnsupportedPackException;
 
 import java.util.Map;
 
-/**
- * Maps the attributes emitted by Iris's Sodium transformer to the raw values
- * loaded by Hyperion's mesh wrapper. These are not interchangeable vec4s:
- * integer attributes must retain their bits and unsigned-short attributes must
- * not be normalized.
- *
- * <p>Iris rewrites {@code at_tangent} to {@code irs_Tangent} and decodes it
- * from {@code iris_Normal.zw}; it is not a separate Sodium vertex field.
- * Likewise, {@code a_LightCoord} is not bound by Iris 1.8.8's Sodium program.
- * If either survives as a referenced input, conversion fails closed instead of
- * supplying a made-up value.</p>
- */
 public final class AttributeMapping {
     private record Value(String expression, String type) {}
 

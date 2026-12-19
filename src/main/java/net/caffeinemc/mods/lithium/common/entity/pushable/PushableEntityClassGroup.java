@@ -15,19 +15,8 @@ import java.util.function.Supplier;
 
 public class PushableEntityClassGroup {
 
-    /**
-     * Contains Entity Classes that use {@link LivingEntity#isPushable()} to determine their pushability state
-     * and use {@link LivingEntity#onClimbable()} to determine their climbing state and are never spectators (no players).
-     * <p>
-     * LivingEntity, but not Players and not Subclasses with different pushability calculations
-     */
     public static final EntityClassGroup CACHABLE_UNPUSHABILITY;
 
-    /**
-     * Entities that might be pushable or are always pushable.
-     * <p>
-     * Pushable subclasses of ArmorStandEntity and BatEntity, Minecarts, Boats, LivingEntity. Not EnderDragonEntity
-     */
     public static final EntityClassGroup MAYBE_PUSHABLE;
 
     static {

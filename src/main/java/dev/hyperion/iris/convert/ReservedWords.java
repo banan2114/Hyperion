@@ -3,12 +3,6 @@ package dev.hyperion.iris.convert;
 import java.util.LinkedHashSet;
 import java.util.Set;
 
-/**
- * Identifiers that pack code may legally use under Iris (which lexes everything as GLSL 3.30) but that are keywords or
- * reserved in the Nvidium mesh stage ({@code #version 460 core} + {@code GL_NV_mesh_shader} + {@code GL_NV_gpu_shader5}).
- * Any of these found as an identifier in the pack vertex shader is renamed to {@code iris_renamed_<word>}, matching
- * Iris's own scheme for {@code texture} (CompatibilityTransformer).
- */
 public final class ReservedWords {
     public static final String PREFIX = "iris_renamed_";
 

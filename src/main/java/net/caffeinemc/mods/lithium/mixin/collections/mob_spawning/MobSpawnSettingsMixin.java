@@ -22,10 +22,6 @@ public class MobSpawnSettingsMixin {
     @Final
     private Map<MobCategory, WeightedRandomList<MobSpawnSettings.SpawnerData>> spawners;
 
-    /**
-     * Re-initialize the spawn category lists with a much faster backing collection type for enum keys. This provides
-     * a modest speed-up for mob spawning as {@link MobSpawnSettings#getMobs(MobCategory)} is a rather hot method.
-     */
     @Inject(method = "<init>(FLjava/util/Map;Ljava/util/Map;)V", at = @At("RETURN"))
     private void reinit(float creatureSpawnProbability, Map<MobCategory, WeightedRandomList<MobSpawnSettings.SpawnerData>> spawners, Map<EntityType<?>, MobSpawnSettings.MobSpawnCost> spawnCosts, CallbackInfo ci) {
         Map<MobCategory, WeightedRandomList<MobSpawnSettings.SpawnerData>> spawns = Maps.newEnumMap(MobCategory.class);

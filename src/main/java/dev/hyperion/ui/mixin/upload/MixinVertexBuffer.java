@@ -11,10 +11,6 @@ import org.spongepowered.asm.mixin.injection.Redirect;
 
 import java.nio.ByteBuffer;
 
-/**
- * Порт ImmediatelyFast: glBufferSubData вместо glBufferData при повторных
- * загрузках того же размера — fast_buffer_upload.
- */
 @Mixin(value = VertexBuffer.class, priority = 500)
 public abstract class MixinVertexBuffer {
 

@@ -17,21 +17,6 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-/**
- * Hyperion Boost: асинхронный line-of-sight (LOS) куллинг сущностей и
- * блок-сущностей — то, что закрыто полной стеной, не рисуется.
- *
- * <p>Проверка — рейкаст по воксельной сетке шагом 0.5 блока на фоновом
- * потоке (daemon, min priority). Результат кэшируется по квантованным
- * (8 блоков) позициям камеры и цели и перепроверяется раз в
- * {@code los_refresh_ms}; пока нового решения нет — рисуем (старое или true),
- * поэтому поп-апов «сущность моргнула» не бывает.</p>
- *
- * <p>Безопасность: преградой считается только полный непрозрачный куб
- * ({@code isSolidRender}) — стекло, листва, ступени, растения НЕ считаются
- * преградами. Направление ошибки всегда «лишняя отрисовка», никогда —
- * «спрятать видимое». Игроки не куллятся никогда.</p>
- */
 public final class LosCache {
 
     private record Result(boolean visible, long time,
@@ -142,10 +127,6 @@ public final class LosCache {
         return Mth.floor(v / QUANT);
     }
 
-    /**
-     * Видна ли точка {@code to} из точки {@code from}: идём шагом 0.5 блока
-     * и проверяем, не упёрлись ли в полный непрозрачный куб.
-     */
     private static boolean hasLineOfSight(BlockGetter level, Vec3 from, Vec3 to) {
         double dist = from.distanceTo(to);
         if (dist < 1.0) {

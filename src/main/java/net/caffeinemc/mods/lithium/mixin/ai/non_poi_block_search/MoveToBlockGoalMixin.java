@@ -22,36 +22,6 @@ import org.spongepowered.asm.mixin.Unique;
 import java.util.function.BiPredicate;
 import java.util.function.Predicate;
 
-/**
- * [Vanilla Copy] - Chunk aware search order is different, but *SHOULD* result in the same position.
- * MoveToBlockGoal search is quite laggy if a lot of mobs are trying to start it - e.g. Portal Gold Farms
- * This is because the searched blocks are not POIs and the search range can be massive - 47x7x47 for zombies.
- * During this search both getChunk and getBlockState contribute a large portion of the lag.
- * The current implementation optimizes it by caching the ChunkAccesses and by checking whether the ChunkSection
- * has the target block using ChunkSection::maybeHas.
- * <p>
- * Basic Logic:
- * <p>
- * - Prescan chunks and ChunkSections - cache the ChunkAccess and if a ChunkSection has the target block(s) then flag it.
- * <p>
- * - If no ChunkSection in the search range has any target block(s), then return early.
- * - Otherwise pick chunk aware if no chunks need to be loaded, vanilla otherwise.
- * <p>
- * Chunk Aware Search:
- * - The search will proceed on a layer by layer [same as vanilla] then ChunkSection basis if the
- * ChunkSection has the target block - "empty" ChunkSections will not be iterated through.
- * <p>
- * Vanilla Order Search:
- * - Follow vanilla order but only run getBlockState in possible sections
- * <p>
- * Note: If ChunkSections in the search range have A LOT of different blockStates and all ChunkSections have *had*
- * turtle eggs but the eggs are not in the search there may not be much of a benefit or even possible regression.
- * <p>
- * Additional Note: Please correctly specify whether the search may chunk-load to avoid observably altering behavior
- * in unusual situations. Default getBlockState will chunk-load.
- *
- * @author jcw780
- */
 @Mixin(MoveToBlockGoal.class)
 public abstract class MoveToBlockGoalMixin implements LithiumMoveToBlockGoal {
     @Shadow
@@ -68,13 +38,6 @@ public abstract class MoveToBlockGoalMixin implements LithiumMoveToBlockGoal {
     @Shadow
     protected BlockPos blockPos;
 
-    /**
-     * Finds the nearest block matching the predicates.
-     * <p>
-     * Side effect: The matching block position is stored in the blockPos field.
-     *
-     * @return Whether a matching block was found.
-     */
     @Override
     public boolean lithium$findNearestBlock(Predicate<BlockState> requiredBlock, BiPredicate<ChunkAccess,
             BlockPos.MutableBlockPos> lithium$isValidTarget, final boolean shouldChunkLoad) {

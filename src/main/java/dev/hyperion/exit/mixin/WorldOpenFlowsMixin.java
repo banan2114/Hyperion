@@ -10,10 +10,6 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * Порт FastQuit (MIT): при загрузке мира, который ещё сохраняется,
- * ждём завершения сохранения (с отменой по кнопке «Назад»).
- */
 @Mixin(WorldOpenFlows.class)
 public abstract class WorldOpenFlowsMixin {
 

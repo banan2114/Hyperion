@@ -172,10 +172,6 @@ public class ConfigGuiBuilder {
                         .build()
                 )
                 .build());
-        // =====================================================================
-        // Hyperion Boost — оптимизации «всё в одном», работают на любом GPU
-        // (даже если GPU-рендер Hyperion недоступен). Сохраняются в hyperion-config.json.
-        // =====================================================================
         groups.add(OptionGroup.createBuilder()
                 .add(OptionImpl.createBuilder(boolean.class, store)
                         .setName(Component.literal("Frame Boost (все оптимизации)"))

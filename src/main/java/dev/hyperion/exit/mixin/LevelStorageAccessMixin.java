@@ -27,12 +27,6 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Consumer;
 
-/**
- * Порт FastQuit (MIT): потокобезопасная работа с сессией сохраняющегося
- * мира (методы сессии объявлены synchronized через {@link Synchronized}),
- * плюс ожидание сохранения перед бэкапом/удалением и корректное закрыпие
- * блокировки сессии.
- */
 @Mixin(LevelStorageSource.LevelStorageAccess.class)
 public abstract class LevelStorageAccessMixin {
 

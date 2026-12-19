@@ -8,14 +8,6 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * Boost: троттлинг анимаций текстур.
- *
- * <p>TextureAtlas.tick() обновляет и заливает на GPU все анимированные
- * спрайты (вода, лава, огонь, порталы) каждый игровой тик. Пропуская часть
- * тиков, режем стоимость загрузки текстур примерно в animation_interval раз.
- * Визуально: анимации вдвое реже при значении 2 — почти незаметно.</p>
- */
 @Mixin(TextureAtlas.class)
 public class TextureAtlasMixin {
 

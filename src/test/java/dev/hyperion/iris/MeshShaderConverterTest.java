@@ -16,11 +16,6 @@ class MeshShaderConverterTest {
             }
             """;
 
-    /**
-     * A compact representation of the declarations and initialization order
-     * emitted by Iris 1.8.8's Sodium transformer.  In particular, mc_Entity and
-     * mc_midTexCoord are raw inputs used by generated global initializers.
-     */
     private static final String IRIS_PATCHED_VERTEX = """
             #version 330 core
             in uvec2 a_Position;
