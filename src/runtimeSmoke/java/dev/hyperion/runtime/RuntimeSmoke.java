@@ -114,12 +114,12 @@ public final class RuntimeSmoke implements ClientModInitializer {
             }
             awaitChunks();
             captureGpuAndScreenshot();
-            serverTicksAtStart = server.getTicks();
+            serverTicksAtStart = server.getTickCount();
             runServerCommand("time set day");
 
             warmUp();
             Measurement measurement = measure();
-            int serverTicksAfter = server.getTicks();
+            int serverTicksAfter = server.getTickCount();
             if (serverTicksAfter <= serverTicksAtStart) {
                 throw new AssertionError("The integrated server did not advance its tick counter");
             }
