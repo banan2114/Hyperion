@@ -97,6 +97,10 @@ final class RuntimeSmokeThreading {
         T run() throws Throwable;
     }
 
+    interface ServerTask<T> {
+        T run(MinecraftServer server) throws Throwable;
+    }
+
     /** Runs work on the render thread and waits for its result or failure. */
     static <T> T onClient(Task<T> work) {
         FutureTask<T> task = new FutureTask<>(callable(work));
@@ -110,8 +114,8 @@ final class RuntimeSmokeThreading {
     }
 
     /** Runs work on the integrated server thread and waits for its result or failure. */
-    static <T> T onServer(MinecraftServer server, Task<T> work) {
-        FutureTask<T> task = new FutureTask<>(callable(work));
+    static <T> T onServer(MinecraftServer server, ServerTask<T> work) {
+        FutureTask<T> task = new FutureTask<>(callable(() -> work.run(server)));
         server.execute(task);
         return await(task, "server");
     }

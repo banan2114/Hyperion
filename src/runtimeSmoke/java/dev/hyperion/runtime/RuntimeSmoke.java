@@ -142,7 +142,7 @@ public final class RuntimeSmoke implements ClientModInitializer {
                 LOGGER.error("Could not write the smoke-test result", ioException);
             }
         } finally {
-            RuntimeSmokeThreading.onClientLater(client -> client.stop());
+            RuntimeSmokeThreading.onClientLater(() -> Minecraft.getInstance().stop());
         }
     }
 
