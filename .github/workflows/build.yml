@@ -94,9 +94,9 @@ jobs:
           echo '--- devlibs ---'
           find build/devlibs -type f -ls
           echo '--- dev jar entries ---'
-          jar tf build/devlibs/hyperion-1.6.0-dev.jar | head -40
+          jar tf build/devlibs/hyperion-1.6.1-dev.jar | head -40
           echo '--- remapped jar entries ---'
-          jar tf build/libs/hyperion-1.6.0.jar | head -40
+          jar tf build/libs/hyperion-1.6.1.jar | head -40
           ls -lh build/libs artifact/hyperion-jar.tar
           {
             echo '## Build outputs'
@@ -118,7 +118,7 @@ jobs:
               actions = {"accessible", "extendable", "mutable", "transitive-accessible", "transitive-extendable", "transitive-mutable"}
               return [line for line in text.splitlines() if line.split() and line.split()[0] in actions]
 
-          jar_path = Path("build/libs/hyperion-1.6.0.jar")
+          jar_path = Path("build/libs/hyperion-1.6.1.jar")
           assert jar_path.is_file(), f"missing packaged mod: {jar_path}"
           with zipfile.ZipFile(jar_path) as jar:
               names = set(jar.namelist())
@@ -204,7 +204,7 @@ jobs:
               assert len(packaged_directives) == len(source_directives), (len(packaged_directives), len(source_directives))
               assert b"lithium$getStorage" in jar.read("net/caffeinemc/mods/lithium/common/shapes/VoxelShapeHelper.class")
               assert b"lithium$getStorage" in jar.read("net/caffeinemc/mods/lithium/mixin/minimal_nonvanilla/collisions/empty_space/BitSetDiscreteVoxelShapeAccessor.class")
-              dev_jar_path = Path("build/devlibs/hyperion-1.6.0-dev.jar")
+              dev_jar_path = Path("build/devlibs/hyperion-1.6.1-dev.jar")
               assert dev_jar_path.is_file(), f"missing development mod: {dev_jar_path}"
               with zipfile.ZipFile(dev_jar_path) as dev_jar:
                   assert b"getStorage" in dev_jar.read("dev/hyperion/mem/mixin/accessors/BitSetDVSAccess.class")
