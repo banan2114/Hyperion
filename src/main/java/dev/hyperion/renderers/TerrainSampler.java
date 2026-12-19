@@ -1,6 +1,7 @@
 package dev.hyperion.renderers;
 
 import org.lwjgl.opengl.GL11C;
+import org.lwjgl.opengl.GL12C;
 import org.lwjgl.opengl.GL45;
 import org.lwjgl.opengl.GL45C;
 
@@ -23,8 +24,8 @@ final class TerrainSampler {
         GL45C.glSamplerParameteri(blockSampler, GL45C.GL_TEXTURE_MIN_LOD, 0);
         GL45C.glSamplerParameteri(blockSampler, GL45C.GL_TEXTURE_MAX_LOD, 4);
 
-        GL45C.glSamplerParameteri(lightSampler, GL11C.GL_TEXTURE_WRAP_T, GL11C.GL_CLAMP_TO_EDGE);
-        GL45C.glSamplerParameteri(lightSampler, GL11C.GL_TEXTURE_WRAP_S, GL11C.GL_CLAMP_TO_EDGE);
+        GL45C.glSamplerParameteri(lightSampler, GL11C.GL_TEXTURE_WRAP_T, GL12C.GL_CLAMP_TO_EDGE);
+        GL45C.glSamplerParameteri(lightSampler, GL11C.GL_TEXTURE_WRAP_S, GL12C.GL_CLAMP_TO_EDGE);
         GL45C.glSamplerParameteri(lightSampler, GL45C.GL_TEXTURE_MIN_FILTER, GL_LINEAR);
         GL45C.glSamplerParameteri(lightSampler, GL45C.GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     }
