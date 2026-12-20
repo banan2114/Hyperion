@@ -34,6 +34,89 @@ jobs:
           tail -200 /tmp/hyperion-gradle.log
           exit $status
 
+      # Temporary, test-only target call-site capture; removed after inspection.
+      - name: Capture material-rule target call sites
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import base64
+          import re
+          import subprocess
+          import zipfile
+
+          roots = [Path.home() / ".gradle" / "caches", Path(".gradle"), Path("build")]
+          candidates = []
+          for root in roots:
+              if not root.exists():
+                  continue
+              for jar in root.rglob("*.jar"):
+                  try:
+                      with zipfile.ZipFile(jar) as archive:
+                          names = set(archive.namelist())
+                          if {
+                              "net/minecraft/world/level/levelgen/NoiseChunk.class",
+                              "net/minecraft/world/level/levelgen/material/MaterialRuleList.class",
+                          }.issubset(names):
+                              candidates.append(jar)
+                  except (zipfile.BadZipFile, OSError):
+                      pass
+          if not candidates:
+              raise RuntimeError("No mapped Minecraft jar contains the target classes")
+          jar = next((p for p in candidates if "minecraft-merged" in str(p) and "loom.mappings" in str(p)), candidates[0])
+          out = Path("artifact/worldgen-material-callsite")
+          classes = out / "classes"
+          classes.mkdir(parents=True, exist_ok=True)
+          references = []
+          with zipfile.ZipFile(jar) as archive:
+              for name in sorted(archive.namelist()):
+                  if not name.endswith(".class") or b"MaterialRuleList" not in archive.read(name):
+                      continue
+                  destination = classes / name
+                  destination.parent.mkdir(parents=True, exist_ok=True)
+                  destination.write_bytes(archive.read(name))
+                  references.append(name)
+
+          def methods(text):
+              lines = text.splitlines()
+              starts = [i for i, line in enumerate(lines)
+                        if re.match(r"^  \S", line) and "(" in line and line.endswith(";")]
+              starts.append(len(lines))
+              for start, end in zip(starts, starts[1:]):
+                  yield lines[start:end]
+
+          selected = {
+              "net/minecraft/world/level/levelgen/NoiseChunk.class": {
+                  "<init>", "forChunk", "getInterpolatedState", "lambda$new$0",
+              },
+              "net/minecraft/world/level/levelgen/material/MaterialRuleList.class": {
+                  "<init>", "calculate",
+              },
+          }
+          summary = [f"TARGET_JAR={jar}", f"REFERENCE_CLASSES={len(references)}"]
+          summary.extend(f"REFERENCE_CLASS={name}" for name in references)
+          for name in references:
+              class_file = classes / name
+              text = subprocess.check_output(["javap", "-c", "-p", "-s", str(class_file)], text=True)
+              blocks = list(methods(text))
+              chosen = []
+              for block in blocks:
+                  header = block[0]
+                  body = "\n".join(block)
+                  if any(key in header for key in selected.get(name, set())) or "MaterialRuleList" in body or "materialRuleList" in body:
+                      chosen.append("\n".join(block))
+              if chosen:
+                  summary.append(f"===== {name} =====")
+                  summary.extend(chosen)
+          payload = "\n\n".join(summary)
+          (out / "selected.txt").write_text(payload)
+          encoded = base64.b64encode(payload.encode()).decode()
+          chunk_size = 2500
+          chunks = [encoded[i:i + chunk_size] for i in range(0, len(encoded), chunk_size)]
+          for index, chunk in enumerate(chunks):
+              print(f"::notice::WORLDGEN_CALLSITE_B64:{index}:{len(chunks)}:{chunk}")
+          print(f"WORLDGEN_CALLSITE_CHUNKS={len(chunks)} BYTES={len(payload.encode())}")
+          PY
+
       - name: Validate access wideners
         run: |
           set +e
