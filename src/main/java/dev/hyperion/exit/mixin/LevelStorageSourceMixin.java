@@ -1,6 +1,7 @@
 package dev.hyperion.exit.mixin;
 
 import dev.hyperion.exit.FastQuit;
+import net.minecraft.client.server.IntegratedServer;
 import net.minecraft.world.level.storage.LevelStorageSource;
 import net.minecraft.world.level.storage.LevelSummary;
 import org.spongepowered.asm.mixin.Final;
@@ -11,6 +12,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import java.nio.file.Path;
+import java.util.List;
 
 @Mixin(LevelStorageSource.class)
 public abstract class LevelStorageSourceMixin {
@@ -22,7 +24,11 @@ public abstract class LevelStorageSourceMixin {
     @Inject(method = "validateAndCreateAccess", at = @At("HEAD"))
     private void hyperion$waitForSaveOnSessionCreation(String levelName, CallbackInfoReturnable<LevelStorageSource.LevelStorageAccess> cir) {
         if (!FastQuit.allowMultipleServers()) {
-            FastQuit.wait(FastQuit.savingWorlds.keySet());
+            List<IntegratedServer> servers;
+            synchronized (FastQuit.savingWorlds) {
+                servers = List.copyOf(FastQuit.savingWorlds.keySet());
+            }
+            FastQuit.wait(servers);
         }
         FastQuit.getSavingWorld(this.baseDir.resolve(levelName)).ifPresent(FastQuit::wait);
     }

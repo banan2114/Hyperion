@@ -21,6 +21,7 @@ import org.joml.Vector3i;
 import org.lwjgl.system.MemoryUtil;
 
 import java.nio.IntBuffer;
+import java.util.Arrays;
 
 import static dev.hyperion.Hyperion.LOGGER;
 
@@ -35,6 +36,11 @@ public class SectionManager {
     private final Long2IntOpenHashMap section2id = new Long2IntOpenHashMap();
     private final Long2IntOpenHashMap section2terrain = new Long2IntOpenHashMap();
     private final Long2IntOpenHashMap section2index = new Long2IntOpenHashMap();
+    // The world key alone is not enough to validate an asynchronous result:
+    // Sodium can delete a section and allocate a new RenderSection at the same
+    // coordinates. Keep the owning object so stale results cannot write into
+    // the replacement section (including a reused dense/region id).
+    private final Long2ObjectOpenHashMap<RenderSection> sectionOwners = new Long2ObjectOpenHashMap<>();
 
     public final UploadingBufferStream uploadStream;
     public final BufferArena terrainAreana;
@@ -91,12 +97,99 @@ public class SectionManager {
         }
     }
 
-    private static int quadCount(int[] quadCounts) {
+    static int quadCount(int[] quadCounts) {
+        if (quadCounts == null) {
+            return 0;
+        }
         int total = 0;
         for (var facing : ModelQuadFacing.VALUES) {
             total += quadCounts[facing.ordinal()];
         }
         return total;
+    }
+
+    static int[] translucencyCounts(int[] vertexCounts) {
+        if (vertexCounts == null) {
+            return null;
+        }
+        int[] result = new int[ModelQuadFacing.VALUES.length];
+        for (var facing : ModelQuadFacing.VALUES) {
+            result[facing.ordinal()] = vertexCounts[facing.ordinal()] / 4;
+        }
+        return result;
+    }
+
+    static void updateTranslucencyBookkeeping(Long2ObjectOpenHashMap<int[]> quadCounts,
+                                               TranslucencyRegionTracker tracker,
+                                               long sectionKey, int regionId,
+                                               int[] oldCounts, int[] newCounts) {
+        int newTotal = quadCount(newCounts);
+        tracker.update(regionId, quadCount(oldCounts), newTotal);
+        if (newTotal == 0) {
+            quadCounts.remove(sectionKey);
+        } else {
+            quadCounts.put(sectionKey, newCounts);
+        }
+    }
+
+    static boolean shouldReuseTranslucencyIndex(int[] oldCounts, int[] newCounts,
+                                                 boolean reuseUploaded, int oldAddress) {
+        return newCounts != null && quadCount(newCounts) > 0 && oldCounts != null
+                && Arrays.equals(oldCounts, newCounts) && reuseUploaded && oldAddress != -1;
+    }
+
+    static boolean isStaleSortOutput(RenderSection section, int submitTime) {
+        return section.isDisposed() || section.getLastUploadFrame() > submitTime;
+    }
+
+    static boolean isCurrentSectionOwner(Long2ObjectOpenHashMap<RenderSection> owners,
+                                         long sectionKey, RenderSection section) {
+        return owners.get(sectionKey) == section;
+    }
+
+    private boolean hasSectionAllocations(long sectionKey) {
+        return this.section2id.get(sectionKey) != -1
+                || this.section2terrain.get(sectionKey) != -1
+                || this.section2index.get(sectionKey) != -1
+                || this.translucencyQuadCounts.get(sectionKey) != null;
+    }
+
+    private void prepareSection(RenderSection section, long sectionKey) {
+        RenderSection previous = this.sectionOwners.get(sectionKey);
+        if (previous != section && (previous != null || hasSectionAllocations(sectionKey))) {
+            // A new Sodium RenderSection at the same coordinates supersedes all
+            // allocations belonging to the old object. An allocation without an
+            // owner is just as unsafe to associate with a replacement section.
+            deleteSection(sectionKey);
+        }
+        int oldId = this.section2id.get(sectionKey);
+        if (oldId != -1 && !this.regionManager.isSectionValid(oldId, sectionKey)) {
+            deleteSection(sectionKey);
+        } else if (oldId == -1 && hasSectionAllocations(sectionKey)) {
+            // Repair an orphaned allocation left by an interrupted/old delete
+            // path before it can be associated with a reused section id.
+            deleteSection(sectionKey);
+        }
+        this.sectionOwners.put(sectionKey, section);
+    }
+
+    private void clearTranslucencyIndexMetadata(int sectionIdx) {
+        long metadata = this.regionManager.setSectionData(sectionIdx) + 32;
+        MemoryUtil.memSet(metadata, -1, 16);
+    }
+
+    private void freeTranslucencyIndex(long sectionKey) {
+        int address = this.section2index.remove(sectionKey);
+        if (address == -1) {
+            return;
+        }
+        int sectionIdx = this.section2id.get(sectionKey);
+        if (sectionIdx != -1 && this.regionManager.isSectionValid(sectionIdx, sectionKey)) {
+            // The shader must not keep using an address after its allocation is
+            // released, including when a subsequent allocation fails.
+            clearTranslucencyIndexMetadata(sectionIdx);
+        }
+        this.translucencyIndexArena.free(address);
     }
 
     public void uploadIndexBuffer(IntBuffer indexBuffer, int[] quadCountData, long upload) {
@@ -117,21 +210,32 @@ public class SectionManager {
     }
 
     public void uploadChunkSort(ChunkSortOutput sortOutput) {
-        NativeBuffer indexBuffer = sortOutput.getIndexBuffer();
-        // Early exit
-        if (indexBuffer == null) {
+        RenderSection section = sortOutput.render;
+        long sectionKey = SectionPos.asLong(section.getChunkX(), section.getChunkY(), section.getChunkZ());
+
+        // These checks must precede every arena allocation. In particular, a
+        // deleted section can have the same world key and a reused packed id as
+        // its replacement; neither fact makes an old sort result valid.
+        if (isStaleSortOutput(section, sortOutput.submitTime)
+                || !isCurrentSectionOwner(this.sectionOwners, sectionKey, section)) {
+            return;
+        }
+        int sectionIdx = this.section2id.get(sectionKey);
+        if (sectionIdx == -1 || !this.regionManager.isSectionValid(sectionIdx, sectionKey)) {
             return;
         }
 
-        RenderSection section = sortOutput.render;
-        long sectionKey = SectionPos.asLong(section.getChunkX(), section.getChunkY(), section.getChunkZ());
-        var quadCountData = this.translucencyQuadCounts.get(sectionKey);
-        if (quadCountData == null) { // early exist if we don't have a section
+        NativeBuffer indexBuffer = sortOutput.getIndexBuffer();
+        if (indexBuffer == null) {
+            return;
+        }
+        int[] quadCountData = this.translucencyQuadCounts.get(sectionKey);
+        int totalQuads = quadCount(quadCountData);
+        if (quadCountData == null || totalQuads <= 0) {
             return;
         }
 
         // Quick dirty integrity check to prevent race condition crash because translucencyQuadCounts can be overridden by an already reprocessed chunk
-        int totalQuads = quadCount(quadCountData);
         if (totalQuads * 6 * 4 != indexBuffer.getLength()) {
             LOGGER.error("ChunkSortOutput integrity check failed, aborting (totalQuads={};indexBuffer={})", totalQuads, indexBuffer.getLength() / 24);
             return;
@@ -146,14 +250,16 @@ public class SectionManager {
 
             indexDataAddress = this.section2index.get(sectionKey);
             if (indexDataAddress != -1 && !this.translucencyIndexArena.canReuse(indexDataAddress, idxBufferLength)) {
-                this.section2index.remove(sectionKey);
-                this.translucencyIndexArena.free(indexDataAddress);
+                freeTranslucencyIndex(sectionKey);
                 indexDataAddress = -1;
             }
 
             if (indexDataAddress == -1) {
                 indexDataAddress = this.translucencyIndexArena.allocQuads(idxBufferLength);
                 if (indexDataAddress == SegmentedManager.SIZE_LIMIT) {
+                    // freeTranslucencyIndex cleared a replaced pointer above;
+                    // also clear a pre-existing sentinel when there was none.
+                    clearTranslucencyIndexMetadata(sectionIdx);
                     LOGGER.error("Translucency index arena is out of memory; skipping section sort data");
                     return;
                 }
@@ -165,54 +271,46 @@ public class SectionManager {
             uploadIndexBuffer(idxBuffer, quadCountData, upload);
         }
 
-        int sectionIdx = this.section2id.get(sectionKey);
-        if (sectionIdx == -1) {
-            // We shouldn't get there, section should be created by ChunkBuildOutput
-            LOGGER.error("Got translucency data but no section found for {}", sectionKey);
-            return;
-        }
-
+        // All section lifecycle changes and result uploads happen on the
+        // render thread. The owner/id checks above therefore remain valid
+        // through this upload; a second check could otherwise free a replacement
+        // section's allocation after Sodium has already changed the owner.
         long metadata = regionManager.setSectionData(sectionIdx);
         metadata += 32; // Go to translucency data offset
         MemoryUtil.memPutInt(metadata, indexDataAddress);
     }
 
     public void uploadChunkBuildResult(ChunkBuildOutput result) {
-        var output = ((IRepackagedResult)result).getOutput();
-
         RenderSection section = result.render;
         int chunkX = section.getChunkX();
         int chunkY = section.getChunkY();
         int chunkZ = section.getChunkZ();
         long sectionKey = SectionPos.asLong(chunkX, chunkY, chunkZ);
+        if (isStaleSortOutput(section, result.submitTime)) {
+            return;
+        }
+        RenderSection currentOwner = this.sectionOwners.get(sectionKey);
+        if (currentOwner != null && currentOwner != section && !currentOwner.isDisposed()) {
+            // Sodium disposes the old RenderSection before installing its
+            // replacement. Never let an older object replace a live owner and
+            // its allocations merely because its coordinates match.
+            return;
+        }
+        prepareSection(section, sectionKey);
 
-        if (output == null) {
+        var output = ((IRepackagedResult)result).getOutput();
+        if (output == null || output.quads() == 0) {
             deleteSection(sectionKey);
             return;
         }
         int quadCount = output.quads();
-        if (quadCount == 0) {
-            deleteSection(sectionKey);
-            return;
-        }
 
-        // We need to store quadCount per ModelFacing to pad translucency sorting data
-        var translucentData = result.meshes.get(DefaultTerrainRenderPasses.TRANSLUCENT);
-        int oldTranslucentQuads = 0;
-        int newTranslucentQuads = 0;
-        if (translucentData != null) {
-            int[] quadOffsets = translucencyQuadCounts.get(sectionKey);
-            oldTranslucentQuads = quadOffsets == null ? 0 : quadCount(quadOffsets);
-            if (quadOffsets == null) {
-                quadOffsets = new int[]{0, 0, 0, 0, 0, 0, 0};
-            }
-            for (var facing : ModelQuadFacing.VALUES) {
-                quadOffsets[facing.ordinal()] = translucentData.getVertexCounts()[facing.ordinal()] / 4;
-            }
-            newTranslucentQuads = quadCount(quadOffsets);
-
-            translucencyQuadCounts.put(sectionKey, quadOffsets);
-        }
+        // A missing translucent mesh is a real transition to no translucency,
+        // not a reason to retain the previous mesh's counts and index buffer.
+        var translucentMesh = result.meshes.get(DefaultTerrainRenderPasses.TRANSLUCENT);
+        int[] oldQuadCounts = this.translucencyQuadCounts.get(sectionKey);
+        int[] newQuadCounts = translucentMesh == null
+                ? null : translucencyCounts(translucentMesh.getVertexCounts());
 
         int terrainAddress;
         {
@@ -245,10 +343,10 @@ public class SectionManager {
             MemoryUtil.memCopy(MemoryUtil.memAddress(geometry.getDirectBuffer()), geometryUpload, geometry.getLength());
         }
 
-
-
-        //Get the section id or allocate a new instance for it
-        int sectionIdx = this.section2id.get(sectionKey);
+        // Get the section id or allocate a new instance for it. prepareSection
+        // has already rejected an id which now belongs to another world key.
+        int oldSectionIdx = this.section2id.get(sectionKey);
+        int sectionIdx = oldSectionIdx;
         if (sectionIdx == -1) {
             sectionIdx = this.regionManager.allocateSection(
                     SectionPos.x(sectionKey), SectionPos.y(sectionKey), SectionPos.z(sectionKey));
@@ -258,15 +356,29 @@ public class SectionManager {
             }
         }
 
-        if (translucentData != null) {
-            translucencyRegionTracker.update(sectionIdx >>> 8, oldTranslucentQuads, newTranslucentQuads);
+        // Sodium can reuse an existing index allocation only when it explicitly
+        // reuses the uploaded translucent data. Every other mesh transition
+        // invalidates the old pointer before the subsequent sort result arrives.
+        boolean reuseIndex = oldSectionIdx == sectionIdx && shouldReuseTranslucencyIndex(
+                oldQuadCounts, newQuadCounts, result.isReusingUploadedIndexData(), this.section2index.get(sectionKey));
+
+        // prepareSection removes all old state when an owner or packed id
+        // changes. Consequently old counts and the new region id always belong
+        // to the same section generation; only a newly allocated id has none.
+        int[] previousCounts = oldSectionIdx == sectionIdx ? oldQuadCounts : null;
+        updateTranslucencyBookkeeping(this.translucencyQuadCounts, this.translucencyRegionTracker,
+                sectionKey, sectionIdx >>> 8, previousCounts, newQuadCounts);
+
+        // The helper replaces rather than mutates the array: a stale sort result
+        // must not observe a mixture of old and new per-facing counts.
+        if (!reuseIndex) {
+            freeTranslucencyIndex(sectionKey);
         }
 
         long metadata = regionManager.setSectionData(sectionIdx);
         boolean hideSectionBitSet = this.hiddenSectionKeys.contains(sectionKey);
-        Vector3i min  = output.min();
+        Vector3i min = output.min();
         Vector3i size = output.size();
-
 
         //bits 18->26 taken by section id (used for translucency sorting/rendering)
         // 26->32 is free
@@ -289,6 +401,11 @@ public class SectionManager {
             MemoryUtil.memPutInt(metadata, geo);
             metadata += 4;
         }
+        if (!reuseIndex) {
+            // The shader uses -1 to select quad order. Clear the complete tail,
+            // including the sentinel used by newly grown section storage.
+            MemoryUtil.memSet(metadata, -1, 16);
+        }
     }
 
     public void setHideBit(int x, int y, int z, boolean hide) {
@@ -307,35 +424,47 @@ public class SectionManager {
         }
 
         int sectionId = this.section2id.get(sectionKey);
-        //Only update the section if it is loaded
-        if (sectionId != -1) {
+        //Only update the section if it is loaded and still owns this world key
+        if (sectionId != -1 && this.regionManager.isSectionValid(sectionId, sectionKey)) {
             long metadata = this.regionManager.setSectionData(sectionId);
             MemoryUtil.memPutInt(metadata + 4, (MemoryUtil.memGetInt(metadata + 4)&~(1<<17))| (hide?1:0)<<17);
         }
     }
 
     public void deleteSection(RenderSection section) {
-        deleteSection(SectionPos.asLong(section.getChunkX(), section.getChunkY(), section.getChunkZ()));
+        long sectionKey = SectionPos.asLong(section.getChunkX(), section.getChunkY(), section.getChunkZ());
+        RenderSection owner = this.sectionOwners.get(sectionKey);
+        // A delayed delete from an old RenderSection must not delete the new
+        // section which has already reused the same coordinates.
+        if (owner != null && owner != section) {
+            return;
+        }
+        deleteSection(sectionKey);
     }
 
     private void deleteSection(long sectionKey) {
-        int sectionIdx = this.section2id.remove(sectionKey);
+        int sectionIdx = this.section2id.get(sectionKey);
+        boolean validSection = sectionIdx != -1
+                && this.regionManager.isSectionValid(sectionIdx, sectionKey);
+        this.sectionOwners.remove(sectionKey);
+
         // Free arena entries even if another mapping is already inconsistent;
-        // otherwise a stale map entry leaks GPU memory permanently.
+        // otherwise a stale map entry leaks GPU memory permanently. Keep the
+        // packed id until freeTranslucencyIndex has cleared its shader pointer.
         int terrainIndex = this.section2terrain.remove(sectionKey);
         if (terrainIndex != -1) {
             this.terrainAreana.free(terrainIndex);
         }
-        int indexIdx = this.section2index.remove(sectionKey);
-        if (indexIdx != -1) {
-            this.translucencyIndexArena.free(indexIdx);
-        }
+        freeTranslucencyIndex(sectionKey);
+        this.section2id.remove(sectionKey);
         int[] quadOffsets = this.translucencyQuadCounts.remove(sectionKey);
-        if (sectionIdx != -1) {
-            this.regionManager.removeSection(sectionIdx);
+        if (validSection) {
             if (quadOffsets != null) {
+                // Remove the old region contribution before removing/swapping
+                // the section, so a reused region id cannot inherit it.
                 this.translucencyRegionTracker.remove(sectionIdx >>> 8, quadCount(quadOffsets));
             }
+            this.regionManager.removeSection(sectionIdx);
             if (this.worldRenderer != null) {
                 this.worldRenderer.invalidateSectionVisibility(sectionIdx, sectionIdx);
             }
@@ -347,6 +476,7 @@ public class SectionManager {
         this.section2id.clear();
         this.section2terrain.clear();
         this.section2index.clear();
+        this.sectionOwners.clear();
         this.translucencyQuadCounts.clear();
         this.translucencyRegionTracker.clear();
         this.hiddenSectionKeys.clear();
@@ -367,7 +497,14 @@ public class SectionManager {
     }
 
     public void removeRegionById(int regionId) {
-        if (!this.regionManager.regionExists(regionId)) return;
+        if (!this.regionManager.regionExists(regionId)) {
+            // The region may already have been removed by the last section
+            // deletion. Do not leave its old total to leak into a reused id.
+            if (regionId >= 0 && regionId < this.regionManager.maxRegions()) {
+                this.translucencyRegionTracker.clearRegion(regionId);
+            }
+            return;
+        }
 
         // A region has 256 possible positions, but usually far fewer occupied
         // sections. Collect the real keys first because swap-remove changes the

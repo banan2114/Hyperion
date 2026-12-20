@@ -3,6 +3,7 @@ name: Build
 on:
   push:
     branches:
+      - main
       - arena/b052adb5-hyperion
       - arena/13f17031-hyperion
   workflow_dispatch:
