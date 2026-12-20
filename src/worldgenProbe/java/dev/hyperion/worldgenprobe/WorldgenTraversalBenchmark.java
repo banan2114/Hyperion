@@ -17,7 +17,7 @@ final class WorldgenTraversalBenchmark {
     private WorldgenTraversalBenchmark() {
     }
 
-    static void run() {
+    static List<String> run() {
         int[] calls = new int[1];
         List<NoiseChunk.BlockStateFiller> rules = new ArrayList<>();
         for (int i = 0; i < RULE_COUNT; i++) {
@@ -51,10 +51,10 @@ final class WorldgenTraversalBenchmark {
             throw new AssertionError("Traversal benchmark changed rule invocation count: "
                     + calls[0] + " != " + expectedCalls);
         }
-        System.out.println("::notice::WORLDGEN_TRAVERSAL_INDEXED_NANOS=" + indexedNanos);
-        System.out.println("::notice::WORLDGEN_TRAVERSAL_ITERATOR_NANOS=" + iteratorNanos);
-        System.out.println("::notice::WORLDGEN_TRAVERSAL_INDEXED_OVER_ITERATOR="
-                + ((double) indexedNanos / iteratorNanos));
+        return List.of(
+                "traversal_indexed_nanos=" + indexedNanos,
+                "traversal_iterator_nanos=" + iteratorNanos,
+                "traversal_indexed_over_iterator=" + ((double) indexedNanos / iteratorNanos));
     }
 
     private static long measure(MaterialRuleList rules) {

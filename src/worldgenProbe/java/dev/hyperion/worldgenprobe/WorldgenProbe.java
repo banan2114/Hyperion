@@ -163,8 +163,9 @@ public final class WorldgenProbe {
             }
             // Keep these correctness checks out of the measured generation/JIT warmup.
             validateArbitraryListFallback();
+            List<String> traversalLines = List.of();
             if (arm.equals("optimized")) {
-                WorldgenTraversalBenchmark.run();
+                traversalLines = WorldgenTraversalBenchmark.run();
             }
             List<String> lines = new ArrayList<>(List.of(
                     "status=PASS",
@@ -189,6 +190,7 @@ public final class WorldgenProbe {
                     "pre_recalc_tracking_mismatches=" + stats.preRecalcTrackingMismatches,
                     "lithium_flags_enabled=" + BlockStateFlags.ENABLED
             ));
+            lines.addAll(traversalLines);
             lines.addAll(chunkLines);
             write(report, String.join("\n", lines) + "\n");
             LOGGER.info("HYPERION_WORLDGEN_PROBE PASS arm={}, chunks={}, generation_time_sum_nanos={}, report={}",
