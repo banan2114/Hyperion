@@ -161,8 +161,11 @@ public final class WorldgenProbe {
                 throw new AssertionError("Generated section counters differ from the target model: "
                         + stats.preRecalcCounterMismatches + " mismatches");
             }
-            // Keep this correctness check out of the measured generation/JIT warmup.
+            // Keep these correctness checks out of the measured generation/JIT warmup.
             validateArbitraryListFallback();
+            if (arm.equals("optimized")) {
+                WorldgenTraversalBenchmark.run();
+            }
             List<String> lines = new ArrayList<>(List.of(
                     "status=PASS",
                     "arbitrary_list_fallback=PASS",
