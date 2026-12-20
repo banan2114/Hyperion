@@ -1,5 +1,6 @@
 package dev.hyperion.worldgen.mixin;
 
+import com.google.common.collect.Sets;
 import dev.hyperion.worldgen.WorldgenBlockStateWriter;
 import net.minecraft.world.level.StructureManager;
 import net.minecraft.world.level.block.state.BlockState;
@@ -14,6 +15,8 @@ import org.spongepowered.asm.mixin.Overwrite;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Redirect;
+
+import java.util.Set;
 
 @Mixin(NoiseBasedChunkGenerator.class)
 public abstract class LithiumNoiseBasedChunkGeneratorMixin {
@@ -31,7 +34,7 @@ public abstract class LithiumNoiseBasedChunkGeneratorMixin {
             )
     )
     private BlockState hyperion$directPaletteWrite(LevelChunkSection section, int x, int y, int z, BlockState state, boolean useLocked) {
-        return WorldgenBlockStateWriter.setBlockState(section, x, y, z, state);
+        return WorldgenBlockStateWriter.setBlockState(section, x, y, z, state, useLocked);
     }
 
     // Intermediary name for Mojang's lambda$fillFromNoise$11 in 1.21.1.
@@ -41,17 +44,19 @@ public abstract class LithiumNoiseBasedChunkGeneratorMixin {
                                      Blender blender, StructureManager structureManager, RandomState randomState, int minYFloorDiv) {
         int startingChunkSectionIndex = chunk.getSectionIndex(heightFloorDiv * settings.getCellHeight() - 1 + minY);
         int minimumChunkSectionIndex = chunk.getSectionIndex(minY);
-        LevelChunkSection[] sections = chunk.getSections();
+        Set<LevelChunkSection> sections = Sets.newHashSet();
         for (int i = startingChunkSectionIndex; i >= minimumChunkSectionIndex; --i) {
-            sections[i].acquire();
+            LevelChunkSection section = chunk.getSection(i);
+            section.acquire();
+            sections.add(section);
         }
 
         ChunkAccess chunkWithNoise;
         try {
             chunkWithNoise = this.doFill(blender, structureManager, randomState, chunk, minYFloorDiv, heightFloorDiv);
         } finally {
-            for (int i = startingChunkSectionIndex; i >= minimumChunkSectionIndex; --i) {
-                sections[i].release();
+            for (LevelChunkSection section : sections) {
+                section.release();
             }
         }
         return chunkWithNoise;

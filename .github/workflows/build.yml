@@ -113,10 +113,11 @@ jobs:
                   if boolean_only and (len(block) < 2 or ";Z)" not in block[1]):
                       continue
                   if calls_only:
-                      block = [block[0], block[1]] + [line for line in block[2:]
-                              if any(call in line for call in (
-                                  "setBlockState", "getAndSetUnchecked", "acquire", "release",
-                                  "recalcBlockCounts", "LevelChunkSection"))]
+                      matching = {i for i, line in enumerate(block[2:], start=2) if "setBlockState" in line}
+                      selected = set()
+                      for i in matching:
+                          selected.update(range(max(2, i - 16), min(len(block), i + 3)))
+                      block = block[:2] + [line for i, line in enumerate(block[2:], start=2) if i in selected]
                   result.append("\n".join(block))
               return result
 
@@ -126,9 +127,13 @@ jobs:
               "net/minecraft/world/level/chunk/LevelChunkSection.class", "minecraft-merged-e2")
           rules, rules_jar = choose(
               "net/minecraft/world/level/levelgen/material/MaterialRuleList.class", "minecraft-merged-e2")
+          chunk_access, chunk_access_jar = choose(
+              "net/minecraft/world/level/chunk/ChunkAccess.class", "minecraft-merged-e2")
           summary = [f"===== {generator_jar} =====\n"]
           summary += method_blocks(generator, ["method_38332"])
           summary += method_blocks(generator, ["doFill"], calls_only=True)
+          summary += [f"\n===== {chunk_access_jar} =====\n"]
+          summary += method_blocks(chunk_access, ["getSection"])
           summary += [f"\n===== {section_jar} =====\n"]
           summary += method_blocks(section, ["setBlockState"], boolean_only=True)
           summary += method_blocks(section, ["recalcBlockCounts"])
