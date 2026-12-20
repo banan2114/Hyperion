@@ -235,7 +235,7 @@ jobs:
           status=$?
           set -e
           tail -80 /tmp/hyperion-worldgen-profile.log
-          grep -E -m 40 'MixinTransformerError|MixinApplyError|InvalidInjectionException|InvalidMixinException|Mixin apply|Failed to apply mixin|NoClassDefFoundError|ClassNotFoundException|Exception in thread|HYPERION_WORLDGEN_PROBE FAIL' /tmp/hyperion-worldgen-profile.log | while IFS= read -r line; do
+          grep -E -m 40 'MixinTransformerError|MixinApplyError|InvalidInjectionException|InvalidMixinException|Mixin apply|Failed to apply mixin|NoClassDefFoundError|ClassNotFoundException|Exception in thread|HYPERION_WORLDGEN_PROBE FAIL|AssertionError|IllegalStateException|Unbalanced profile timing|Could not write the worldgen profile report' /tmp/hyperion-worldgen-profile.log | while IFS= read -r line; do
             line=$(printf '%s' "$line" | cut -c1-700 | tr '\\r\\n' '  ' | sed 's/%/%25/g')
             printf '::error::%s\\n' "$line"
           done
@@ -247,6 +247,12 @@ jobs:
           if [ -f "$run_dir/worldgen-profile-report.txt" ]; then
             cp "$run_dir/worldgen-profile-report.txt" artifact/worldgen/profile-report.txt
             cat "$run_dir/worldgen-profile-report.txt"
+            python3 - <<'PY'
+            from pathlib import Path
+            import base64
+            payload = Path("artifact/worldgen/profile-report.txt").read_bytes()
+            print("::notice::WORLDGEN_PROFILE_B64:" + base64.b64encode(payload).decode())
+            PY
           fi
           if [ "$status" -ne 0 ]; then
             exit "$status"
@@ -256,12 +262,6 @@ jobs:
           for phase in INTERPOLATED_STATE MATERIAL_RULE_CALCULATE WORLDGEN_WRITE; do
             grep -q "^phase.${phase}.calls=[1-9]" "$run_dir/worldgen-profile-report.txt"
           done
-          python3 - <<'PY'
-          from pathlib import Path
-          import base64
-          payload = Path("artifact/worldgen/profile-report.txt").read_bytes()
-          print("::notice::WORLDGEN_PROFILE_B64:" + base64.b64encode(payload).decode())
-          PY
 
       - name: Upload worldgen validation evidence
         if: always()
