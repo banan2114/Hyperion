@@ -109,6 +109,13 @@ class SingleFlightTraversalTest {
 
         Thread closer = new Thread(traversal::close, "test-cull-closer");
         closer.start();
+        // close() clears pending under the same monitor used by the worker.
+        // Wait for that transition before releasing the active traversal.
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (traversal.counters().pending() && System.nanoTime() < deadline) {
+            Thread.sleep(5);
+        }
+        assertFalse(traversal.counters().pending());
         release.countDown();
         closer.join(5000);
         assertFalse(closer.isAlive());
