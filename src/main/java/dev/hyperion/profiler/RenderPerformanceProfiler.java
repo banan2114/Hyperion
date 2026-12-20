@@ -309,9 +309,17 @@ public final class RenderPerformanceProfiler {
                 TRAVERSAL_PENDING.get() != 0);
     }
 
+    private static Map<Stage, TimingStatistics> emptyTimings() {
+        EnumMap<Stage, TimingStatistics> result = new EnumMap<>(Stage.class);
+        for (Stage stage : Stage.values()) {
+            result.put(stage, TimingStatistics.empty());
+        }
+        return result;
+    }
+
     private static Snapshot emptySnapshot() {
         return new Snapshot(
-                Map.of(), Map.of(),
+                emptyTimings(), emptyTimings(),
                 0, 0, 0, 0, 0, 0, 0, // CPU regions/sections/quads and submitted workgroups
                 0, 0, 0, // latest GPU mesh/task/compute workgroups
                 0, 0, 0, 0, 0, // frame uploads/readbacks and cumulative counters

@@ -13,12 +13,13 @@ Enable before creating the client renderer:
 -Dhyperion.performance.profiler=true
 ```
 
-The default is disabled. The disabled path does not allocate timestamp rings or
-issue timestamp queries. CPU and GPU rings use 32 samples for individual stages
-and 128 samples for whole-pipeline stages. GPU results are polled with
-`GL_QUERY_RESULT_AVAILABLE`; a result is read with `GL_QUERY_RESULT` only after
-both timestamps are available. A full ring skips a new sample rather than
-waiting for the GPU.
+The default is disabled. The opt-in profiler's disabled path does not allocate
+its timestamp rings or issue timestamp queries. Legacy F3 debug timing uses the
+same lazy storage and allocates only while the debug screen is active. CPU and
+GPU rings use 32 samples for individual stages and 128 samples for
+whole-pipeline stages. GPU results are polled with `GL_QUERY_RESULT_AVAILABLE`;
+a result is read with `GL_QUERY_RESULT` only after both timestamps are
+available. A full ring skips a new sample rather than waiting for the GPU.
 
 Instrumented stages are the whole opaque/translucent pipeline, region traversal
 and sorting, upload commit, primary/region/section/temporal/translucent terrain
