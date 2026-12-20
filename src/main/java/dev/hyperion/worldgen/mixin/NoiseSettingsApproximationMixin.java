@@ -23,15 +23,4 @@ public abstract class NoiseSettingsApproximationMixin {
         }
     }
 
-    @Inject(method = "getCellHeight", at = @At("HEAD"), cancellable = true)
-    private void hyperion$approximateCellHeight(CallbackInfoReturnable<Integer> cir) {
-        NoiseSettings settings = (NoiseSettings) (Object) this;
-        int original = QuartPos.toBlock(settings.noiseSizeVertical());
-        int approximate = Math.min(32, original * 2);
-        if (approximate > original
-                && settings.height() % approximate == 0
-                && settings.minY() % approximate == 0) {
-            cir.setReturnValue(approximate);
-        }
-    }
 }
