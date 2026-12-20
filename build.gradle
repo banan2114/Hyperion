@@ -167,6 +167,11 @@ tasks.matching { it.name == "runServer" }.configureEach {
             dependsOn worldgenProfileSourceSet.classesTaskName
             classpath worldgenProfileSourceSet.output
             jvmArgs "-Dhyperion.worldgen.profile=true"
+            if (project.hasProperty("worldgenProfileJfr")) {
+                // Test-only CPU sampling with full stacks; production runs never enable JFR.
+                def jfrFile = file("build/run/worldgen-probe-profile/worldgen.jfr")
+                jvmArgs "-XX:StartFlightRecording=filename=${jfrFile.absolutePath},settings=profile,dumponexit=true"
+            }
         }
     }
 }

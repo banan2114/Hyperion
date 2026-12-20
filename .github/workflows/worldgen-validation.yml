@@ -439,12 +439,34 @@ jobs:
           enable-rcon=false
           PROPERTIES
           printf 'mixin.chunk.no_locking=true\nmixin.util.block_tracking=true\n' > "$run_dir/config/lithium.properties"
+          rm -f "$run_dir/worldgen.jfr" "$run_dir/worldgen-jfr-events.json" "$run_dir/worldgen-jfr-report.txt"
           set +e
           timeout --signal=INT --kill-after=10s 240s \
-            gradle runServer -PworldgenProbe -PworldgenProfile -PworldgenProbeArm=profile \
+            gradle runServer -PworldgenProbe -PworldgenProfile -PworldgenProfileJfr -PworldgenProbeArm=profile \
             --no-daemon --console=plain > /tmp/hyperion-worldgen-profile.log 2>&1
           status=$?
           set -e
+          jfr_status=0
+          if [ -f "$run_dir/worldgen.jfr" ]; then
+            set +e
+            jfr print --json --events jdk.ExecutionSample --stack-depth 128 \
+              "$run_dir/worldgen.jfr" > "$run_dir/worldgen-jfr-events.json" \
+              2> /tmp/hyperion-worldgen-jfr-print.log
+            jfr_status=$?
+            if [ "$jfr_status" -eq 0 ]; then
+              python3 .github/scripts/worldgen_jfr_report.py \
+                "$run_dir/worldgen-jfr-events.json" "$run_dir/worldgen-jfr-report.txt"
+              jfr_status=$?
+            fi
+            set -e
+          else
+            jfr_status=1
+            echo "JFR recording was not created" > /tmp/hyperion-worldgen-jfr-print.log
+          fi
+          if [ "$jfr_status" -ne 0 ]; then
+            echo "::error::Could not create the JFR worldgen report (status ${jfr_status})"
+            cat /tmp/hyperion-worldgen-jfr-print.log
+          fi
           tail -80 /tmp/hyperion-worldgen-profile.log
           grep -E -m 40 'MixinTransformerError|MixinApplyError|InvalidInjectionException|InvalidMixinException|Mixin apply|Failed to apply mixin|NoClassDefFoundError|ClassNotFoundException|Exception in thread|HYPERION_WORLDGEN_PROBE FAIL|AssertionError|IllegalStateException|Unbalanced profile timing|Could not write the worldgen profile report|error:|FAILED|What went wrong|Caused by:|Could not|failed|Failed' /tmp/hyperion-worldgen-profile.log | while IFS= read -r line; do
             line=$(printf '%s' "$line" | cut -c1-700 | tr '\\r\\n' '  ' | sed 's/%/%25/g')
@@ -458,6 +480,18 @@ jobs:
           if [ -f "$run_dir/worldgen-profile-report.txt" ]; then
             cp "$run_dir/worldgen-profile-report.txt" artifact/worldgen/profile-report.txt
             cat "$run_dir/worldgen-profile-report.txt"
+          fi
+          if [ -f "$run_dir/worldgen-jfr-report.txt" ]; then
+            cp "$run_dir/worldgen-jfr-report.txt" artifact/worldgen/profile-jfr.txt
+            cat "$run_dir/worldgen-jfr-report.txt"
+            python3 - <<'PY'
+          from pathlib import Path
+          import base64
+
+          payload = base64.b64encode(Path("artifact/worldgen/profile-jfr.txt").read_bytes()).decode()
+          for index, offset in enumerate(range(0, len(payload), 3000)):
+              print(f"::notice::WORLDGEN_JFR_B64_{index}:{payload[offset:offset + 3000]}")
+          PY
           fi
           python3 - <<'PY'
           from pathlib import Path
@@ -494,6 +528,17 @@ jobs:
               for phase in ("INTERPOLATED_STATE", "MATERIAL_RULE_CALCULATE", "WORLDGEN_WRITE"):
                   if not re.search(r"(?m)^phase\." + phase + r"\.calls=[1-9]", text):
                       errors.append("missing calls for " + phase)
+          jfr_report = run_dir / "worldgen-jfr-report.txt"
+          if not jfr_report.is_file():
+              errors.append("missing JFR worldgen report")
+          else:
+              text = jfr_report.read_text()
+              if "status=RECORDED" not in text:
+                  errors.append("JFR worldgen report was not recorded")
+              for key in ("samples_total", "samples_with_worldgen_stack", "density_function_samples"):
+                  match = re.search(r"(?m)^" + key + r"=(\d+)$", text)
+                  if match is None or int(match.group(1)) <= 0:
+                      errors.append("missing JFR samples for " + key)
           if errors:
               for error in errors:
                   print("::error::" + error)
@@ -501,6 +546,9 @@ jobs:
               print("::notice::WORLDGEN_PROFILE_LOG_B64:" + base64.b64encode(payload).decode())
               sys.exit(1)
           PY
+          if [ "$jfr_status" -ne 0 ]; then
+            exit "$jfr_status"
+          fi
 
       - name: Upload worldgen validation evidence
         if: always()
