@@ -112,6 +112,8 @@ jobs:
           chunk_size = 3000
           chunks = [encoded[i:i + chunk_size] for i in range(0, len(encoded), chunk_size)]
           for index, chunk in enumerate(chunks):
+              if index < 10:
+                  continue
               print(f"::notice::WORLDGEN_FULL_B64:{index}:{len(chunks)}:{chunk}")
           print(f"WORLDGEN_FULL_CHUNKS={len(chunks)} BYTES={len(payload.encode())}")
           PY
