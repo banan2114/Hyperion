@@ -83,8 +83,8 @@ public final class Fsr1Pass implements AutoCloseable {
         boolean previousCull = GL11C.glIsEnabled(GL11C.GL_CULL_FACE);
         boolean previousScissor = GL11C.glIsEnabled(GL11C.GL_SCISSOR_TEST);
         boolean previousDepthMask = GL11C.glGetBoolean(GL11C.GL_DEPTH_WRITEMASK);
-        boolean[] previousColorMask = new boolean[4];
-        GL11C.glGetBooleanv(GL11C.GL_COLOR_WRITEMASK, previousColorMask);
+        int[] previousColorMask = new int[4];
+        GL11C.glGetIntegerv(GL11C.GL_COLOR_WRITEMASK, previousColorMask);
 
         try {
             GlStateManager._glUseProgram(shader.getId());
@@ -113,8 +113,8 @@ public final class Fsr1Pass implements AutoCloseable {
             restoreEnabled(GL11C.GL_CULL_FACE, previousCull);
             restoreEnabled(GL11C.GL_SCISSOR_TEST, previousScissor);
             GlStateManager._depthMask(previousDepthMask);
-            GlStateManager._colorMask(previousColorMask[0], previousColorMask[1],
-                    previousColorMask[2], previousColorMask[3]);
+            GlStateManager._colorMask(previousColorMask[0] != 0, previousColorMask[1] != 0,
+                    previousColorMask[2] != 0, previousColorMask[3] != 0);
             GlStateManager._viewport(previousViewport[0], previousViewport[1],
                     previousViewport[2], previousViewport[3]);
         }
