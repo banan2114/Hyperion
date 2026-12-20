@@ -53,7 +53,7 @@ jobs:
           if [ -f build/run/runtime-smoke/runtime-smoke-summary.txt ]; then
             echo '--- LOS measurements ---'
             grep -E '^(los_|average_frame_ms=|p95_frame_ms=|maximum_frame_ms=)' \
-              build/run/runtime-smoke/runtime-smoke-summary.txt | while IFS= read -r line; do
+              build/run/runtime-smoke/runtime-smoke-summary.txt | paste -sd ';' - | while IFS= read -r line; do
               printf '::notice::%s\n' "$line"
             done
           fi
