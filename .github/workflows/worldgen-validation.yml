@@ -18,11 +18,6 @@ on:
         required: false
         default: false
         type: boolean
-      perlin_ab:
-        description: Run only the isolated Perlin fast-path A/B
-        required: false
-        default: false
-        type: boolean
   push:
     branches:
       - main
@@ -48,7 +43,7 @@ jobs:
           gradle-version: '8.10'
 
       - name: Run fixed-seed baseline, material-off, and optimized probes
-        if: github.event_name != 'workflow_dispatch' || inputs.perlin_ab == true || inputs.profile_only == false
+        if: github.event_name != 'workflow_dispatch' || inputs.profile_only == false
         run: |
           set +e
           mkdir -p artifact/worldgen
@@ -105,24 +100,6 @@ jobs:
             return 0
           }
 
-          if [ "${{ inputs.perlin_ab }}" = "true" ]; then
-            if [ "${{ inputs.reverse_ab }}" = "true" ]; then
-              run_arm perlin_on -PworldgenProbeWarmup=64
-              perlin_on_status=$?
-              run_arm perlin_off -PworldgenProbeNoPerlin -PworldgenProbeWarmup=64
-              perlin_off_status=$?
-            else
-              run_arm perlin_off -PworldgenProbeNoPerlin -PworldgenProbeWarmup=64
-              perlin_off_status=$?
-              run_arm perlin_on -PworldgenProbeWarmup=64
-              perlin_on_status=$?
-            fi
-            if [ "$perlin_off_status" -ne 0 ] || [ "$perlin_on_status" -ne 0 ]; then
-              echo "Perlin A/B failed: off=${perlin_off_status}, on=${perlin_on_status}"
-              exit 1
-            fi
-            exit 0
-          fi
           run_arm baseline -PworldgenProbeBaseline
           baseline_status=$?
           run_arm material_off -PworldgenProbeNoMaterial
@@ -144,7 +121,7 @@ jobs:
           fi
 
       - name: Compare generated worlds and record raw timings
-        if: github.event_name != 'workflow_dispatch' || (inputs.profile_only == false && inputs.perlin_ab == false)
+        if: github.event_name != 'workflow_dispatch' || inputs.profile_only == false
         run: |
           python3 - <<'PY'
           from pathlib import Path
@@ -250,7 +227,7 @@ jobs:
           PY
 
       - name: Compare material fast path on/off
-        if: github.event_name != 'workflow_dispatch' || (inputs.profile_only == false && inputs.perlin_ab == false)
+        if: github.event_name != 'workflow_dispatch' || inputs.profile_only == false
         run: |
           python3 - <<'PY'
           from pathlib import Path
@@ -351,7 +328,7 @@ jobs:
           PY
 
       - name: Compare indexed interpolation callbacks
-        if: github.event_name != 'workflow_dispatch' || (inputs.profile_only == false && inputs.perlin_ab == false)
+        if: github.event_name != 'workflow_dispatch' || inputs.profile_only == false
         run: |
           python3 - <<'PY'
           from pathlib import Path
@@ -444,12 +421,8 @@ jobs:
           print("::notice::WORLDGEN_INTERPOLATION_AB_B64:" + encoded)
           PY
 
-      - name: Compare Perlin fast path on/off
-        if: github.event_name == 'workflow_dispatch' && inputs.perlin_ab == true
-        run: python3 .github/scripts/worldgen_perlin_ab.py artifact/worldgen
-
       - name: Run optional worldgen profile
-        if: github.event_name == 'workflow_dispatch' && inputs.profile == true && inputs.perlin_ab == false
+        if: github.event_name == 'workflow_dispatch' && inputs.profile == true
         run: |
           set -e
           mkdir -p artifact/worldgen

@@ -37,7 +37,6 @@ import java.util.List;
 public final class WorldgenProbe {
     private static final Logger LOGGER = LoggerFactory.getLogger("HyperionWorldgenProbe");
     private static final long SEED = 123456789L;
-    private static final int WARMUP_CHUNKS = Integer.getInteger("hyperion.worldgen.probe.warmupChunks", 1);
     private static final int[][] COORDS = createCoords();
 
     private static int[][] createCoords() {
@@ -87,24 +86,12 @@ public final class WorldgenProbe {
                 throw new AssertionError("The overworld was not available");
             }
 
-            if (WARMUP_CHUNKS < 1) {
-                throw new AssertionError("The warmup chunk count must be positive");
-            }
             long warmupStart = System.nanoTime();
-            for (int i = 0; i < WARMUP_CHUNKS; i++) {
-                int x = 2048 + (i % 16) * 32;
-                int z = 2048 + (i / 16) * 128;
-                ChunkAccess warmup = level.getChunkSource().getChunk(x, z, ChunkStatus.NOISE, true);
-                if (warmup == null) {
-                    throw new AssertionError("A warmup chunk was not generated at " + x + "," + z);
-                }
-                if (warmup.getPersistedStatus() != ChunkStatus.NOISE) {
-                    throw new AssertionError("The warmup chunk was not freshly generated at " + x + "," + z);
-                }
-            }
+            ChunkAccess warmup = level.getChunkSource().getChunk(0, 0, ChunkStatus.NOISE, true);
             long warmupNanos = System.nanoTime() - warmupStart;
-            // Do not retain warmup chunks in the generation timer while measuring.
-            GenerationTimer.reset();
+            if (warmup == null) {
+                throw new AssertionError("The warmup chunk was not generated");
+            }
 
             List<ChunkAccess> chunks = new ArrayList<>();
             List<Long> requestTimes = new ArrayList<>();
@@ -189,7 +176,6 @@ public final class WorldgenProbe {
                     "seed=" + SEED,
                     "chunk_status=NOISE",
                     "timing_scope=doCreateBiomes+doFill",
-                    "warmup_chunks=" + WARMUP_CHUNKS,
                     "warmup_request_nanos=" + warmupNanos,
                     "chunk_request_wall_nanos=" + requestWallNanos,
                     "chunk_request_nanos_sum=" + requestTotal,
