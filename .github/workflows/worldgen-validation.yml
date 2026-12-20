@@ -13,6 +13,11 @@ on:
         required: false
         default: false
         type: boolean
+      reverse_ab:
+        description: Run the optimized interpolation arm before the off arm
+        required: false
+        default: false
+        type: boolean
   push:
     branches:
       - main
@@ -99,10 +104,17 @@ jobs:
           baseline_status=$?
           run_arm material_off -PworldgenProbeNoMaterial
           material_off_status=$?
-          run_arm interpolation_off -PworldgenProbeNoInterpolation
-          interpolation_off_status=$?
-          run_arm optimized
-          optimized_status=$?
+          if [ "${{ inputs.reverse_ab }}" = "true" ]; then
+            run_arm optimized
+            optimized_status=$?
+            run_arm interpolation_off -PworldgenProbeNoInterpolation
+            interpolation_off_status=$?
+          else
+            run_arm interpolation_off -PworldgenProbeNoInterpolation
+            interpolation_off_status=$?
+            run_arm optimized
+            optimized_status=$?
+          fi
           if [ "$baseline_status" -ne 0 ] || [ "$material_off_status" -ne 0 ] || [ "$interpolation_off_status" -ne 0 ] || [ "$optimized_status" -ne 0 ]; then
             echo "Worldgen A/B failed: baseline=${baseline_status}, material_off=${material_off_status}, interpolation_off=${interpolation_off_status}, optimized=${optimized_status}"
             exit 1
