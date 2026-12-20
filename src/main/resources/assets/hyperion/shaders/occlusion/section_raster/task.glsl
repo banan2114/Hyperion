@@ -25,6 +25,11 @@ taskNV out Task {
 };
 
 void main() {
+#ifdef PERFORMANCE_PROFILER
+    if (gl_LocalInvocationID.x == 0) {
+        atomicAdd(profiler_statistics_buffer+10, 1);
+    }
+#endif
     //TODO: see whats faster, atomicAdd (for mdic) or dispatching alot of empty calls (mdi)
     //TODO: experiment with emitting 8 workgroups with the 8th always being 0
     // doing so would enable to batch memory write 2 commands

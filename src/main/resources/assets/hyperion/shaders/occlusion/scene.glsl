@@ -95,6 +95,9 @@ layout(std140, binding=0) uniform SceneData {
     //uvec4 *terrainData;
 
     uint32_t *statistics_buffer;
+#ifdef PERFORMANCE_PROFILER
+    uint32_t *profiler_statistics_buffer;
+#endif
 
     vec2 screenSize;
     vec2 texCoordShrink;

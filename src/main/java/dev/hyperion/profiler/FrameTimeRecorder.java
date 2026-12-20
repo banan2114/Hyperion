@@ -36,7 +36,24 @@ public final class FrameTimeRecorder {
             double maximumFrameMs,
             double medianFrameMs,
             double p95FrameMs,
-            double p99FrameMs) {
+            double p99FrameMs,
+            double onePercentLowFrameMs,
+            double onePercentLowFps) {
+
+        /** Retains the original constructor for source compatibility. */
+        public Statistics(
+                int samples,
+                long totalNanos,
+                double averageFps,
+                double averageFrameMs,
+                double minimumFrameMs,
+                double maximumFrameMs,
+                double medianFrameMs,
+                double p95FrameMs,
+                double p99FrameMs) {
+            this(samples, totalNanos, averageFps, averageFrameMs, minimumFrameMs,
+                    maximumFrameMs, medianFrameMs, p95FrameMs, p99FrameMs, 0, 0);
+        }
 
         public static Statistics from(List<Sample> samples) {
             if (samples.isEmpty()) {
@@ -56,6 +73,12 @@ public final class FrameTimeRecorder {
                 sorted.add(sample.durationNanos());
             }
             sorted.sort(Comparator.naturalOrder());
+            int lowSampleCount = Math.max(1, (int) Math.ceil(samples.size() * 0.01));
+            long lowTotal = 0;
+            for (int i = sorted.size() - lowSampleCount; i < sorted.size(); i++) {
+                lowTotal += sorted.get(i);
+            }
+            double onePercentLowFrameMs = lowTotal / (double) lowSampleCount / 1_000_000.0;
             return new Statistics(
                     samples.size(),
                     total,
@@ -65,7 +88,9 @@ public final class FrameTimeRecorder {
                     maximum / 1_000_000.0,
                     percentile(sorted, 0.50) / 1_000_000.0,
                     percentile(sorted, 0.95) / 1_000_000.0,
-                    percentile(sorted, 0.99) / 1_000_000.0);
+                    percentile(sorted, 0.99) / 1_000_000.0,
+                    onePercentLowFrameMs,
+                    onePercentLowFrameMs == 0 ? 0 : 1000.0 / onePercentLowFrameMs);
         }
 
         private static long percentile(List<Long> sorted, double fraction) {

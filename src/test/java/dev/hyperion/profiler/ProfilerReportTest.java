@@ -42,6 +42,10 @@ class ProfilerReportTest {
         assertTrue(report.contains("render_distance=12"));
         assertTrue(report.contains("settings_json="));
         assertTrue(report.contains("enabled_to_disabled_fps_ratio=1.0"));
+        assertTrue(report.contains("enabled_one_percent_low_frame_ms="));
+        assertTrue(report.contains("enabled_one_percent_low_fps="));
+        assertTrue(report.contains("disabled_one_percent_low_frame_ms="));
+        assertTrue(report.contains("disabled_one_percent_low_fps="));
     }
 
     @Test

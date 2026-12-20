@@ -122,6 +122,15 @@ void putVertex(uint id, Vertex V) {
 }
 
 void main() {
+#ifdef PERFORMANCE_PROFILER
+    if (gl_LocalInvocationIndex == 0) {
+#ifdef TEMPORAL_TERRAIN
+        atomicAdd(profiler_statistics_buffer+7, 1);
+#else
+        atomicAdd(profiler_statistics_buffer+5, 1);
+#endif
+    }
+#endif
     if (gl_LocalInvocationIndex == 0) {
         gl_PrimitiveCountNV = 0;//Set the prim count to 0
     }

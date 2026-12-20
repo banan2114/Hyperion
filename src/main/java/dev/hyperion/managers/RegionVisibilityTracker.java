@@ -2,6 +2,7 @@ package dev.hyperion.managers;
 
 import dev.hyperion.gl.buffers.Buffer;
 import dev.hyperion.gl.shader.Shader;
+import dev.hyperion.profiler.RenderPerformanceProfiler;
 import dev.hyperion.sodiumCompat.ShaderLoader;
 import dev.hyperion.util.DownloadTaskStream;
 import net.minecraft.resources.ResourceLocation;
@@ -11,6 +12,7 @@ import java.util.ArrayDeque;
 import java.util.Deque;
 
 import static dev.hyperion.gl.shader.ShaderType.FRAGMENT;
+import static dev.hyperion.profiler.RenderPerformanceProfiler.Stage.REGION_VISIBILITY;
 import static dev.hyperion.gl.shader.ShaderType.MESH;
 import static org.lwjgl.opengl.GL42.glMemoryBarrier;
 import static org.lwjgl.opengl.GL43C.GL_SHADER_STORAGE_BARRIER_BIT;
@@ -45,6 +47,17 @@ public class RegionVisibilityTracker {
     private int fram = 0;
     //This is kind of evil in the fact that it just reuses the visibility buffer
     public void computeVisibility(int regionCount, Buffer regionVisibilityBuffer, short[] regionMapping) {
+        RenderPerformanceProfiler.cpuStart(REGION_VISIBILITY);
+        RenderPerformanceProfiler.gpuStart(REGION_VISIBILITY);
+        try {
+            computeVisibilityInternal(regionCount, regionVisibilityBuffer, regionMapping);
+        } finally {
+            RenderPerformanceProfiler.gpuEnd(REGION_VISIBILITY);
+            RenderPerformanceProfiler.cpuEnd(REGION_VISIBILITY);
+        }
+    }
+
+    private void computeVisibilityInternal(int regionCount, Buffer regionVisibilityBuffer, short[] regionMapping) {
         if (regionCount <= 0 || regionCount > maxRegions || regionMapping.length < regionCount) {
             throw new IllegalArgumentException("Invalid visibility snapshot size");
         }
@@ -52,6 +65,7 @@ public class RegionVisibilityTracker {
         fram++;
         final int visibilityFrame = fram;
         glDrawMeshTasksNV(0,regionCount);
+        RenderPerformanceProfiler.recordMeshWorkgroups(regionCount);
         glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT);
 
         // The download callback can run several frames later. Give it owned
@@ -73,6 +87,7 @@ public class RegionVisibilityTracker {
         final short[] callbackMapping = mapping;
         final long[] callbackEpochs = epochs;
 
+        RenderPerformanceProfiler.recordVisibilityReadbackRequest(regionCount);
         downStream.download(regionVisibilityBuffer, 0, regionCount, ptr -> {
             try {
                 for (int i = 0; i < regionCount; i++) {
@@ -89,6 +104,7 @@ public class RegionVisibilityTracker {
                     }
                 }
             } finally {
+                RenderPerformanceProfiler.recordVisibilityReadbackComplete(regionCount);
                 mappingPool.offer(callbackMapping);
                 epochPool.offer(callbackEpochs);
             }

@@ -1,10 +1,12 @@
 package dev.hyperion.renderers;
 
 import dev.hyperion.gl.shader.Shader;
+import dev.hyperion.profiler.RenderPerformanceProfiler;
 import dev.hyperion.sodiumCompat.ShaderLoader;
 import net.minecraft.resources.ResourceLocation;
 
-import static dev.hyperion.gl.shader.ShaderType.*;
+import static dev.hyperion.gl.shader.ShaderType.COMPUTE;
+import static dev.hyperion.profiler.RenderPerformanceProfiler.Stage.REGION_SECTION_SORT;
 import static org.lwjgl.opengl.GL43C.glDispatchCompute;
 
 public class SortRegionSectionPhase extends Phase {
@@ -16,8 +18,16 @@ public class SortRegionSectionPhase extends Phase {
     }
 
     public void dispatch(int sortingRegionCount) {
-        shader.bind();
-        glDispatchCompute(sortingRegionCount, 1, 1);
+        RenderPerformanceProfiler.cpuStart(REGION_SECTION_SORT);
+        RenderPerformanceProfiler.gpuStart(REGION_SECTION_SORT);
+        try {
+            shader.bind();
+            glDispatchCompute(sortingRegionCount, 1, 1);
+            RenderPerformanceProfiler.recordComputeWorkgroups(sortingRegionCount);
+        } finally {
+            RenderPerformanceProfiler.gpuEnd(REGION_SECTION_SORT);
+            RenderPerformanceProfiler.cpuEnd(REGION_SECTION_SORT);
+        }
     }
 
     public void delete() {

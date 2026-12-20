@@ -45,6 +45,11 @@ void emitParital(int visIndex) {
 
 //TODO: Check if the section can be culled via fog
 void main() {
+#ifdef PERFORMANCE_PROFILER
+    if (gl_LocalInvocationIndex == 0) {
+        atomicAdd(profiler_statistics_buffer+11, 1);
+    }
+#endif
     int visibilityIndex = (int)(_visOutBase|gl_WorkGroupID.x);
 
     uint8_t lastData = sectionVisibility[visibilityIndex];

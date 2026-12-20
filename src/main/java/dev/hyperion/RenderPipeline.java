@@ -16,6 +16,7 @@ import dev.hyperion.mixin.minecraft.TextureAtlasAccessor;
 import dev.hyperion.sodiumCompat.ShaderLoader;
 import dev.hyperion.renderers.*;
 import dev.hyperion.util.DownloadTaskStream;
+import dev.hyperion.profiler.RenderPerformanceProfiler;
 import dev.hyperion.util.FrameTimeProfiler;
 import dev.hyperion.util.TickableManager;
 import dev.hyperion.util.UploadingBufferStream;
@@ -79,7 +80,11 @@ public class RenderPipeline {
     private SortRegionSectionPhase regionSectionSorter;
 
     private final IDeviceMappedBuffer sceneUniform;
-    private static final int SCENE_SIZE = (int) alignUp(
+    private static final int SCENE_SIZE = sceneSize();
+    private static final int PROFILER_STATISTICS_SIZE = 16 * 4;
+
+    private static int sceneSize() {
+        return (int) alignUp(
                     4*4*4 +  // mat4     MVP
                     4*4*4 + // mat4      MVPInv (Optional)
                     4*4 +   // ivec4     chunkPosition
@@ -106,7 +111,8 @@ public class RenderPipeline {
                     4 +     // uint      flags
                     2 +     // uint16_t  regionCount
                     1       // uint8_t   frameId
-            , 2);
+            , 2) + (RenderPerformanceProfiler.isEnabled() ? 8 : 0);
+    }
 
     private final IDeviceMappedBuffer regionVisibility;
     private final IDeviceMappedBuffer sectionVisibility;
@@ -114,6 +120,8 @@ public class RenderPipeline {
     private final IDeviceMappedBuffer translucencyCommandBuffer;
     private final IDeviceMappedBuffer regionSortingList;
     private final IDeviceMappedBuffer statisticsBuffer;
+    /** Optional profiler-only storage; the normal statistics buffer stays 16 bytes. */
+    private final IDeviceMappedBuffer profilerStatisticsBuffer;
     private final IDeviceMappedBuffer transformationArray;
     private final IDeviceMappedBuffer originOffsetArray;
 
@@ -127,6 +135,7 @@ public class RenderPipeline {
     private final long transformationArrayAddress;
     private final long originOffsetArrayAddress;
     private final long statisticsBufferAddress;
+    private final long profilerStatisticsBufferAddress;
     private final long regionBufferAddress;
     private long sectionBufferAddress;
     private long terrainBufferAddress;
@@ -164,6 +173,7 @@ public class RenderPipeline {
 
     private final Statistics stats;
     private final DownloadTaskStream.IDownloadFinishedCallback statisticsCallback = this::readStatistics;
+    private final DownloadTaskStream.IDownloadFinishedCallback profilerStatisticsCallback = this::readProfilerStatistics;
     private final FrameTimeProfiler primaryFrameTimeProfiler = new FrameTimeProfiler(100);
     private final FrameTimeProfiler transluscentFrameTimeProfiler = new FrameTimeProfiler(100);
 
@@ -203,7 +213,10 @@ public class RenderPipeline {
         currentRegionIds = new BitSet(maxRegions);
         regionVisibilityTracking = new RegionVisibilityTracker(downloadStream, maxRegions);
 
-        statisticsBuffer = device.createDeviceOnlyMappedBuffer(4*4);
+        statisticsBuffer = device.createDeviceOnlyMappedBuffer(4 * 4);
+        profilerStatisticsBuffer = RenderPerformanceProfiler.isEnabled()
+                ? device.createDeviceOnlyMappedBuffer(PROFILER_STATISTICS_SIZE)
+                : null;
         stats = new Statistics();
 
         this.sceneUniformAddress = sceneUniform.getDeviceAddress();
@@ -215,6 +228,8 @@ public class RenderPipeline {
         this.transformationArrayAddress = transformationArray.getDeviceAddress();
         this.originOffsetArrayAddress = originOffsetArray.getDeviceAddress();
         this.statisticsBufferAddress = statisticsBuffer.getDeviceAddress();
+        this.profilerStatisticsBufferAddress = profilerStatisticsBuffer == null
+                ? 0 : profilerStatisticsBuffer.getDeviceAddress();
         this.regionBufferAddress = sectionManager.getRegionManager().getRegionBufferAddress();
 
         //Initialize the transformationArray buffer to the identity affine transform
@@ -292,10 +307,28 @@ public class RenderPipeline {
 
     // Frustum transitions invalidate GPU history before the next draw. Temporal
     // coherence is an optimization, not a reason to leave stale visibility behind.
-    public void renderFrame(Viewport frustum, ChunkRenderMatrices crm, double px, double py, double pz) {//NOTE: can use any of the command list rendering commands to basicly draw X indirects using the same shader, thus allowing for terrain to be rendered very efficently
+    public void renderFrame(Viewport frustum, ChunkRenderMatrices crm, double px, double py, double pz) {
+        RenderPerformanceProfiler.beginFrame();
+        if (!RenderPerformanceProfiler.isEnabled()) {
+            renderFrameInternal(frustum, crm, px, py, pz);
+            return;
+        }
+        RenderPerformanceProfiler.cpuStart(RenderPerformanceProfiler.Stage.PIPELINE);
+        RenderPerformanceProfiler.gpuStart(RenderPerformanceProfiler.Stage.PIPELINE);
+        try {
+            renderFrameInternal(frustum, crm, px, py, pz);
+        } finally {
+            RenderPerformanceProfiler.gpuEnd(RenderPerformanceProfiler.Stage.PIPELINE);
+            RenderPerformanceProfiler.cpuEnd(RenderPerformanceProfiler.Stage.PIPELINE);
+            RenderPerformanceProfiler.poll();
+        }
+    }
+
+    private void renderFrameInternal(Viewport frustum, ChunkRenderMatrices crm, double px, double py, double pz) {//NOTE: can use any of the command list rendering commands to basicly draw X indirects using the same shader, thus allowing for terrain to be rendered very efficently
 
         var rm = sectionManager.getRegionManager();
         if (rm.regionCount() == 0) {
+            RenderPerformanceProfiler.recordRegions(0, 0);
             invalidateAllVisibility();
             tickWithoutRender();
             return;//Dont render anything if there is nothing to render
@@ -334,6 +367,8 @@ public class RenderPipeline {
 
         //Enqueue all the visible regions
         {
+            RenderPerformanceProfiler.cpuStart(RenderPerformanceProfiler.Stage.REGION_TRAVERSAL);
+            try {
 
             //The region data indicies is located at the end of the sceneUniform
             for (int i = rm.nextActiveRegionId(0); i >= 0; i = rm.nextActiveRegionId(i + 1)) {
@@ -365,6 +400,7 @@ public class RenderPipeline {
 
             }
 
+            RenderPerformanceProfiler.recordRegions(rm.regionCount(), visibleRegions);
             if (visibleRegions == 0) {
                 updateRegionSlots(rm, 0);
                 tickWithoutRender();
@@ -382,6 +418,9 @@ public class RenderPipeline {
 
             if (Hyperion.config.statistics_level != StatisticsLoggingLevel.NONE) {
                 stats.frustumCount = visibleRegions;
+            }
+            } finally {
+                RenderPerformanceProfiler.cpuEnd(RenderPerformanceProfiler.Stage.REGION_TRAVERSAL);
             }
         }
 
@@ -437,6 +476,10 @@ public class RenderPipeline {
             addr += 8;
             MemoryUtil.memPutLong(addr, this.statisticsBufferAddress);//Logging buffer
             addr += 8;
+            if (RenderPerformanceProfiler.isEnabled()) {
+                MemoryUtil.memPutLong(addr, this.profilerStatisticsBufferAddress);
+                addr += 8;
+            }
             //Convert it into the expected size values and floats
             MemoryUtil.memPutFloat(addr, ((float)screenWidth)/2);
             addr += 4;
@@ -468,16 +511,26 @@ public class RenderPipeline {
         int regionSortSize = this.regionSortSize;
 
         if (regionSortSize != 0){
-            long regionSortUpload = uploadStream.upload(regionSortingList, 0, regionSortSize * 2);
-            for (int i = 0; i < regionSortSize; i++) {
-                MemoryUtil.memPutShort(regionSortUpload, (short) this.regionSortList[i]);
-                regionSortUpload += 2;
+            RenderPerformanceProfiler.cpuStart(RenderPerformanceProfiler.Stage.REGION_SORT);
+            try {
+                long regionSortUpload = uploadStream.upload(regionSortingList, 0, regionSortSize * 2);
+                for (int i = 0; i < regionSortSize; i++) {
+                    MemoryUtil.memPutShort(regionSortUpload, (short) this.regionSortList[i]);
+                    regionSortUpload += 2;
+                }
+                clearRegionsToSort();
+            } finally {
+                RenderPerformanceProfiler.cpuEnd(RenderPerformanceProfiler.Stage.REGION_SORT);
             }
-            clearRegionsToSort();
         }
 
-        sectionManager.commitChanges();//Commit all uploads done to the terrain and meta data
-        uploadStream.commit();
+        RenderPerformanceProfiler.cpuStart(RenderPerformanceProfiler.Stage.UPLOAD);
+        try {
+            sectionManager.commitChanges();//Commit all uploads done to the terrain and meta data
+            uploadStream.commit();
+        } finally {
+            RenderPerformanceProfiler.cpuEnd(RenderPerformanceProfiler.Stage.UPLOAD);
+        }
 
         TickableManager.TickAll();
 
@@ -744,11 +797,48 @@ public class RenderPipeline {
         stats.sectionCount = MemoryUtil.memGetInt(addr + 4);
         stats.quadCount = MemoryUtil.memGetInt(addr + 8);
         stats.cullCount = MemoryUtil.memGetInt(addr + 12);
+        RenderPerformanceProfiler.recordGeometryStats(stats.quadCount);
+    }
+
+    /** Reads optional workgroup counters without touching the normal statistics fields. */
+    private void readProfilerStatistics(long addr) {
+        long taskWorkgroups = readUnsignedInt(addr + 4 * 4)
+                + readUnsignedInt(addr + 6 * 4)
+                + readUnsignedInt(addr + 8 * 4)
+                + readUnsignedInt(addr + 10 * 4);
+        long meshWorkgroups = readUnsignedInt(addr + 5 * 4)
+                + readUnsignedInt(addr + 7 * 4)
+                + readUnsignedInt(addr + 9 * 4)
+                + readUnsignedInt(addr + 11 * 4)
+                + readUnsignedInt(addr + 12 * 4)
+                + readUnsignedInt(addr + 13 * 4);
+        RenderPerformanceProfiler.recordGpuWorkgroups(
+                meshWorkgroups, taskWorkgroups, readUnsignedInt(addr + 14 * 4));
+    }
+
+    private static long readUnsignedInt(long addr) {
+        return Integer.toUnsignedLong(MemoryUtil.memGetInt(addr));
     }
 
     //Translucency is rendered in a very cursed and incorrect way
     // it hijacks the unassigned indirect command dispatch and uses that to dispatch the translucent chunks as well
     public void renderTranslucent() {
+        if (!RenderPerformanceProfiler.isEnabled()) {
+            renderTranslucentInternal();
+            return;
+        }
+        RenderPerformanceProfiler.cpuStart(RenderPerformanceProfiler.Stage.TRANSLUCENT_PIPELINE);
+        RenderPerformanceProfiler.gpuStart(RenderPerformanceProfiler.Stage.TRANSLUCENT_PIPELINE);
+        try {
+            renderTranslucentInternal();
+        } finally {
+            RenderPerformanceProfiler.gpuEnd(RenderPerformanceProfiler.Stage.TRANSLUCENT_PIPELINE);
+            RenderPerformanceProfiler.cpuEnd(RenderPerformanceProfiler.Stage.TRANSLUCENT_PIPELINE);
+            RenderPerformanceProfiler.poll();
+        }
+    }
+
+    private void renderTranslucentInternal() {
         refreshTextureBindings(Minecraft.getInstance());
         glEnableClientState(GL_UNIFORM_BUFFER_UNIFIED_NV);
         glEnableClientState(GL_VERTEX_ATTRIB_ARRAY_UNIFIED_NV);
@@ -777,18 +867,30 @@ public class RenderPipeline {
 
 
 
-        //Download statistics
-        if (Hyperion.config.statistics_level.ordinal() > StatisticsLoggingLevel.FRUSTUM.ordinal()){
-            downloadStream.download(statisticsBuffer, 0, 4*4, statisticsCallback);
+        boolean profilerEnabled = RenderPerformanceProfiler.isEnabled();
+        // The normal statistics buffer and its 16-byte download/upload remain unchanged.
+        if (Hyperion.config.statistics_level.ordinal() > StatisticsLoggingLevel.FRUSTUM.ordinal()
+                || profilerEnabled) {
+            downloadStream.download(statisticsBuffer, 0, 4 * 4, statisticsCallback);
         }
 
+        // Optional GPU workgroup counters use separate profiler-only storage.
+        if (profilerEnabled) {
+            downloadStream.download(profilerStatisticsBuffer, 0, PROFILER_STATISTICS_SIZE,
+                    profilerStatisticsCallback);
+        }
 
-        if (Hyperion.config.statistics_level.ordinal() > StatisticsLoggingLevel.FRUSTUM.ordinal()) {
+        if (Hyperion.config.statistics_level.ordinal() > StatisticsLoggingLevel.FRUSTUM.ordinal()
+                || profilerEnabled) {
             //glMemoryBarrier(GL_ALL_BARRIER_BITS);
             //Stupid bloody nvidia not following spec forcing me to use a upload stream
-            long upload = this.uploadStream.upload(statisticsBuffer, 0, 4*4);
-            MemoryUtil.memSet(upload, 0, 4*4);
+            long upload = this.uploadStream.upload(statisticsBuffer, 0, 4 * 4);
+            MemoryUtil.memSet(upload, 0, 4 * 4);
             //glClearNamedBufferSubData(statisticsBuffer.getId(), GL_R32UI, 0, 4 * 4, GL_RED_INTEGER, GL_UNSIGNED_INT, new int[]{0});
+        }
+        if (profilerEnabled) {
+            long upload = this.uploadStream.upload(profilerStatisticsBuffer, 0, PROFILER_STATISTICS_SIZE);
+            MemoryUtil.memSet(upload, 0, PROFILER_STATISTICS_SIZE);
         }
     }
 
@@ -800,6 +902,7 @@ public class RenderPipeline {
         regionVisibilityTracking.delete();
         primaryFrameTimeProfiler.delete();
         transluscentFrameTimeProfiler.delete();
+        RenderPerformanceProfiler.delete();
 
         sceneUniform.delete();
         regionVisibility.delete();
@@ -819,6 +922,9 @@ public class RenderPipeline {
 
         if (statisticsBuffer != null) {
             statisticsBuffer.delete();
+        }
+        if (profilerStatisticsBuffer != null) {
+            profilerStatisticsBuffer.delete();
         }
     }
 
@@ -843,8 +949,27 @@ public class RenderPipeline {
             }
             info.addAll(List.of(builder.toString().split("\n")));
         }
-        info.add("Primary frame time: " +  String.format("%.03f", primaryFrameTimeProfiler.getAverageMs()) + "ms");
-        info.add("Translucent frame time: " +  String.format("%.03f", transluscentFrameTimeProfiler.getAverageMs()) + "ms");
+        info.add("Primary frame time: " + String.format("%.03f", primaryFrameTimeProfiler.getAverageMs()) + "ms");
+        info.add("Translucent frame time: " + String.format("%.03f", transluscentFrameTimeProfiler.getAverageMs()) + "ms");
+        if (RenderPerformanceProfiler.isEnabled()) {
+            var snapshot = RenderPerformanceProfiler.snapshot();
+            info.add("Performance: active/visible regions=" + snapshot.activeRegions() + "/" + snapshot.visibleRegions()
+                    + ", sections=" + snapshot.checkedSections() + "/" + snapshot.visibleSections()
+                    + ", quads=" + snapshot.quads() + ", mesh/compute workgroups="
+                    + snapshot.meshWorkgroups() + "/" + snapshot.computeWorkgroups());
+            info.add("Performance: uploaded bytes/frame=" + snapshot.uploadedBytesPerFrame()
+                    + ", visibility readbacks/frame=" + snapshot.visibilityReadbacksPerFrame()
+                    + ", traversal completed/coalesced/skipped=" + snapshot.completedTraversals() + "/"
+                    + snapshot.coalescedTraversals() + "/" + snapshot.skippedTraversals());
+            var pipelineCpu = snapshot.cpu().get(RenderPerformanceProfiler.Stage.PIPELINE);
+            var pipelineGpu = snapshot.gpu().get(RenderPerformanceProfiler.Stage.PIPELINE);
+            info.add("Performance GPU workgroups latest mesh/task/compute=" + snapshot.gpuMeshWorkgroups()
+                    + "/" + snapshot.gpuTaskWorkgroups() + "/" + snapshot.gpuComputeWorkgroups());
+            info.add("Performance pipeline CPU ms median/p95/p99="
+                    + String.format("%.3f/%.3f/%.3f", pipelineCpu.medianMs(), pipelineCpu.p95Ms(), pipelineCpu.p99Ms())
+                    + ", GPU ms=" + String.format("%.3f/%.3f/%.3f",
+                    pipelineGpu.medianMs(), pipelineGpu.p95Ms(), pipelineGpu.p99Ms()));
+        }
     }
 
     public void reloadShaders() {

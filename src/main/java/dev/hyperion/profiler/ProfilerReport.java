@@ -92,12 +92,79 @@ public final class ProfilerReport {
             reportMetadata.put("median_frame_ms", Double.toString(statistics.medianFrameMs()));
             reportMetadata.put("p95_frame_ms", Double.toString(statistics.p95FrameMs()));
             reportMetadata.put("p99_frame_ms", Double.toString(statistics.p99FrameMs()));
+            reportMetadata.put("one_percent_low_frame_ms", Double.toString(statistics.onePercentLowFrameMs()));
+            reportMetadata.put("one_percent_low_fps", Double.toString(statistics.onePercentLowFps()));
         }
         reportMetadata.put("csv", csv.getFileName().toString());
         writeProperties(summary, reportMetadata);
         return new Run(id, recorder.isRequestedHyperionEnabled(), actualHyperionEnabled,
                 rendererPresent, recorder.isComplete(), metadata, samples, statistics,
                 recorder.invalidReason(), csv, summary);
+    }
+
+    /** Writes renderer-stage and visibility metrics for one enabled run. */
+    public static Path writePerformanceSummary(
+            Path directory,
+            String id,
+            Map<String, String> metadata,
+            RenderPerformanceProfiler.Snapshot snapshot,
+            FrameTimeRecorder.Statistics frameStatistics) throws IOException {
+        Files.createDirectories(directory);
+        Map<String, String> values = new LinkedHashMap<>(metadata);
+        values.put("run_id", id);
+        values.put("status", "MEASURED");
+        if (frameStatistics != null) {
+            values.put("frame_median_ms", Double.toString(frameStatistics.medianFrameMs()));
+            values.put("frame_p95_ms", Double.toString(frameStatistics.p95FrameMs()));
+            values.put("frame_p99_ms", Double.toString(frameStatistics.p99FrameMs()));
+            values.put("frame_one_percent_low_ms", Double.toString(frameStatistics.onePercentLowFrameMs()));
+            values.put("frame_one_percent_low_fps", Double.toString(frameStatistics.onePercentLowFps()));
+        }
+        for (RenderPerformanceProfiler.Stage stage : RenderPerformanceProfiler.Stage.values()) {
+            String prefix = stage.name().toLowerCase(java.util.Locale.ROOT);
+            addTiming(values, "cpu_" + prefix, snapshot.cpu().get(stage));
+            addTiming(values, "gpu_" + prefix, snapshot.gpu().get(stage));
+        }
+        values.put("active_regions", Long.toString(snapshot.activeRegions()));
+        values.put("visible_regions", Long.toString(snapshot.visibleRegions()));
+        values.put("checked_sections", Long.toString(snapshot.checkedSections()));
+        values.put("visible_sections", Long.toString(snapshot.visibleSections()));
+        values.put("quads", Long.toString(snapshot.quads()));
+        values.put("mesh_workgroups_submitted", Long.toString(snapshot.meshWorkgroups()));
+        values.put("compute_workgroups_submitted", Long.toString(snapshot.computeWorkgroups()));
+        values.put("gpu_mesh_workgroups_latest", Long.toString(snapshot.gpuMeshWorkgroups()));
+        values.put("gpu_task_workgroups_latest", Long.toString(snapshot.gpuTaskWorkgroups()));
+        values.put("gpu_compute_workgroups_latest", Long.toString(snapshot.gpuComputeWorkgroups()));
+        values.put("uploaded_bytes_previous_frame", Long.toString(snapshot.uploadedBytesPerFrame()));
+        values.put("uploaded_bytes_total", Long.toString(snapshot.uploadedBytesTotal()));
+        values.put("visibility_readbacks_previous_frame", Long.toString(snapshot.visibilityReadbacksPerFrame()));
+        values.put("visibility_readback_requests_total", Long.toString(snapshot.visibilityReadbackRequestsTotal()));
+        values.put("visibility_readbacks_completed_total", Long.toString(snapshot.visibilityReadbacksCompletedTotal()));
+        values.put("build_outputs", Long.toString(snapshot.buildOutputs()));
+        values.put("sort_outputs", Long.toString(snapshot.sortOutputs()));
+        values.put("build_quads", Long.toString(snapshot.buildQuads()));
+        values.put("sort_quads", Long.toString(snapshot.sortQuads()));
+        values.put("completed_traversals", Long.toString(snapshot.completedTraversals()));
+        values.put("coalesced_traversals", Long.toString(snapshot.coalescedTraversals()));
+        values.put("skipped_traversals", Long.toString(snapshot.skippedTraversals()));
+        values.put("traversal_busy", Boolean.toString(snapshot.traversalBusy()));
+        values.put("traversal_pending", Boolean.toString(snapshot.traversalPending()));
+        Path path = directory.resolve(safeId(id) + ".txt");
+        writeProperties(path, values);
+        return path;
+    }
+
+    private static void addTiming(Map<String, String> values, String prefix, TimingStatistics statistics) {
+        if (statistics == null) {
+            return;
+        }
+        values.put(prefix + "_samples", Long.toString(statistics.samples()));
+        values.put(prefix + "_average_ms", Double.toString(statistics.averageMs()));
+        values.put(prefix + "_median_ms", Double.toString(statistics.medianMs()));
+        values.put(prefix + "_p95_ms", Double.toString(statistics.p95Ms()));
+        values.put(prefix + "_p99_ms", Double.toString(statistics.p99Ms()));
+        values.put(prefix + "_min_ms", Double.toString(statistics.minimumMs()));
+        values.put(prefix + "_max_ms", Double.toString(statistics.maximumMs()));
     }
 
     /**
@@ -147,6 +214,10 @@ public final class ProfilerReport {
             lines.add("disabled_p95_frame_ms=" + disabled.statistics().p95FrameMs());
             lines.add("enabled_p99_frame_ms=" + enabled.statistics().p99FrameMs());
             lines.add("disabled_p99_frame_ms=" + disabled.statistics().p99FrameMs());
+            lines.add("enabled_one_percent_low_frame_ms=" + enabled.statistics().onePercentLowFrameMs());
+            lines.add("disabled_one_percent_low_frame_ms=" + disabled.statistics().onePercentLowFrameMs());
+            lines.add("enabled_one_percent_low_fps=" + enabled.statistics().onePercentLowFps());
+            lines.add("disabled_one_percent_low_fps=" + disabled.statistics().onePercentLowFps());
             addMetadata(lines, enabled.comparisonMetadata());
         } else {
             if (enabled != null) {
@@ -212,6 +283,8 @@ public final class ProfilerReport {
             lines.add(prefix + "_average_frame_ms=" + run.statistics().averageFrameMs());
             lines.add(prefix + "_p95_frame_ms=" + run.statistics().p95FrameMs());
             lines.add(prefix + "_p99_frame_ms=" + run.statistics().p99FrameMs());
+            lines.add(prefix + "_one_percent_low_frame_ms=" + run.statistics().onePercentLowFrameMs());
+            lines.add(prefix + "_one_percent_low_fps=" + run.statistics().onePercentLowFps());
         }
         if (run.invalidReason() != null) {
             lines.add(prefix + "_invalid_reason=" + singleLine(run.invalidReason()));

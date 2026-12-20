@@ -4,6 +4,7 @@ import it.unimi.dsi.fastutil.longs.*;
 import dev.hyperion.Hyperion;
 import dev.hyperion.HyperionWorldRenderer;
 import dev.hyperion.gl.RenderDevice;
+import dev.hyperion.profiler.RenderPerformanceProfiler;
 import dev.hyperion.sodiumCompat.IHyperionWorldRendererGetter;
 import dev.hyperion.sodiumCompat.IRepackagedResult;
 import dev.hyperion.util.BufferArena;
@@ -24,6 +25,8 @@ import java.nio.IntBuffer;
 import java.util.Arrays;
 
 import static dev.hyperion.Hyperion.LOGGER;
+import static dev.hyperion.profiler.RenderPerformanceProfiler.Stage.CHUNK_BUILD;
+import static dev.hyperion.profiler.RenderPerformanceProfiler.Stage.CHUNK_SORT;
 
 public class SectionManager {
     public static final int SECTION_SIZE = 32 + 16;
@@ -210,6 +213,15 @@ public class SectionManager {
     }
 
     public void uploadChunkSort(ChunkSortOutput sortOutput) {
+        RenderPerformanceProfiler.cpuStart(CHUNK_SORT);
+        try {
+            uploadChunkSortInternal(sortOutput);
+        } finally {
+            RenderPerformanceProfiler.cpuEnd(CHUNK_SORT);
+        }
+    }
+
+    private void uploadChunkSortInternal(ChunkSortOutput sortOutput) {
         RenderSection section = sortOutput.render;
         long sectionKey = SectionPos.asLong(section.getChunkX(), section.getChunkY(), section.getChunkZ());
 
@@ -227,19 +239,23 @@ public class SectionManager {
 
         NativeBuffer indexBuffer = sortOutput.getIndexBuffer();
         if (indexBuffer == null) {
+            RenderPerformanceProfiler.recordSortOutput(0);
             return;
         }
         int[] quadCountData = this.translucencyQuadCounts.get(sectionKey);
         int totalQuads = quadCount(quadCountData);
         if (quadCountData == null || totalQuads <= 0) {
+            RenderPerformanceProfiler.recordSortOutput(0);
             return;
         }
 
         // Quick dirty integrity check to prevent race condition crash because translucencyQuadCounts can be overridden by an already reprocessed chunk
         if (totalQuads * 6 * 4 != indexBuffer.getLength()) {
+            RenderPerformanceProfiler.recordSortOutput(0);
             LOGGER.error("ChunkSortOutput integrity check failed, aborting (totalQuads={};indexBuffer={})", totalQuads, indexBuffer.getLength() / 24);
             return;
         }
+        RenderPerformanceProfiler.recordSortOutput(totalQuads);
 
         int indexDataAddress;
         {
@@ -281,6 +297,15 @@ public class SectionManager {
     }
 
     public void uploadChunkBuildResult(ChunkBuildOutput result) {
+        RenderPerformanceProfiler.cpuStart(CHUNK_BUILD);
+        try {
+            uploadChunkBuildResultInternal(result);
+        } finally {
+            RenderPerformanceProfiler.cpuEnd(CHUNK_BUILD);
+        }
+    }
+
+    private void uploadChunkBuildResultInternal(ChunkBuildOutput result) {
         RenderSection section = result.render;
         int chunkX = section.getChunkX();
         int chunkY = section.getChunkY();
@@ -300,10 +325,12 @@ public class SectionManager {
 
         var output = ((IRepackagedResult)result).getOutput();
         if (output == null || output.quads() == 0) {
+            RenderPerformanceProfiler.recordBuildOutput(0);
             deleteSection(sectionKey);
             return;
         }
         int quadCount = output.quads();
+        RenderPerformanceProfiler.recordBuildOutput(quadCount);
 
         // A missing translucent mesh is a real transition to no translucency,
         // not a reason to retain the previous mesh's counts and index buffer.

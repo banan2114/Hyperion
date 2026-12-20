@@ -150,6 +150,11 @@ void performTranslucencySort() {
 
 //TODO: extra per quad culling
 void main() {
+#ifdef PERFORMANCE_PROFILER
+    if (gl_LocalInvocationIndex == 0) {
+        atomicAdd(profiler_statistics_buffer+9, 1);
+    }
+#endif
     #ifdef TRANSLUCENCY_SORTING_QUADS
     depthBuffers[gl_LocalInvocationID.x] = -99999999f;
     #endif
