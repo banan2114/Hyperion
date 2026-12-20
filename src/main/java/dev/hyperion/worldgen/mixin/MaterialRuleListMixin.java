@@ -1,18 +1,20 @@
 package dev.hyperion.worldgen.mixin;
 
+import com.google.common.collect.ImmutableList;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.DensityFunction;
 import net.minecraft.world.level.levelgen.NoiseChunk;
 import net.minecraft.world.level.levelgen.material.MaterialRuleList;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.Overwrite;
 import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-import org.jetbrains.annotations.Nullable;
 import java.util.List;
 
-/** Indexed iteration avoids creating an iterator for every interpolated block. */
+/** Avoids iterator allocation for the immutable lists built by NoiseChunk. */
 @Mixin(MaterialRuleList.class)
 public abstract class MaterialRuleListMixin {
 
@@ -21,18 +23,25 @@ public abstract class MaterialRuleListMixin {
     private List<NoiseChunk.BlockStateFiller> materialRuleList;
 
     /**
-     * @author Steveplays28 (port: Hyperion)
-     * @reason Preserve first-non-null order while avoiding List iterator allocation.
+     * NoiseChunk.forChunk supplies an ImmutableList. Other List implementations
+     * keep the original iterator path because indexed access is not universally
+     * semantics-preserving for arbitrary List implementations.
      */
-    @Overwrite
-    @Nullable
-    public BlockState calculate(DensityFunction.FunctionContext functionContext) {
-        for (int i = 0; i < this.materialRuleList.size(); i++) {
-            BlockState blockState = this.materialRuleList.get(i).calculate(functionContext);
-            if (blockState != null) {
-                return blockState;
+    @Inject(method = "calculate", at = @At("HEAD"), cancellable = true)
+    private void hyperion$calculateImmutableList(DensityFunction.FunctionContext context,
+                                                  CallbackInfoReturnable<BlockState> cir) {
+        if (!(this.materialRuleList instanceof ImmutableList<?> rules)) {
+            return;
+        }
+
+        for (int i = 0; i < rules.size(); i++) {
+            NoiseChunk.BlockStateFiller rule = (NoiseChunk.BlockStateFiller) rules.get(i);
+            BlockState state = rule.calculate(context);
+            if (state != null) {
+                cir.setReturnValue(state);
+                return;
             }
         }
-        return null;
+        cir.setReturnValue(null);
     }
 }
