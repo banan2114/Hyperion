@@ -103,6 +103,9 @@ def worldgenProbeSourceSet = sourceSets.create("worldgenProbe") {
     compileClasspath += sourceSets.main.compileClasspath + sourceSets.main.output
     runtimeClasspath += sourceSets.main.runtimeClasspath + sourceSets.main.output
 }
+// A resource-only dummy mod activates Hyperion's existing Noisium compatibility
+// path for the baseline arm. It contains no worldgen code and is never packaged.
+def worldgenProbeBaselineSourceSet = sourceSets.create("worldgenProbeBaseline")
 def worldgenProbeArm = project.findProperty("worldgenProbeArm") ?: "optimized"
 
 loom {
@@ -146,7 +149,8 @@ tasks.matching { it.name == "runServer" }.configureEach {
         jvmArgs "-Dhyperion.worldgen.probe=true",
                 "-Dhyperion.worldgen.probe.arm=${worldgenProbeArm}"
         if (project.hasProperty("worldgenProbeBaseline")) {
-            jvmArgs "-Dhyperion.worldgen.probe.baseline=true"
+            dependsOn worldgenProbeBaselineSourceSet.classesTaskName
+            classpath worldgenProbeBaselineSourceSet.output
         }
     }
 }

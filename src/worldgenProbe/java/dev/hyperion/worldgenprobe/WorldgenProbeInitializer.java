@@ -11,9 +11,8 @@ public final class WorldgenProbeInitializer implements DedicatedServerModInitial
     @Override
     public void onInitializeServer() {
         if (Boolean.getBoolean("hyperion.worldgen.probe")) {
-            LOGGER.info("Hyperion worldgen probe arm={}, baseline={}",
-                    System.getProperty("hyperion.worldgen.probe.arm", "unknown"),
-                    Boolean.getBoolean("hyperion.worldgen.probe.baseline"));
+            String arm = System.getProperty("hyperion.worldgen.probe.arm", "unknown");
+            LOGGER.info("Hyperion worldgen probe arm={}, baseline={}", arm, arm.equals("baseline"));
         }
     }
 }

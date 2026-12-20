@@ -118,7 +118,7 @@ public final class WorldgenProbe {
             List<String> lines = new ArrayList<>(List.of(
                     "status=PASS",
                     "arm=" + arm,
-                    "baseline=" + Boolean.getBoolean("hyperion.worldgen.probe.baseline"),
+                    "baseline=" + arm.equals("baseline"),
                     "seed=" + SEED,
                     "chunk_status=NOISE",
                     "warmup_nanos=" + warmupNanos,

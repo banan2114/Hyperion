@@ -56,10 +56,6 @@ public class HyperionMixinPlugin implements IMixinConfigPlugin {
             return !FabricLoader.getInstance().isModLoaded("fastquit");
         }
         if (mixinClassName.startsWith("dev.hyperion.worldgen.mixin.")) {
-            // Test-only A/B control used by the dedicated-server worldgen probe.
-            if (Boolean.getBoolean("hyperion.worldgen.probe.baseline")) {
-                return false;
-            }
             if (FabricLoader.getInstance().isModLoaded("noisium")) {
                 return false;
             }

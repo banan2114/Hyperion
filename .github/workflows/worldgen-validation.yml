@@ -96,6 +96,8 @@ jobs:
         run: |
           python3 - <<'PY'
           from pathlib import Path
+          import base64
+          import json
 
           def load(arm):
               lines = Path(f"artifact/worldgen/{arm}.txt").read_text().splitlines()
@@ -153,14 +155,16 @@ jobs:
           ]
           Path("artifact/worldgen/parity.txt").write_text("\n".join(lines) + "\n")
           print("\n".join(lines))
-          for line in lines:
-              print("::notice::WORLDGEN_PARITY:" + line)
+          evidence = {"parity": lines, "arms": {}}
           for arm, values, chunks in (("baseline", baseline_values, baseline), ("optimized", optimized_values, optimized)):
-              for key in ("warmup_nanos", "generation_wall_nanos", "generation_request_nanos_sum",
-                          "pre_recalc_counter_mismatches", "pre_recalc_tracking_mismatches"):
-                  print(f"::notice::WORLDGEN_TIMING:{arm}:{key}:{values[key]}")
-              for key, chunk in chunks.items():
-                  print(f"::notice::WORLDGEN_CHUNK_TIMING:{arm}:{key}:{chunk['nanos']}")
+              evidence["arms"][arm] = {
+                  "timings": {key: values[key] for key in (
+                      "warmup_nanos", "generation_wall_nanos", "generation_request_nanos_sum",
+                      "pre_recalc_counter_mismatches", "pre_recalc_tracking_mismatches")},
+                  "chunk_nanos": {key: chunk["nanos"] for key, chunk in chunks.items()},
+              }
+          encoded = base64.b64encode(json.dumps(evidence, sort_keys=True).encode()).decode()
+          print("::notice::WORLDGEN_RESULTS_B64:" + encoded)
           PY
 
       - name: Upload worldgen validation evidence
