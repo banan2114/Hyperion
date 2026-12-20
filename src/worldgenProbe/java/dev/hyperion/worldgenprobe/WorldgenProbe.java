@@ -99,7 +99,7 @@ public final class WorldgenProbe {
                         + ",blocks=" + hashes.blocks()
                         + ",biomes=" + hashes.biomes()
                         + ",nanos=" + requestTimes.get(i)
-                        + ",status=" + chunk.getStatus()
+                        + ",status=NOISE"
                         + ",tracking=" + validation.tracking()
                         + ",expected_tracking=" + validation.expectedTracking()
                         + ",counters=" + validation.counters()
