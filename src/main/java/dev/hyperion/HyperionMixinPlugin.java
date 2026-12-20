@@ -64,6 +64,22 @@ public class HyperionMixinPlugin implements IMixinConfigPlugin {
                         .info("HYPERION_WORLDGEN_MATERIAL_FAST_PATH_DISABLED");
                 return false;
             }
+            if (mixinClassName.endsWith("PerlinNoiseApproximationMixin")) {
+                boolean probe = Boolean.getBoolean("hyperion.worldgen.probe");
+                boolean enabled = Boolean.getBoolean("hyperion.worldgen.approximatePerlin");
+                boolean disabled = probe && Boolean.getBoolean("hyperion.worldgen.probe.disablePerlinApproximation");
+                if (!enabled || disabled) {
+                    if (probe) {
+                        org.slf4j.LoggerFactory.getLogger(HyperionMixinPlugin.class)
+                                .info("HYPERION_WORLDGEN_PERLIN_APPROXIMATION_DISABLED");
+                    }
+                    return false;
+                }
+                if (probe) {
+                    org.slf4j.LoggerFactory.getLogger(HyperionMixinPlugin.class)
+                            .info("HYPERION_WORLDGEN_PERLIN_APPROXIMATION_ENABLED");
+                }
+            }
             if (FabricLoader.getInstance().isModLoaded("noisium")) {
                 return false;
             }

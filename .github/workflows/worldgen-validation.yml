@@ -14,7 +14,12 @@ on:
         default: false
         type: boolean
       reverse_ab:
-        description: Run the optimized interpolation arm before the off arm
+        description: Run the optimized or approximation arm before the off arm
+        required: false
+        default: false
+        type: boolean
+      approximation_ab:
+        description: Run only the opt-in Perlin approximation A/B
         required: false
         default: false
         type: boolean
@@ -43,7 +48,7 @@ jobs:
           gradle-version: '8.10'
 
       - name: Run fixed-seed baseline, material-off, and optimized probes
-        if: github.event_name != 'workflow_dispatch' || inputs.profile_only == false
+        if: github.event_name != 'workflow_dispatch' || inputs.approximation_ab == true || inputs.profile_only == false
         run: |
           set +e
           mkdir -p artifact/worldgen
@@ -100,6 +105,24 @@ jobs:
             return 0
           }
 
+          if [ "${{ inputs.approximation_ab }}" = "true" ]; then
+            if [ "${{ inputs.reverse_ab }}" = "true" ]; then
+              run_arm approximation_on -PworldgenProbeApproximatePerlin
+              approximation_on_status=$?
+              run_arm approximation_off -PworldgenProbeApproximatePerlin -PworldgenProbeNoPerlinApproximation
+              approximation_off_status=$?
+            else
+              run_arm approximation_off -PworldgenProbeApproximatePerlin -PworldgenProbeNoPerlinApproximation
+              approximation_off_status=$?
+              run_arm approximation_on -PworldgenProbeApproximatePerlin
+              approximation_on_status=$?
+            fi
+            if [ "$approximation_off_status" -ne 0 ] || [ "$approximation_on_status" -ne 0 ]; then
+              echo "Perlin approximation A/B failed: off=${approximation_off_status}, on=${approximation_on_status}"
+              exit 1
+            fi
+            exit 0
+          fi
           run_arm baseline -PworldgenProbeBaseline
           baseline_status=$?
           run_arm material_off -PworldgenProbeNoMaterial
@@ -121,7 +144,7 @@ jobs:
           fi
 
       - name: Compare generated worlds and record raw timings
-        if: github.event_name != 'workflow_dispatch' || inputs.profile_only == false
+        if: github.event_name != 'workflow_dispatch' || (inputs.profile_only == false && inputs.approximation_ab == false)
         run: |
           python3 - <<'PY'
           from pathlib import Path
@@ -227,7 +250,7 @@ jobs:
           PY
 
       - name: Compare material fast path on/off
-        if: github.event_name != 'workflow_dispatch' || inputs.profile_only == false
+        if: github.event_name != 'workflow_dispatch' || (inputs.profile_only == false && inputs.approximation_ab == false)
         run: |
           python3 - <<'PY'
           from pathlib import Path
@@ -328,7 +351,7 @@ jobs:
           PY
 
       - name: Compare indexed interpolation callbacks
-        if: github.event_name != 'workflow_dispatch' || inputs.profile_only == false
+        if: github.event_name != 'workflow_dispatch' || (inputs.profile_only == false && inputs.approximation_ab == false)
         run: |
           python3 - <<'PY'
           from pathlib import Path
@@ -421,8 +444,12 @@ jobs:
           print("::notice::WORLDGEN_INTERPOLATION_AB_B64:" + encoded)
           PY
 
+      - name: Compare Perlin approximation quality and timings
+        if: github.event_name == 'workflow_dispatch' && inputs.approximation_ab == true
+        run: python3 .github/scripts/worldgen_approximation_ab.py artifact/worldgen
+
       - name: Run optional worldgen profile
-        if: github.event_name == 'workflow_dispatch' && inputs.profile == true
+        if: github.event_name == 'workflow_dispatch' && inputs.profile == true && inputs.approximation_ab == false
         run: |
           set -e
           mkdir -p artifact/worldgen
