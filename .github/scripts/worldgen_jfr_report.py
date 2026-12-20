@@ -64,7 +64,7 @@ def event_thread(event):
     values = event.get("values") or {}
     thread = values.get("sampledThread") or values.get("eventThread") or {}
     if isinstance(thread, dict):
-        return str(thread.get("name") or "unknown")
+        return str(thread.get("javaName") or thread.get("name") or thread.get("osName") or "unknown")
     return str(thread or "unknown")
 
 
