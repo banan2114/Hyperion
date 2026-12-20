@@ -247,13 +247,15 @@ jobs:
           if [ -f "$run_dir/worldgen-profile-report.txt" ]; then
             cp "$run_dir/worldgen-profile-report.txt" artifact/worldgen/profile-report.txt
             cat "$run_dir/worldgen-profile-report.txt"
-            python3 - <<'PY'
-            from pathlib import Path
-            import base64
-            payload = Path("artifact/worldgen/profile-report.txt").read_bytes()
-            print("::notice::WORLDGEN_PROFILE_B64:" + base64.b64encode(payload).decode())
-            PY
           fi
+          python3 - <<'PY'
+          from pathlib import Path
+          import base64
+          profile = Path("artifact/worldgen/profile-report.txt")
+          if profile.is_file():
+              payload = profile.read_bytes()
+              print("::notice::WORLDGEN_PROFILE_B64:" + base64.b64encode(payload).decode())
+          PY
           if [ "$status" -ne 0 ]; then
             printf '::error::Worldgen profile Gradle exit status: %s\\n' "$status"
             exit "$status"
