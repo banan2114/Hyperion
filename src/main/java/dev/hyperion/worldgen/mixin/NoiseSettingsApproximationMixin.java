@@ -8,8 +8,9 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /**
- * Opt-in coarse noise grid. Larger cells reduce density samples while the
- * existing NoiseChunk interpolators smooth the result between sample points.
+ * Opt-in coarse horizontal noise grid. Larger horizontal cells reduce density
+ * samples while the existing NoiseChunk interpolators smooth the result between
+ * sample points. Vertical sampling stays unchanged to limit terrain detail loss.
  */
 @Mixin(NoiseSettings.class)
 public abstract class NoiseSettingsApproximationMixin {

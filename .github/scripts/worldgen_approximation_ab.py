@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare an opt-in worldgen approximation without requiring vanilla parity."""
+"""Compare opt-in horizontal noise-grid approximation without vanilla parity."""
 
 import base64
 import json
@@ -116,7 +116,7 @@ def main():
         "NOISE_GRID_APPROXIMATION_AB=PASS",
         f"chunks_compared={len(off)}",
         f"seed={off_values['seed']}",
-        "approximation=DOUBLE_NOISE_CELL_SIZE",
+        "approximation=DOUBLE_NOISE_CELL_WIDTH",
         "parity_model=APPROXIMATION_NOT_VANILLA_EXACT",
         f"block_hash_mismatch_chunks={block_mismatches}",
         f"biome_hash_mismatch_chunks={biome_mismatches}",
