@@ -37,7 +37,7 @@ jobs:
         with:
           gradle-version: '8.10'
 
-      - name: Run fixed-seed baseline and optimized probes
+      - name: Run fixed-seed baseline, material-off, and optimized probes
         if: github.event_name != 'workflow_dispatch' || inputs.profile_only == false
         run: |
           set +e

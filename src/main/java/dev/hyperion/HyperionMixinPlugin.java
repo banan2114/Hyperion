@@ -60,7 +60,8 @@ public class HyperionMixinPlugin implements IMixinConfigPlugin {
             if (mixinClassName.endsWith("MaterialRuleListMixin")
                     && Boolean.getBoolean("hyperion.worldgen.probe")
                     && Boolean.getBoolean("hyperion.worldgen.probe.disableMaterialFastPath")) {
-                Hyperion.LOGGER.info("HYPERION_WORLDGEN_MATERIAL_FAST_PATH_DISABLED");
+                org.slf4j.LoggerFactory.getLogger(HyperionMixinPlugin.class)
+                        .info("HYPERION_WORLDGEN_MATERIAL_FAST_PATH_DISABLED");
                 return false;
             }
             if (FabricLoader.getInstance().isModLoaded("noisium")) {
