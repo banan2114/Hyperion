@@ -97,6 +97,14 @@ def runtimeSmokeSourceSet = sourceSets.create("runtimeSmoke") {
     runtimeClasspath += sourceSets.main.runtimeClasspath + sourceSets.main.output
 }
 
+// Dedicated-server worldgen validation is also test-only. Each arm gets a
+// separate run directory so fixed-seed reports can be compared directly.
+def worldgenProbeSourceSet = sourceSets.create("worldgenProbe") {
+    compileClasspath += sourceSets.main.compileClasspath + sourceSets.main.output
+    runtimeClasspath += sourceSets.main.runtimeClasspath + sourceSets.main.output
+}
+def worldgenProbeArm = project.findProperty("worldgenProbeArm") ?: "optimized"
+
 loom {
     runs {
         named("client") {
@@ -105,7 +113,9 @@ loom {
             }
         }
         named("server") {
-            runDir("build/run/dedicated-server")
+            runDir(project.hasProperty("worldgenProbe")
+                    ? "build/run/worldgen-probe-${worldgenProbeArm}"
+                    : "build/run/dedicated-server")
         }
     }
 }
@@ -118,14 +128,25 @@ tasks.matching { it.name == "runClient" }.configureEach {
     }
 }
 
-// The dedicated-server smoke run deliberately excludes the client-only
-// Sodium artifact so the optional-dependency path is exercised for real.
+// Dedicated-server validation deliberately excludes the client-only Sodium
+// artifact so the optional-dependency path is exercised for real.
 tasks.matching { it.name == "runServer" }.configureEach {
-    if (project.hasProperty("runtimeSmoke")) {
+    if (project.hasProperty("runtimeSmoke") || project.hasProperty("worldgenProbe")) {
         args "nogui"
-        jvmArgs "-Dhyperion.runtime.smoke=true"
         classpath = classpath.filter { file ->
             !file.name.toLowerCase().contains("sodium")
+        }
+    }
+    if (project.hasProperty("runtimeSmoke")) {
+        jvmArgs "-Dhyperion.runtime.smoke=true"
+    }
+    if (project.hasProperty("worldgenProbe")) {
+        dependsOn worldgenProbeSourceSet.classesTaskName
+        classpath worldgenProbeSourceSet.output
+        jvmArgs "-Dhyperion.worldgen.probe=true",
+                "-Dhyperion.worldgen.probe.arm=${worldgenProbeArm}"
+        if (project.hasProperty("worldgenProbeBaseline")) {
+            jvmArgs "-Dhyperion.worldgen.probe.baseline=true"
         }
     }
 }

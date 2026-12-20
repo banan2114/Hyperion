@@ -1,0 +1,146 @@
+name: Worldgen validation
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - arena/b052adb5-hyperion
+
+jobs:
+  worldgen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10'
+
+      - name: Run fixed-seed baseline and optimized probes
+        run: |
+          set +e
+          mkdir -p artifact/worldgen
+          run_arm() {
+            arm="$1"
+            shift
+            run_dir="build/run/worldgen-probe-${arm}"
+            mkdir -p "$run_dir/config"
+            printf 'eula=true\n' > "$run_dir/eula.txt"
+            cat > "$run_dir/server.properties" <<'PROPERTIES'
+          level-name=world
+          level-seed=123456789
+          online-mode=false
+          spawn-protection=0
+          sync-chunk-writes=false
+          enable-query=false
+          enable-rcon=false
+          PROPERTIES
+            printf 'mixin.chunk.no_locking=true\nmixin.util.block_tracking=true\n' > "$run_dir/config/lithium.properties"
+            timeout --signal=INT --kill-after=30s 360s \
+              gradle runServer -PworldgenProbe -PworldgenProbeArm="$arm" "$@" \
+              --no-daemon --console=plain > "/tmp/hyperion-worldgen-${arm}.log" 2>&1
+            status=$?
+            tail -250 "/tmp/hyperion-worldgen-${arm}.log"
+            echo "Worldgen probe ${arm} Gradle exit status: ${status}"
+            if [ -f "$run_dir/worldgen-probe-report.txt" ]; then
+              cp "$run_dir/worldgen-probe-report.txt" "artifact/worldgen/${arm}.txt"
+              cat "artifact/worldgen/${arm}.txt"
+            fi
+            cp "/tmp/hyperion-worldgen-${arm}.log" "artifact/worldgen/${arm}.log"
+            if ! grep -q '^status=PASS$' "artifact/worldgen/${arm}.txt" 2>/dev/null; then
+              echo "Worldgen probe ${arm} did not pass"
+              return 1
+            fi
+            if grep -Eq 'InvalidMixinException|Mixin apply failed|Failed to apply mixin|Exception in thread "Server thread"|NoClassDefFoundError|ClassNotFoundException' "/tmp/hyperion-worldgen-${arm}.log"; then
+              echo "Worldgen probe ${arm} reported a runtime or mixin failure"
+              return 1
+            fi
+            if [ "$status" -ne 0 ]; then
+              return "$status"
+            fi
+            return 0
+          }
+
+          run_arm baseline -PworldgenProbeBaseline
+          baseline_status=$?
+          if [ "$baseline_status" -ne 0 ]; then
+            exit "$baseline_status"
+          fi
+          run_arm optimized
+          optimized_status=$?
+          if [ "$optimized_status" -ne 0 ]; then
+            exit "$optimized_status"
+          fi
+
+      - name: Compare generated worlds and record raw timings
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          def load(arm):
+              lines = Path(f"artifact/worldgen/{arm}.txt").read_text().splitlines()
+              assert "status=PASS" in lines, arm
+              values = dict(line.split("=", 1) for line in lines if "=" in line and not line.startswith("chunk."))
+              chunks = {}
+              for line in lines:
+                  if not line.startswith("chunk."):
+                      continue
+                  key, rest = line.split("=", 1)
+                  fields = rest.split(",")
+                  assert len(fields) >= 5, line
+                  chunks[key] = {
+                      "coord": fields[0] + "," + fields[1],
+                      "blocks": fields[2].split("=", 1)[1],
+                      "biomes": fields[3].split("=", 1)[1],
+                      "nanos": fields[4].split("=", 1)[1],
+                  }
+              assert chunks, arm
+              assert int(values["counter_checks"]) > 0, arm
+              assert int(values["lithium_checks"]) > 0, arm
+              assert int(values["tracking_sections"]) > 0, arm
+              return values, chunks
+
+          baseline_values, baseline = load("baseline")
+          optimized_values, optimized = load("optimized")
+          assert baseline.keys() == optimized.keys(), "chunk sets differ"
+          for key in baseline:
+              assert baseline[key]["coord"] == optimized[key]["coord"], key
+              assert baseline[key]["blocks"] == optimized[key]["blocks"], f"block mismatch: {key}"
+              assert baseline[key]["biomes"] == optimized[key]["biomes"], f"biome mismatch: {key}"
+
+          lines = [
+              "PARITY=PASS",
+              f"chunks_compared={len(baseline)}",
+              "timing_comparison=NOT_EVALUATED",
+              f"baseline_generation_wall_nanos={baseline_values['generation_wall_nanos']}",
+              f"optimized_generation_wall_nanos={optimized_values['generation_wall_nanos']}",
+              f"baseline_generation_request_nanos_sum={baseline_values['generation_request_nanos_sum']}",
+              f"optimized_generation_request_nanos_sum={optimized_values['generation_request_nanos_sum']}",
+          ]
+          Path("artifact/worldgen/parity.txt").write_text("\n".join(lines) + "\n")
+          print("\n".join(lines))
+          PY
+
+      - name: Upload worldgen validation evidence
+        if: always()
+        run: |
+          tar -cf artifact/worldgen-validation.tar -C artifact worldgen
+          find artifact/worldgen -maxdepth 1 -type f -printf '%f %s bytes\n'
+
+      - name: Publish worldgen validation artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: hyperion-worldgen-validation
+          path: artifact/worldgen-validation.tar
+          if-no-files-found: error
