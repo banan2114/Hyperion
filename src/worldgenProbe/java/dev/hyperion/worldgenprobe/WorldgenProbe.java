@@ -171,7 +171,6 @@ public final class WorldgenProbe {
                     "status=PASS",
                     "arbitrary_list_fallback=PASS",
                     "arm=" + arm,
-                    "material_traversal=" + System.getProperty("hyperion.worldgen.probe.materialTraversal", "array"),
                     "baseline=" + baselineArm,
                     "noisium_loaded=" + noisiumLoaded,
                     "seed=" + SEED,

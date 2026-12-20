@@ -99,12 +99,10 @@ jobs:
           baseline_status=$?
           run_arm material_off -PworldgenProbeNoMaterial
           material_off_status=$?
-          run_arm material_indexed -PworldgenProbeIndexedMaterial
-          material_indexed_status=$?
           run_arm optimized
           optimized_status=$?
-          if [ "$baseline_status" -ne 0 ] || [ "$material_off_status" -ne 0 ] || [ "$material_indexed_status" -ne 0 ] || [ "$optimized_status" -ne 0 ]; then
-            echo "Worldgen A/B failed: baseline=${baseline_status}, material_off=${material_off_status}, material_indexed=${material_indexed_status}, optimized=${optimized_status}"
+          if [ "$baseline_status" -ne 0 ] || [ "$material_off_status" -ne 0 ] || [ "$optimized_status" -ne 0 ]; then
+            echo "Worldgen A/B failed: baseline=${baseline_status}, material_off=${material_off_status}, optimized=${optimized_status}"
             exit 1
           fi
 
@@ -257,8 +255,9 @@ jobs:
 
           off_values, off = load("material_off")
           optimized_values, optimized = load("optimized")
-          for key in sorted(optimized_values):
-              if key.startswith("traversal_"):
+          for key in ("traversal_indexed_nanos", "traversal_iterator_nanos",
+                      "traversal_indexed_over_iterator"):
+              if key in optimized_values:
                   print("::notice::WORLDGEN_" + key.upper() + "=" + optimized_values[key])
           assert off.keys() == optimized.keys(), "chunk sets differ"
           for key in off:
@@ -312,102 +311,6 @@ jobs:
           }
           encoded = base64.b64encode(json.dumps(evidence, sort_keys=True).encode()).decode()
           print("::notice::WORLDGEN_MATERIAL_AB_B64:" + encoded)
-          PY
-
-      - name: Compare cached array and indexed material traversal
-        if: github.event_name != 'workflow_dispatch' || inputs.profile_only == false
-        run: |
-          python3 - <<'PY'
-          from pathlib import Path
-          import base64
-          import json
-          import statistics
-
-          def load(arm, expected_traversal):
-              lines = Path(f"artifact/worldgen/{arm}.txt").read_text().splitlines()
-              assert "status=PASS" in lines, arm
-              values = dict(line.split("=", 1) for line in lines if "=" in line and not line.startswith("chunk."))
-              chunks = {}
-              for line in lines:
-                  if not line.startswith("chunk."):
-                      continue
-                  key, rest = line.split("=", 1)
-                  fields = rest.split(",")
-                  named = dict(field.split("=", 1) for field in fields[1:])
-                  chunks[key] = {
-                      "blocks": named["blocks"],
-                      "biomes": named["biomes"],
-                      "generation_nanos": named["generation_nanos"],
-                      "tracking": named["tracking"],
-                      "expected_tracking": named["expected_tracking"],
-                      "counters": named["counters"],
-                      "expected_counters": named["expected_counters"],
-                      "expected_recalc_counters": named["expected_recalc_counters"],
-                  }
-              assert chunks, arm
-              assert values["material_traversal"] == expected_traversal, (arm, values.get("material_traversal"))
-              assert values["pre_recalc_counter_mismatches"] == "0", arm
-              assert values["pre_recalc_tracking_mismatches"] == "0", arm
-              return values, chunks
-
-          indexed_values, indexed = load("material_indexed", "indexed")
-          array_values, array = load("optimized", "array")
-          assert indexed.keys() == array.keys(), "chunk sets differ"
-          for key in sorted(array):
-              for field in ("blocks", "biomes", "tracking", "expected_tracking",
-                            "counters", "expected_counters", "expected_recalc_counters"):
-                  assert indexed[key][field] == array[key][field], (key, field)
-              assert int(indexed[key]["generation_nanos"]) > 0, key
-              assert int(array[key]["generation_nanos"]) > 0, key
-
-          marker = "HYPERION_WORLDGEN_MATERIAL_FAST_PATH_DISABLED"
-          indexed_log = Path("artifact/worldgen/material_indexed.log").read_text()
-          array_log = Path("artifact/worldgen/optimized.log").read_text()
-          assert marker not in indexed_log and marker not in array_log, "material fast path was disabled"
-          assert "HYPERION_WORLDGEN_MATERIAL_TRAVERSAL=indexed" in indexed_log, "indexed arm did not select indexed traversal"
-          assert "HYPERION_WORLDGEN_MATERIAL_TRAVERSAL=array" in array_log, "optimized arm did not select array traversal"
-
-          indexed_times = [int(indexed[key]["generation_nanos"]) for key in indexed]
-          array_times = [int(array[key]["generation_nanos"]) for key in array]
-          paired = [array_time / indexed_time for indexed_time, array_time in zip(indexed_times, array_times)]
-          indexed_total = sum(indexed_times)
-          array_total = sum(array_times)
-          assert int(indexed_values["generation_time_sum_nanos"]) == indexed_total
-          assert int(array_values["generation_time_sum_nanos"]) == array_total
-          lines = [
-              "MATERIAL_ARRAY_INDEXED_PARITY=PASS",
-              f"chunks_compared={len(array)}",
-              "timing_comparison=GENERATION_ONLY_CORE_METHODS",
-              "request_timing_comparison=DESCRIPTIVE_ONLY",
-              f"indexed_generation_time_sum_nanos={indexed_total}",
-              f"array_generation_time_sum_nanos={array_total}",
-              f"total_array_over_indexed={array_total / indexed_total:.9f}",
-              f"paired_mean_array_over_indexed={statistics.mean(paired):.9f}",
-              f"paired_median_array_over_indexed={statistics.median(paired):.9f}",
-              f"paired_wins={sum(value < 1 for value in paired)}",
-              f"paired_losses={sum(value > 1 for value in paired)}",
-          ]
-          Path("artifact/worldgen/material-array-ab.txt").write_text("\n".join(lines) + "\n")
-          print("\n".join(lines))
-          evidence = {
-              "parity": lines,
-              "arms": {
-                  "indexed": {"timings": {key: indexed_values[key] for key in (
-                      "generation_time_sum_nanos", "biome_generation_time_sum_nanos",
-                      "noise_generation_time_sum_nanos")}},
-                  "array": {"timings": {key: array_values[key] for key in (
-                      "generation_time_sum_nanos", "biome_generation_time_sum_nanos",
-                      "noise_generation_time_sum_nanos")}},
-              },
-              "paired": {
-                  "mean": statistics.mean(paired),
-                  "median": statistics.median(paired),
-                  "wins": sum(value < 1 for value in paired),
-                  "losses": sum(value > 1 for value in paired),
-              },
-          }
-          encoded = base64.b64encode(json.dumps(evidence, sort_keys=True).encode()).decode()
-          print("::notice::WORLDGEN_ARRAY_AB_B64:" + encoded)
           PY
 
       - name: Run optional worldgen profile

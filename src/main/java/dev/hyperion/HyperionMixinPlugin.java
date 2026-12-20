@@ -56,29 +56,16 @@ public class HyperionMixinPlugin implements IMixinConfigPlugin {
             return !FabricLoader.getInstance().isModLoaded("fastquit");
         }
         if (mixinClassName.startsWith("dev.hyperion.worldgen.mixin.")) {
-            if (FabricLoader.getInstance().isModLoaded("noisium")) {
+            // Probe-only switch for isolated material fast-path A/B; never set in production.
+            if (mixinClassName.endsWith("MaterialRuleListMixin")
+                    && Boolean.getBoolean("hyperion.worldgen.probe")
+                    && Boolean.getBoolean("hyperion.worldgen.probe.disableMaterialFastPath")) {
+                org.slf4j.LoggerFactory.getLogger(HyperionMixinPlugin.class)
+                        .info("HYPERION_WORLDGEN_MATERIAL_FAST_PATH_DISABLED");
                 return false;
             }
-            boolean indexedMaterialMixin = mixinClassName.endsWith("MaterialRuleListMixin");
-            boolean arrayMaterialMixin = mixinClassName.endsWith("MaterialRuleArrayListMixin");
-            if (indexedMaterialMixin || arrayMaterialMixin) {
-                // Probe-only switches for isolated material fast-path A/B;
-                // production always uses the array variant.
-                if (Boolean.getBoolean("hyperion.worldgen.probe")
-                        && Boolean.getBoolean("hyperion.worldgen.probe.disableMaterialFastPath")) {
-                    org.slf4j.LoggerFactory.getLogger(HyperionMixinPlugin.class)
-                            .info("HYPERION_WORLDGEN_MATERIAL_FAST_PATH_DISABLED");
-                    return false;
-                }
-                boolean useArray = !Boolean.getBoolean("hyperion.worldgen.probe")
-                        || !"indexed".equals(System.getProperty("hyperion.worldgen.probe.materialTraversal"));
-                if (useArray != arrayMaterialMixin) {
-                    return false;
-                }
-                if (Boolean.getBoolean("hyperion.worldgen.probe")) {
-                    org.slf4j.LoggerFactory.getLogger(HyperionMixinPlugin.class)
-                            .info("HYPERION_WORLDGEN_MATERIAL_TRAVERSAL=" + (useArray ? "array" : "indexed"));
-                }
+            if (FabricLoader.getInstance().isModLoaded("noisium")) {
+                return false;
             }
             // Lithium is part of this mod, not an optional external mod. Use
             // the variant which preserves both vanilla counters and Lithium's

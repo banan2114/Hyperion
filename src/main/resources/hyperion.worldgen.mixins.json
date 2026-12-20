@@ -7,7 +7,6 @@
     "LevelChunkSectionCountsAccessor",
     "LevelChunkSectionMixin",
     "MaterialRuleListMixin",
-    "MaterialRuleArrayListMixin",
     "NoiseBasedChunkGeneratorMixin",
     "LithiumNoiseBasedChunkGeneratorMixin"
   ],
