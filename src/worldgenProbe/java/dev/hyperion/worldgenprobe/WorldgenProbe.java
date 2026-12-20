@@ -33,10 +33,10 @@ import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.List;
 
-/** Fixed-seed, server-thread validation for the experimental worldgen path. */
+/** Reproducible, server-thread validation for the experimental worldgen path. */
 public final class WorldgenProbe {
     private static final Logger LOGGER = LoggerFactory.getLogger("HyperionWorldgenProbe");
-    private static final long SEED = 123456789L;
+    private static final long SEED = Long.getLong("hyperion.worldgen.probe.seed", 123456789L);
     private static final int[][] COORDS = createCoords();
 
     private static int[][] createCoords() {
@@ -257,7 +257,7 @@ public final class WorldgenProbe {
                         BlockState state = section.getBlockState(x, y, z);
                         updateInt(blocks, Block.BLOCK_STATE_REGISTRY.getId(state));
                         if (!state.isAir()) {
-                            surfaceHeights[x + z * 16] = sectionIndex * 16 + y;
+                            surfaceHeights[x + z * 16] = level.getSectionYFromSectionIndex(sectionIndex) * 16 + y;
                         }
                     }
                 }

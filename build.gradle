@@ -98,7 +98,7 @@ def runtimeSmokeSourceSet = sourceSets.create("runtimeSmoke") {
 }
 
 // Dedicated-server worldgen validation is also test-only. Each arm gets a
-// separate run directory so fixed-seed reports can be compared directly.
+// separate run directory so same-seed reports can be compared directly.
 def worldgenProbeSourceSet = sourceSets.create("worldgenProbe") {
     compileClasspath += sourceSets.main.compileClasspath + sourceSets.main.output
     runtimeClasspath += sourceSets.main.runtimeClasspath + sourceSets.main.output
@@ -153,6 +153,9 @@ tasks.matching { it.name == "runServer" }.configureEach {
         classpath worldgenProbeSourceSet.output
         jvmArgs "-Dhyperion.worldgen.probe=true",
                 "-Dhyperion.worldgen.probe.arm=${worldgenProbeArm}"
+        if (project.hasProperty("worldgenProbeSeed")) {
+            jvmArgs "-Dhyperion.worldgen.probe.seed=${worldgenProbeSeed}"
+        }
         if (project.hasProperty("worldgenProbeNoMaterial")) {
             jvmArgs "-Dhyperion.worldgen.probe.disableMaterialFastPath=true"
         }

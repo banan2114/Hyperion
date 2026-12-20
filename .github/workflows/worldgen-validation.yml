@@ -23,6 +23,11 @@ on:
         required: false
         default: false
         type: boolean
+      seed:
+        description: Reproducible world seed for A/B; use different values for independent measurements
+        required: false
+        default: "123456789"
+        type: string
   push:
     branches:
       - main
@@ -47,20 +52,28 @@ jobs:
         with:
           gradle-version: '8.10'
 
-      - name: Run fixed-seed baseline, material-off, and optimized probes
+      - name: Run seeded baseline, material-off, and optimized probes
         if: github.event_name != 'workflow_dispatch' || inputs.approximation_ab == true || inputs.profile_only == false
         run: |
           set +e
           mkdir -p artifact/worldgen
+          probe_seed="${{ inputs.seed }}"
+          if [ -z "$probe_seed" ]; then
+            probe_seed=123456789
+          fi
+          if ! [[ "$probe_seed" =~ ^-?[0-9]+$ ]]; then
+            echo "Worldgen probe seed must be a signed decimal integer"
+            exit 1
+          fi
           run_arm() {
             arm="$1"
             shift
             run_dir="build/run/worldgen-probe-${arm}"
             mkdir -p "$run_dir/config"
             printf 'eula=true\n' > "$run_dir/eula.txt"
-            cat > "$run_dir/server.properties" <<'PROPERTIES'
+            cat > "$run_dir/server.properties" <<PROPERTIES
           level-name=world
-          level-seed=123456789
+          level-seed=${probe_seed}
           online-mode=false
           spawn-protection=0
           sync-chunk-writes=false
@@ -69,7 +82,7 @@ jobs:
           PROPERTIES
             printf 'mixin.chunk.no_locking=true\nmixin.util.block_tracking=true\n' > "$run_dir/config/lithium.properties"
             timeout --signal=INT --kill-after=30s 360s \
-              gradle runServer -PworldgenProbe -PworldgenProbeArm="$arm" "$@" \
+              gradle runServer -PworldgenProbe -PworldgenProbeArm="$arm" -PworldgenProbeSeed="$probe_seed" "$@" \
               --no-daemon --console=plain > "/tmp/hyperion-worldgen-${arm}.log" 2>&1
             status=$?
             tail -250 "/tmp/hyperion-worldgen-${arm}.log"
