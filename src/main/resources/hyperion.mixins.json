@@ -30,7 +30,6 @@
     "minecraft.MixinWindow",
     "minecraft.MixinWindowUpscaling",
     "minecraft.TextureAtlasAccessor",
-    "profiler.ClientPacketListenerProfilerMixin",
     "profiler.MinecraftProfilerMixin",
     "sodium.MixinChunkBuildOutput",
     "sodium.MixinChunkBuilder",
