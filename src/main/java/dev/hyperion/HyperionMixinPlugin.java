@@ -67,6 +67,18 @@ public class HyperionMixinPlugin implements IMixinConfigPlugin {
             if (FabricLoader.getInstance().isModLoaded("noisium")) {
                 return false;
             }
+            if (mixinClassName.endsWith("NoiseChunkInterpolationMixin")) {
+                boolean probe = Boolean.getBoolean("hyperion.worldgen.probe");
+                if (probe && Boolean.getBoolean("hyperion.worldgen.probe.disableInterpolationFastPath")) {
+                    org.slf4j.LoggerFactory.getLogger(HyperionMixinPlugin.class)
+                            .info("HYPERION_WORLDGEN_INTERPOLATION_FAST_PATH_DISABLED");
+                    return false;
+                }
+                if (probe) {
+                    org.slf4j.LoggerFactory.getLogger(HyperionMixinPlugin.class)
+                            .info("HYPERION_WORLDGEN_INTERPOLATION_FAST_PATH_ENABLED");
+                }
+            }
             // Lithium is part of this mod, not an optional external mod. Use
             // the variant which preserves both vanilla counters and Lithium's
             // block-tracking hooks deterministically.
