@@ -225,6 +225,9 @@ jobs:
           PY
           status=$?
           cat /tmp/hyperion-verify.log
+          grep 'JUnit XML OK' /tmp/hyperion-verify.log | while IFS= read -r line; do
+            printf '::notice::%s\n' "$line"
+          done
           if [ $status -ne 0 ]; then
             echo "::error::Packaged verification failed with status $status"
             grep -E 'AssertionError|Error|missing|experimental|JUnit|Packaged|Traceback|File "' /tmp/hyperion-verify.log | head -80 | while IFS= read -r line; do

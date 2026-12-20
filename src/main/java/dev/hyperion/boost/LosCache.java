@@ -155,35 +155,48 @@ public final class LosCache {
 
         PendingKey pendingKey = new PendingKey(generation, key);
         if (pending.add(pendingKey)) {
-            LosSnapshot snapshot = createSnapshot(level, camPos, target);
-            if (snapshot == null) {
-                // Do not turn unloaded chunks into air and cache a false LOS
-                // result. Conservatively keep the entity visible for now.
-                pending.remove(pendingKey);
-                return true;
-            }
-            WORKER.submit(() -> {
-                boolean submitted = false;
-                try {
-                    boolean visible = hasLineOfSight(snapshot);
-                    if (WORLD_GENERATION.get() != generation) {
-                        return;
-                    }
-                    Result published = new Result(visible, now, generation, snapshot.dimension(),
-                            cqx, cqy, cqz, tqx, tqy, tqz, snapshot.chunkKeys());
-                    // Publication is marshalled back to the render thread. It
-                    // re-checks world/dimension and chunk unload before touching
-                    // the cache; the worker itself has no ClientLevel reference.
-                    Minecraft.getInstance().submit(() -> publish(cache, pending, pendingKey, published));
-                    submitted = true;
-                } catch (Exception e) {
-                    Hyperion.LOGGER.debug("LOS check failed", e);
-                } finally {
-                    if (!submitted) {
-                        pending.remove(pendingKey);
-                    }
+            boolean handedOff = false;
+            try {
+                LosSnapshot snapshot = createSnapshot(level, camPos, target);
+                if (snapshot == null) {
+                    // Do not turn unloaded chunks into air and cache a false LOS
+                    // result. Conservatively keep the entity visible for now.
+                    return true;
                 }
-            });
+                WORKER.submit(() -> {
+                    boolean submitted = false;
+                    try {
+                        boolean visible = hasLineOfSight(snapshot);
+                        if (WORLD_GENERATION.get() != generation) {
+                            return;
+                        }
+                        Result published = new Result(visible, now, generation, snapshot.dimension(),
+                                cqx, cqy, cqz, tqx, tqy, tqz, snapshot.chunkKeys());
+                        // Publication is marshalled back to the render thread. It
+                        // re-checks world/dimension and chunk unload before touching
+                        // the cache; the worker itself has no ClientLevel reference.
+                        Minecraft.getInstance().submit(() -> publish(cache, pending, pendingKey, published));
+                        submitted = true;
+                    } catch (Throwable e) {
+                        Hyperion.LOGGER.debug("LOS check failed", e);
+                    } finally {
+                        if (!submitted) {
+                            pending.remove(pendingKey);
+                        }
+                    }
+                });
+                handedOff = true;
+            } catch (Throwable e) {
+                // LOS is an optimization, not a reason to break rendering. The
+                // finally block also releases a key when snapshot creation or
+                // executor submission fails before the worker takes ownership.
+                Hyperion.LOGGER.debug("LOS snapshot failed", e);
+                return true;
+            } finally {
+                if (!handedOff) {
+                    pending.remove(pendingKey);
+                }
+            }
         }
         return result == null || result.visible();
     }
@@ -202,6 +215,10 @@ public final class LosCache {
             if (cache.size() > MAX_ENTRIES) {
                 cache.clear();
             }
+        } catch (Throwable e) {
+            // publish() runs on the render thread; a failed optional LOS
+            // update must not escape into Minecraft's frame loop.
+            Hyperion.LOGGER.debug("LOS publish failed", e);
         } finally {
             pending.remove(pendingKey);
         }
