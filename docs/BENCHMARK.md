@@ -41,6 +41,11 @@ passes Hyperion's capability checks, enter:
 /hyperion benchmark
 ```
 
+The `/hyperion` root and its `benchmark`, `status`, and `cancel` subcommands are
+registered with Fabric's client command API. They therefore appear in Minecraft
+chat input suggestions and execute locally; the benchmark is not sent to the
+server.
+
 The command runs the Hyperion-enabled mode first and the Hyperion-disabled mode
 second. Each mode gets 300 warmup frames followed by 600 measured whole-frame
 intervals. `/hyperion status` shows the current stage and `/hyperion cancel`
