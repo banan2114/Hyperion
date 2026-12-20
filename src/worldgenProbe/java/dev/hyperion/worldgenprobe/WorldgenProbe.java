@@ -11,10 +11,13 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
+import net.minecraft.world.level.levelgen.NoiseChunk;
+import net.minecraft.world.level.levelgen.material.MaterialRuleList;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -77,6 +80,7 @@ public final class WorldgenProbe {
             if (!TrackedBlockStatePredicate.FULLY_INITIALIZED.get()) {
                 throw new AssertionError("Lithium block-state flags were not initialized");
             }
+            validateArbitraryListFallback();
             GenerationTimer.reset();
             ServerLevel level = server.overworld();
             if (level == null) {
@@ -160,6 +164,7 @@ public final class WorldgenProbe {
             }
             List<String> lines = new ArrayList<>(List.of(
                     "status=PASS",
+                    "arbitrary_list_fallback=PASS",
                     "arm=" + arm,
                     "baseline=" + baselineArm,
                     "noisium_loaded=" + noisiumLoaded,
@@ -199,6 +204,29 @@ public final class WorldgenProbe {
             } catch (Throwable throwable) {
                 LOGGER.warn("Could not halt the worldgen probe server cleanly", throwable);
             }
+        }
+    }
+
+    private static void validateArbitraryListFallback() {
+        List<Integer> calls = new ArrayList<>();
+        List<NoiseChunk.BlockStateFiller> rules = new ArrayList<>();
+        rules.add(context -> {
+            calls.add(0);
+            return null;
+        });
+        rules.add(context -> {
+            calls.add(1);
+            return Blocks.STONE.defaultBlockState();
+        });
+        rules.add(context -> {
+            calls.add(2);
+            return Blocks.DIRT.defaultBlockState();
+        });
+
+        BlockState result = new MaterialRuleList(rules).calculate(null);
+        if (!Blocks.STONE.defaultBlockState().equals(result) || !calls.equals(List.of(0, 1))) {
+            throw new AssertionError("Arbitrary List fallback changed first-non-null semantics: "
+                    + "result=" + result + ", calls=" + calls);
         }
     }
 
