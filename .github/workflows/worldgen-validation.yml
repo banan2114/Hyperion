@@ -98,6 +98,7 @@ jobs:
           from pathlib import Path
           import base64
           import json
+          import statistics
 
           def load(arm):
               lines = Path(f"artifact/worldgen/{arm}.txt").read_text().splitlines()
@@ -127,6 +128,9 @@ jobs:
               assert int(values["counter_checks"]) > 0, arm
               assert int(values["lithium_checks"]) > 0, arm
               assert int(values["tracking_sections"]) > 0, arm
+              expected_noisium = "true" if arm == "baseline" else "false"
+              assert values["noisium_loaded"] == expected_noisium, (arm, values["noisium_loaded"])
+              assert values["baseline"] == expected_noisium, (arm, values["baseline"])
               return values, chunks
 
           baseline_values, baseline = load("baseline")
@@ -147,12 +151,20 @@ jobs:
           lines = [
               "PARITY=PASS",
               f"chunks_compared={len(baseline)}",
-              "timing_comparison=NOT_EVALUATED",
+              "timing_comparison=DESCRIPTIVE_ONLY",
               f"baseline_generation_wall_nanos={baseline_values['generation_wall_nanos']}",
               f"optimized_generation_wall_nanos={optimized_values['generation_wall_nanos']}",
               f"baseline_generation_request_nanos_sum={baseline_values['generation_request_nanos_sum']}",
               f"optimized_generation_request_nanos_sum={optimized_values['generation_request_nanos_sum']}",
           ]
+          baseline_times = [int(chunk["nanos"]) for chunk in baseline.values()]
+          optimized_times = [int(chunk["nanos"]) for chunk in optimized.values()]
+          paired_ratios = [optimized / baseline for baseline, optimized in zip(baseline_times, optimized_times)]
+          lines.extend([
+              f"baseline_median_chunk_nanos={statistics.median(baseline_times):.3f}",
+              f"optimized_median_chunk_nanos={statistics.median(optimized_times):.3f}",
+              f"paired_median_optimized_over_baseline={statistics.median(paired_ratios):.6f}",
+          ])
           Path("artifact/worldgen/parity.txt").write_text("\n".join(lines) + "\n")
           print("\n".join(lines))
           evidence = {"parity": lines, "arms": {}}

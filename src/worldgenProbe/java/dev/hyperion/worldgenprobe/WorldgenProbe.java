@@ -34,10 +34,23 @@ import java.util.List;
 public final class WorldgenProbe {
     private static final Logger LOGGER = LoggerFactory.getLogger("HyperionWorldgenProbe");
     private static final long SEED = 123456789L;
-    private static final int[][] COORDS = {
-            {256, 256}, {257, 256}, {256, 257}, {257, 257},
-            {512, 512}, {513, 512}, {512, 513}, {513, 513}
-    };
+    private static final int[][] COORDS = createCoords();
+
+    private static int[][] createCoords() {
+        int[][] coords = new int[32][2];
+        int index = 0;
+        for (int x = 256; x < 512; x += 32) {
+            for (int z = 256; z < 768; z += 128) {
+                coords[index][0] = x;
+                coords[index][1] = z;
+                index++;
+            }
+        }
+        if (index != coords.length) {
+            throw new ExceptionInInitializerError("Invalid worldgen probe coordinate grid");
+        }
+        return coords;
+    }
     private static final String[] COUNTER_FIELDS = {
             "nonEmptyBlockCount", "tickingBlockCount", "tickingFluidCount"
     };
@@ -52,6 +65,12 @@ public final class WorldgenProbe {
         Path report = FabricLoader.getInstance().getGameDir().resolve("worldgen-probe-report.txt");
         String arm = System.getProperty("hyperion.worldgen.probe.arm", "unknown");
         try {
+            boolean baselineArm = arm.equals("baseline");
+            boolean noisiumLoaded = FabricLoader.getInstance().isModLoaded("noisium");
+            if (baselineArm != noisiumLoaded) {
+                throw new AssertionError("A/B control mismatch: baselineArm=" + baselineArm
+                        + ", noisiumLoaded=" + noisiumLoaded);
+            }
             if (!BlockStateFlags.ENABLED) {
                 throw new AssertionError("Lithium block tracking is not enabled on LevelChunkSection");
             }
@@ -118,7 +137,8 @@ public final class WorldgenProbe {
             List<String> lines = new ArrayList<>(List.of(
                     "status=PASS",
                     "arm=" + arm,
-                    "baseline=" + arm.equals("baseline"),
+                    "baseline=" + baselineArm,
+                    "noisium_loaded=" + noisiumLoaded,
                     "seed=" + SEED,
                     "chunk_status=NOISE",
                     "warmup_nanos=" + warmupNanos,
