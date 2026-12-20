@@ -17,7 +17,7 @@ import static org.lwjgl.opengl.GL15.glDeleteQueries;
  * is still awaiting the GPU, a new sample is skipped. In particular, this class
  * never calls {@code GL_QUERY_RESULT} to wait for an unfinished query.</p>
  */
-public final class FrameTimeProfiler {
+public class FrameTimeProfiler {
     private static final int FREE = 0;
     private static final int STARTED = 1;
     private static final int ENDED = 2;
