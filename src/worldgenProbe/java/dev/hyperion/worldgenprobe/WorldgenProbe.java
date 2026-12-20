@@ -1,6 +1,7 @@
 package dev.hyperion.worldgenprobe;
 
 import net.caffeinemc.mods.lithium.common.block.BlockCountingSection;
+import net.caffeinemc.mods.lithium.common.block.BlockStateFlagHolder;
 import net.caffeinemc.mods.lithium.common.block.BlockStateFlags;
 import net.caffeinemc.mods.lithium.common.block.TrackedBlockStatePredicate;
 import net.fabricmc.loader.api.FabricLoader;
@@ -269,8 +270,15 @@ public final class WorldgenProbe {
             for (int z = 0; z < 16; z++) {
                 for (int x = 0; x < 16; x++) {
                     BlockState state = section.getBlockState(x, y, z);
+                    if (!(state instanceof BlockStateFlagHolder holder)) {
+                        throw new AssertionError("Lithium block-state flags are missing");
+                    }
+                    int flags = holder.lithium$getAllFlags();
+                    if ((flags & (1 << BlockStateFlags.ANY.getIndex())) == 0) {
+                        throw new AssertionError("Lithium block-state flags were not initialized");
+                    }
                     for (TrackedBlockStatePredicate predicate : BlockStateFlags.TRACKED_FLAGS) {
-                        if (predicate != null && !result[predicate.getIndex()] && predicate.test(state)) {
+                        if (predicate != null && (flags & (1 << predicate.getIndex())) != 0) {
                             result[predicate.getIndex()] = true;
                         }
                     }

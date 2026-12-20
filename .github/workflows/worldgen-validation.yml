@@ -104,7 +104,7 @@ jobs:
           name = "net/minecraft/world/level/chunk/LevelChunkSection$1BlockCounter.class"
           section_name = "net/minecraft/world/level/chunk/LevelChunkSection.class"
           roots = [Path.home() / ".gradle" / "caches", Path(".gradle"), Path("build")]
-          found = None
+          candidates = []
           for root in roots:
               if not root.exists():
                   continue
@@ -112,12 +112,11 @@ jobs:
                   try:
                       with zipfile.ZipFile(jar) as archive:
                           if name in archive.namelist() and section_name in archive.namelist():
-                              found = (jar, archive.read(name))
-                              break
+                              candidates.append((jar, archive.read(name)))
                   except (zipfile.BadZipFile, OSError):
                       pass
-              if found:
-                  break
+          preferred = [candidate for candidate in candidates if "minecraft-merged-e2" in str(candidate[0])]
+          found = preferred[0] if preferred else (candidates[0] if candidates else None)
           if not found:
               print("::error::BlockCounter class was not found")
           else:
