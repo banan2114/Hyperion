@@ -81,6 +81,23 @@ jobs:
             printf '\n===== %s =====\n' "$class_file" >> artifact/worldgen-bytecode/javap.txt
             javap -c -p -s "$class_file" >> artifact/worldgen-bytecode/javap.txt
           done
+          python3 - <<'PY'
+          from pathlib import Path
+          import base64
+          import subprocess
+
+          summary = [Path("artifact/worldgen-bytecode/index.tsv").read_text()]
+          for class_file in sorted(Path("artifact/worldgen-bytecode/classes").rglob("*.class")):
+              if not any(name in str(class_file) for name in (
+                      "NoiseBasedChunkGenerator.class", "LevelChunkSection.class", "MaterialRuleList.class")):
+                  continue
+              summary.append(f"\n===== {class_file} =====\n")
+              summary.append(subprocess.check_output(["javap", "-p", "-s", str(class_file)], text=True))
+          encoded = base64.b64encode("".join(summary).encode()).decode()
+          for offset in range(0, len(encoded), 3000):
+              print(f"::notice::WORLDGEN_INSPECT_B64:{encoded[offset:offset + 3000]}")
+          print(f"WORLDGEN_INSPECT_CHUNKS={(len(encoded) + 2999) // 3000}")
+          PY
           tar -cf artifact/hyperion-worldgen-bytecode.tar -C artifact worldgen-bytecode
           find artifact/worldgen-bytecode -maxdepth 2 -type f -printf '%P %s bytes\n'
 
