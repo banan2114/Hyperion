@@ -84,19 +84,64 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           import base64
+          import re
           import subprocess
 
-          summary = [Path("artifact/worldgen-bytecode/index.tsv").read_text()]
-          for class_file in sorted(Path("artifact/worldgen-bytecode/classes").rglob("*.class")):
-              if not any(name in str(class_file) for name in (
-                      "NoiseBasedChunkGenerator.class", "LevelChunkSection.class", "MaterialRuleList.class")):
-                  continue
-              summary.append(f"\n===== {class_file} =====\n")
-              summary.append(subprocess.check_output(["javap", "-p", "-s", str(class_file)], text=True))
-          encoded = base64.b64encode("".join(summary).encode()).decode()
-          for offset in range(0, len(encoded), 3000):
-              print(f"::notice::WORLDGEN_INSPECT_B64:{encoded[offset:offset + 3000]}")
-          print(f"WORLDGEN_INSPECT_CHUNKS={(len(encoded) + 2999) // 3000}")
+          root = Path("artifact/worldgen-bytecode/classes")
+          entries = {}
+          for line in Path("artifact/worldgen-bytecode/index.tsv").read_text().splitlines():
+              ident, jar, name, destination = line.split("\t")
+              entries[destination] = (jar, name)
+
+          def choose(class_name, jar_fragment):
+              for destination, (jar, name) in entries.items():
+                  if name == class_name and jar_fragment in jar:
+                      return root / destination, jar
+              raise RuntimeError(f"No {class_name} from {jar_fragment}")
+
+          def method_blocks(class_file, keys, boolean_only=False, calls_only=False):
+              lines = subprocess.check_output(["javap", "-c", "-p", "-s", str(class_file)], text=True).splitlines()
+              starts = [i for i, line in enumerate(lines)
+                        if re.match(r"^  \S", line) and line.endswith(";") and "(" in line]
+              starts.append(len(lines))
+              result = []
+              for start, end in zip(starts, starts[1:]):
+                  header = lines[start]
+                  if not any(key in header for key in keys):
+                      continue
+                  block = lines[start:end]
+                  if boolean_only and not any(";Z)" in line for line in block):
+                      continue
+                  if calls_only:
+                      block = [block[0], block[1]] + [line for line in block[2:]
+                              if any(call in line for call in (
+                                  "setBlockState", "getAndSetUnchecked", "acquire", "release",
+                                  "recalcBlockCounts", "LevelChunkSection"))]
+                  result.append("\n".join(block))
+              return result
+
+          generator, generator_jar = choose(
+              "net/minecraft/world/level/levelgen/NoiseBasedChunkGenerator.class", "minecraft-merged-e2")
+          section, section_jar = choose(
+              "net/minecraft/world/level/chunk/LevelChunkSection.class", "minecraft-merged-e2")
+          rules, rules_jar = choose(
+              "net/minecraft/world/level/levelgen/material/MaterialRuleList.class", "minecraft-merged-e2")
+          summary = [f"===== {generator_jar} =====\n"]
+          summary += method_blocks(generator, ["method_38332"])
+          summary += method_blocks(generator, ["doFill"], calls_only=True)
+          summary += [f"\n===== {section_jar} =====\n"]
+          summary += method_blocks(section, ["setBlockState"], boolean_only=True)
+          summary += method_blocks(section, ["recalcBlockCounts"])
+          summary += [f"\n===== {rules_jar} =====\n"]
+          summary += method_blocks(rules, ["calculate"])
+          text = "\n\n".join(summary)
+          Path("artifact/worldgen-bytecode/selected.txt").write_text(text)
+          encoded = base64.b64encode(text.encode()).decode()
+          chunk_size = 7000
+          chunks = [encoded[i:i + chunk_size] for i in range(0, len(encoded), chunk_size)]
+          for chunk in chunks[:10]:
+              print(f"::notice::WORLDGEN_INSPECT_B64:{chunk}")
+          print(f"WORLDGEN_INSPECT_CHUNKS={len(chunks)} BYTES={len(text.encode())}")
           PY
           tar -cf artifact/hyperion-worldgen-bytecode.tar -C artifact worldgen-bytecode
           find artifact/worldgen-bytecode -maxdepth 2 -type f -printf '%P %s bytes\n'
