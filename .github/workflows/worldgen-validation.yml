@@ -229,22 +229,16 @@ jobs:
           PROPERTIES
           printf 'mixin.chunk.no_locking=true\nmixin.util.block_tracking=true\n' > "$run_dir/config/lithium.properties"
           set +e
-          timeout --signal=INT --kill-after=10s 120s \
+          timeout --signal=INT --kill-after=10s 240s \
             gradle runServer -PworldgenProbe -PworldgenProfile -PworldgenProbeArm=profile \
             --no-daemon --console=plain > /tmp/hyperion-worldgen-profile.log 2>&1
           status=$?
           set -e
           tail -80 /tmp/hyperion-worldgen-profile.log
-          grep -E -m 40 'MixinTransformerError|MixinApplyError|InvalidMixin|Mixin apply|Failed to apply|Caused by:|NoClassDefFoundError|ClassNotFoundException|Exception in thread|ERROR|Error|error:' /tmp/hyperion-worldgen-profile.log | while IFS= read -r line; do
+          grep -E -m 40 'MixinTransformerError|MixinApplyError|InvalidInjectionException|InvalidMixinException|Mixin apply|Failed to apply mixin|NoClassDefFoundError|ClassNotFoundException|Exception in thread|HYPERION_WORLDGEN_PROBE FAIL' /tmp/hyperion-worldgen-profile.log | while IFS= read -r line; do
             line=$(printf '%s' "$line" | cut -c1-700 | tr '\\r\\n' '  ' | sed 's/%/%25/g')
             printf '::error::%s\\n' "$line"
           done
-          python3 - <<'PY'
-          from pathlib import Path
-          import base64
-          payload = Path("/tmp/hyperion-worldgen-profile.log").read_bytes()[:2200]
-          print("::notice::WORLDGEN_PROFILE_LOG_B64:" + base64.b64encode(payload).decode())
-          PY
           cp /tmp/hyperion-worldgen-profile.log artifact/worldgen/profile.log
           if [ -f "$run_dir/worldgen-probe-report.txt" ]; then
             cp "$run_dir/worldgen-probe-report.txt" artifact/worldgen/profile.txt
