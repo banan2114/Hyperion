@@ -81,6 +81,7 @@ def main():
     off_values, off = load(artifact_dir, "approximation_off")
     on_values, on = load(artifact_dir, "approximation_on")
     assert off.keys() == on.keys(), "chunk sets differ"
+    assert off_values["seed"] == on_values["seed"], "A/B arms used different world seeds"
 
     block_mismatches = 0
     biome_mismatches = 0
@@ -114,6 +115,7 @@ def main():
     lines = [
         "NOISE_GRID_APPROXIMATION_AB=PASS",
         f"chunks_compared={len(off)}",
+        f"seed={off_values['seed']}",
         "approximation=DOUBLE_NOISE_CELL_SIZE",
         "parity_model=APPROXIMATION_NOT_VANILLA_EXACT",
         f"block_hash_mismatch_chunks={block_mismatches}",
@@ -133,6 +135,7 @@ def main():
 
     evidence = {
         "parity": lines,
+        "seed": off_values["seed"],
         "arms": {
             "approximation_off": {
                 "timings": {key: off_values[key] for key in (
