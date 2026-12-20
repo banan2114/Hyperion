@@ -229,16 +229,20 @@ jobs:
           PROPERTIES
           printf 'mixin.chunk.no_locking=true\nmixin.util.block_tracking=true\n' > "$run_dir/config/lithium.properties"
           set +e
-          timeout --signal=INT --kill-after=30s 360s \
+          timeout --signal=INT --kill-after=10s 120s \
             gradle runServer -PworldgenProbe -PworldgenProfile -PworldgenProbeArm=profile \
             --no-daemon --console=plain > /tmp/hyperion-worldgen-profile.log 2>&1
           status=$?
           set -e
-          tail -250 /tmp/hyperion-worldgen-profile.log
+          tail -80 /tmp/hyperion-worldgen-profile.log
+          grep -E -m 40 'MixinTransformerError|MixinApplyError|InvalidMixin|Mixin apply|Failed to apply|Caused by:|NoClassDefFoundError|ClassNotFoundException|Exception in thread|ERROR|Error|error:' /tmp/hyperion-worldgen-profile.log | while IFS= read -r line; do
+            line=$(printf '%s' "$line" | cut -c1-700 | tr '\\r\\n' '  ' | sed 's/%/%25/g')
+            printf '::error::%s\\n' "$line"
+          done
           python3 - <<'PY'
           from pathlib import Path
           import base64
-          payload = Path("/tmp/hyperion-worldgen-profile.log").read_bytes()[-24000:]
+          payload = Path("/tmp/hyperion-worldgen-profile.log").read_bytes()[:2200]
           print("::notice::WORLDGEN_PROFILE_LOG_B64:" + base64.b64encode(payload).decode())
           PY
           cp /tmp/hyperion-worldgen-profile.log artifact/worldgen/profile.log
