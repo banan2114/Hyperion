@@ -12,7 +12,9 @@ public final class WorldgenMaterialRuleCalculator {
 
     public static BlockState calculateImmutableList(ImmutableList<?> rules,
                                                      DensityFunction.FunctionContext context) {
-        for (int i = 0; i < rules.size(); i++) {
+        // ImmutableList cannot change size while a rule is being evaluated.
+        final int size = rules.size();
+        for (int i = 0; i < size; i++) {
             NoiseChunk.BlockStateFiller rule = (NoiseChunk.BlockStateFiller) rules.get(i);
             BlockState state = rule.calculate(context);
             if (state != null) {
