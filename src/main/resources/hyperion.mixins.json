@@ -25,6 +25,8 @@
     "minecraft.MixinLevelRenderer",
     "minecraft.MixinWindow",
     "minecraft.TextureAtlasAccessor",
+    "profiler.ClientPacketListenerProfilerMixin",
+    "profiler.MinecraftProfilerMixin",
     "sodium.MixinChunkBuildOutput",
     "sodium.MixinChunkBuilder",
     "sodium.MixinChunkBuilderMeshingTask",

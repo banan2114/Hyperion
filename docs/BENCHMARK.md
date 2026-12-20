@@ -31,3 +31,40 @@ A valid comparison must include region eviction and chunk rebuild activity;
 an idle world with no uploads does not exercise the upload/fence lifecycle.
 No GPU/FPS result is checked into this repository unless it includes the
 hardware, driver, world, settings, and raw frame samples.
+
+## Paired whole-frame Hyperion comparison (Minecraft 1.21.1)
+
+In a loaded singleplayer or multiplayer world with Sodium and a GPU which
+passes Hyperion's capability checks, enter:
+
+```text
+/hyperion benchmark
+```
+
+The command runs the Hyperion-enabled mode first and the Hyperion-disabled mode
+second. Each mode gets 300 warmup frames followed by 600 measured whole-frame
+intervals. `/hyperion status` shows the current stage and `/hyperion cancel`
+stops an active pair and restores the original transient **Disable hyperion**
+setting. Do not change video settings, Iris shaders, render distance, or the
+world while a pair is running.
+
+Reports are written below `.minecraft/hyperion-profiler/`:
+
+- `benchmark-*-enabled.csv` and `benchmark-*-disabled.csv`: raw warmup and
+  measured frames, including nanosecond durations and requested/actual/renderer
+  state for every sample;
+- the corresponding `.txt` files: run metadata and average, minimum, maximum,
+  median, p95, and p99 frame-time statistics;
+- `benchmark-*-comparison.txt`: paired FPS/frame-time results and the GPU, world,
+  render-distance, vanilla, Sodium, and Hyperion settings metadata.
+
+A run is rejected if requested Hyperion enablement differs from actual
+enablement or renderer presence, if the frame clock fails, if the world changes,
+or if the metadata changes between runs. Invalid pairs are marked `INVALID` and
+do not contain comparison ratios. The original transient Hyperion setting is
+restored after the pair.
+
+These measurements must be validated on the user's NVIDIA hardware and driver.
+CI, Xvfb, and Mesa software OpenGL runs are not substitutes for that hardware
+validation. Keep the generated CSV and comparison report with any claimed FPS
+result.
