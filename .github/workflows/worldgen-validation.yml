@@ -92,6 +92,44 @@ jobs:
             exit 1
           fi
 
+      - name: Inspect vanilla block counter bytecode
+        if: always()
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import base64
+          import subprocess
+          import zipfile
+
+          name = "net/minecraft/world/level/chunk/LevelChunkSection$1BlockCounter.class"
+          roots = [Path.home() / ".gradle" / "caches", Path(".gradle"), Path("build")]
+          found = None
+          for root in roots:
+              if not root.exists():
+                  continue
+              for jar in root.rglob("*.jar"):
+                  try:
+                      with zipfile.ZipFile(jar) as archive:
+                          if name in archive.namelist():
+                              found = (jar, archive.read(name))
+                              break
+                  except (zipfile.BadZipFile, OSError):
+                      pass
+              if found:
+                  break
+          if not found:
+              print("::error::BlockCounter class was not found")
+          else:
+              jar, data = found
+              target = Path("/tmp/LevelChunkSectionBlockCounter.class")
+              target.write_bytes(data)
+              text = subprocess.check_output(["javap", "-c", "-p", str(target)], text=True)
+              encoded = base64.b64encode(text.encode()).decode()
+              for start in range(0, len(encoded), 3000):
+                  print("::notice::COUNTER_BYTECODE_B64:" + encoded[start:start + 3000])
+              print("COUNTER_BYTECODE_JAR=" + str(jar))
+          PY
+
       - name: Compare generated worlds and record raw timings
         run: |
           python3 - <<'PY'
