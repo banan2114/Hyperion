@@ -85,13 +85,11 @@ jobs:
 
           run_arm baseline -PworldgenProbeBaseline
           baseline_status=$?
-          if [ "$baseline_status" -ne 0 ]; then
-            exit "$baseline_status"
-          fi
           run_arm optimized
           optimized_status=$?
-          if [ "$optimized_status" -ne 0 ]; then
-            exit "$optimized_status"
+          if [ "$baseline_status" -ne 0 ] || [ "$optimized_status" -ne 0 ]; then
+            echo "Worldgen A/B failed: baseline=${baseline_status}, optimized=${optimized_status}"
+            exit 1
           fi
 
       - name: Compare generated worlds and record raw timings
@@ -109,12 +107,18 @@ jobs:
                       continue
                   key, rest = line.split("=", 1)
                   fields = rest.split(",")
-                  assert len(fields) >= 5, line
+                  assert len(fields) >= 6, line
+                  named = dict(field.split("=", 1) for field in fields[1:])
                   chunks[key] = {
-                      "coord": fields[0] + "," + fields[1],
-                      "blocks": fields[2].split("=", 1)[1],
-                      "biomes": fields[3].split("=", 1)[1],
-                      "nanos": fields[4].split("=", 1)[1],
+                      "coord": fields[0],
+                      "blocks": named["blocks"],
+                      "biomes": named["biomes"],
+                      "nanos": named["nanos"],
+                      "status": named["status"],
+                      "tracking": named["tracking"],
+                      "expected_tracking": named["expected_tracking"],
+                      "counters": named["counters"],
+                      "expected_counters": named["expected_counters"],
                   }
               assert chunks, arm
               assert int(values["counter_checks"]) > 0, arm
@@ -129,6 +133,12 @@ jobs:
               assert baseline[key]["coord"] == optimized[key]["coord"], key
               assert baseline[key]["blocks"] == optimized[key]["blocks"], f"block mismatch: {key}"
               assert baseline[key]["biomes"] == optimized[key]["biomes"], f"biome mismatch: {key}"
+              assert baseline[key]["status"] == "NOISE", f"not a NOISE-only sample: {key}"
+              assert optimized[key]["status"] == "NOISE", f"not a NOISE-only sample: {key}"
+              assert baseline[key]["tracking"] == optimized[key]["tracking"], f"tracking mismatch: {key}"
+              assert baseline[key]["expected_tracking"] == optimized[key]["expected_tracking"], f"expected tracking mismatch: {key}"
+              assert baseline[key]["counters"] == optimized[key]["counters"], f"counter mismatch: {key}"
+              assert baseline[key]["expected_counters"] == optimized[key]["expected_counters"], f"expected counter mismatch: {key}"
 
           lines = [
               "PARITY=PASS",

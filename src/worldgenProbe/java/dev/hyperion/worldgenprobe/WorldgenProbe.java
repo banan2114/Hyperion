@@ -34,7 +34,8 @@ public final class WorldgenProbe {
     private static final Logger LOGGER = LoggerFactory.getLogger("HyperionWorldgenProbe");
     private static final long SEED = 123456789L;
     private static final int[][] COORDS = {
-            {256, 256}, {257, 256}, {256, 257}, {257, 257}
+            {256, 256}, {257, 256}, {256, 257}, {257, 257},
+            {512, 512}, {513, 512}, {512, 513}, {513, 513}
     };
     private static final String[] COUNTER_FIELDS = {
             "nonEmptyBlockCount", "tickingBlockCount", "tickingFluidCount"
@@ -50,6 +51,12 @@ public final class WorldgenProbe {
         Path report = FabricLoader.getInstance().getGameDir().resolve("worldgen-probe-report.txt");
         String arm = System.getProperty("hyperion.worldgen.probe.arm", "unknown");
         try {
+            if (!BlockStateFlags.ENABLED) {
+                throw new AssertionError("Lithium block tracking is not enabled on LevelChunkSection");
+            }
+            if (!TrackedBlockStatePredicate.FULLY_INITIALIZED.get()) {
+                throw new AssertionError("Lithium block-state flags were not initialized");
+            }
             ServerLevel level = server.overworld();
             if (level == null) {
                 throw new AssertionError("The overworld was not available");
@@ -72,6 +79,10 @@ public final class WorldgenProbe {
                 if (chunk == null) {
                     throw new AssertionError("Chunk was not generated at " + Arrays.toString(coord));
                 }
+                if (chunk.getStatus() != ChunkStatus.NOISE) {
+                    throw new AssertionError("Expected a fresh NOISE chunk at " + Arrays.toString(coord)
+                            + ", got " + chunk.getStatus());
+                }
                 chunks.add(chunk);
             }
             long generationWallNanos = System.nanoTime() - generationStart;
@@ -80,18 +91,27 @@ public final class WorldgenProbe {
             ValidationStats stats = new ValidationStats();
             for (int i = 0; i < chunks.size(); i++) {
                 ChunkAccess chunk = chunks.get(i);
-                Hashes hashes = hashChunk(level, chunk);
-                verifyChunk(chunk, stats);
                 int[] coord = COORDS[i];
-                chunkLines.add("chunk." + i + "=" + coord[0] + "," + coord[1]
+                // Hash before recalculation: validation must not change the generated content.
+                Hashes hashes = hashChunk(level, chunk);
+                ChunkValidation validation = validateChunk(chunk, stats);
+                chunkLines.add("chunk." + i + "=" + coord[0] + "_" + coord[1]
                         + ",blocks=" + hashes.blocks()
                         + ",biomes=" + hashes.biomes()
-                        + ",nanos=" + requestTimes.get(i));
+                        + ",nanos=" + requestTimes.get(i)
+                        + ",status=" + chunk.getStatus()
+                        + ",tracking=" + validation.tracking()
+                        + ",expected_tracking=" + validation.expectedTracking()
+                        + ",counters=" + validation.counters()
+                        + ",expected_counters=" + validation.expectedCounters());
             }
 
             long requestTotal = 0;
             for (long time : requestTimes) {
                 requestTotal += time;
+            }
+            if (stats.trackingSections == 0 || stats.lithiumChecks == 0 || stats.counterChecks == 0) {
+                throw new AssertionError("The probe did not exercise all required validation paths");
             }
             List<String> lines = new ArrayList<>(List.of(
                     "status=PASS",
@@ -106,6 +126,8 @@ public final class WorldgenProbe {
                     "counter_checks=" + stats.counterChecks,
                     "lithium_checks=" + stats.lithiumChecks,
                     "tracking_sections=" + stats.trackingSections,
+                    "pre_recalc_counter_mismatches=" + stats.preRecalcCounterMismatches,
+                    "pre_recalc_tracking_mismatches=" + stats.preRecalcTrackingMismatches,
                     "lithium_flags_enabled=" + BlockStateFlags.ENABLED
             ));
             lines.addAll(chunkLines);
@@ -165,21 +187,54 @@ public final class WorldgenProbe {
         return new Hashes(hex.formatHex(blocks.digest()), hex.formatHex(biomes.digest()));
     }
 
-    private static void verifyChunk(ChunkAccess chunk, ValidationStats stats) throws Exception {
+    private static ChunkValidation validateChunk(ChunkAccess chunk, ValidationStats stats) throws Exception {
+        StringBuilder tracking = new StringBuilder();
+        StringBuilder expectedTracking = new StringBuilder();
+        StringBuilder counters = new StringBuilder();
+        StringBuilder expectedCounters = new StringBuilder();
         for (int sectionIndex = 0; sectionIndex < chunk.getSections().length; sectionIndex++) {
             LevelChunkSection section = chunk.getSections()[sectionIndex];
             if (section == null) {
                 continue;
             }
             stats.sections++;
-            verifyLithiumTracking(section, stats);
-
             int[] expected = expectedCounters(section);
             int[] before = readCounters(section);
+            appendCounterSignature(counters, sectionIndex, before);
+            appendCounterSignature(expectedCounters, sectionIndex, expected);
             if (!Arrays.equals(expected, before)) {
-                throw new AssertionError("Counter mismatch before recalc at section " + sectionIndex
-                        + ": expected=" + Arrays.toString(expected) + ", actual=" + Arrays.toString(before));
+                stats.preRecalcCounterMismatches++;
             }
+            if (!(section instanceof BlockCountingSection sectionTracking)) {
+                throw new AssertionError("Lithium tracking is missing from section " + sectionIndex);
+            }
+            stats.trackingSections++;
+
+            boolean[] expectedFlags = expectedFlags(section);
+            int actualMask = 0;
+            int expectedMask = 0;
+            for (TrackedBlockStatePredicate predicate : BlockStateFlags.TRACKED_FLAGS) {
+                if (predicate == null) {
+                    continue;
+                }
+                int index = predicate.getIndex();
+                if (expectedFlags[index]) {
+                    expectedMask |= 1 << index;
+                }
+                boolean actual = sectionTracking.lithium$mayContainAny(predicate);
+                if (actual) {
+                    actualMask |= 1 << index;
+                }
+                if (actual != expectedFlags[index]) {
+                    stats.preRecalcTrackingMismatches++;
+                }
+            }
+            tracking.append(sectionIndex).append(':').append(actualMask).append(';');
+            expectedTracking.append(sectionIndex).append(':').append(expectedMask).append(';');
+
+            // Lithium's pre-recalculation API is conservative and vanilla NOISE
+            // generation can leave its own flags stale. Recalculate both arms,
+            // then require exact counters and flags rather than hiding a mismatch.
             section.recalcBlockCounts();
             int[] after = readCounters(section);
             if (!Arrays.equals(expected, after)) {
@@ -187,39 +242,38 @@ public final class WorldgenProbe {
                         + ": expected=" + Arrays.toString(expected) + ", actual=" + Arrays.toString(after));
             }
             stats.counterChecks += 2;
+            for (TrackedBlockStatePredicate predicate : BlockStateFlags.TRACKED_FLAGS) {
+                if (predicate == null) {
+                    continue;
+                }
+                boolean actual = sectionTracking.lithium$mayContainAny(predicate);
+                if (actual != expectedFlags[predicate.getIndex()]) {
+                    throw new AssertionError("Lithium tracking mismatch after recalc for flag "
+                            + predicate.getIndex() + " at section " + sectionIndex
+                            + ": expected=" + expectedFlags[predicate.getIndex()] + ", actual=" + actual);
+                }
+                stats.lithiumChecks++;
+            }
         }
-        if (stats.trackingSections == 0) {
-            throw new AssertionError("Lithium block tracking was not applied to any generated section");
-        }
+        return new ChunkValidation(tracking.toString(), expectedTracking.toString(),
+                counters.toString(), expectedCounters.toString());
     }
 
-    private static void verifyLithiumTracking(LevelChunkSection section, ValidationStats stats) {
-        if (!(section instanceof BlockCountingSection tracking)) {
-            return;
-        }
-        stats.trackingSections++;
-        for (TrackedBlockStatePredicate predicate : BlockStateFlags.TRACKED_FLAGS) {
-            if (predicate == null) {
-                continue;
-            }
-            boolean expected = false;
-            for (int y = 0; y < 16 && !expected; y++) {
-                for (int z = 0; z < 16 && !expected; z++) {
-                    for (int x = 0; x < 16; x++) {
-                        if (predicate.test(section.getBlockState(x, y, z))) {
-                            expected = true;
-                            break;
+    private static boolean[] expectedFlags(LevelChunkSection section) {
+        boolean[] result = new boolean[BlockStateFlags.NUM_TRACKED_FLAGS];
+        for (int y = 0; y < 16; y++) {
+            for (int z = 0; z < 16; z++) {
+                for (int x = 0; x < 16; x++) {
+                    BlockState state = section.getBlockState(x, y, z);
+                    for (TrackedBlockStatePredicate predicate : BlockStateFlags.TRACKED_FLAGS) {
+                        if (predicate != null && !result[predicate.getIndex()] && predicate.test(state)) {
+                            result[predicate.getIndex()] = true;
                         }
                     }
                 }
             }
-            boolean actual = tracking.lithium$mayContainAny(predicate);
-            if (actual != expected) {
-                throw new AssertionError("Lithium tracking mismatch for flag " + predicate.getIndex()
-                        + ": expected=" + expected + ", actual=" + actual);
-            }
-            stats.lithiumChecks++;
         }
+        return result;
     }
 
     private static int[] expectedCounters(LevelChunkSection section) {
@@ -255,6 +309,14 @@ public final class WorldgenProbe {
         return values;
     }
 
+    private static void appendCounterSignature(StringBuilder target, int sectionIndex, int[] values) {
+        target.append(sectionIndex).append(':');
+        for (int value : values) {
+            target.append(value).append(':');
+        }
+        target.append(';');
+    }
+
     private static void updateInt(MessageDigest digest, int value) {
         digest.update((byte) (value >>> 24));
         digest.update((byte) (value >>> 16));
@@ -270,10 +332,16 @@ public final class WorldgenProbe {
     private record Hashes(String blocks, String biomes) {
     }
 
+    private record ChunkValidation(String tracking, String expectedTracking,
+                                   String counters, String expectedCounters) {
+    }
+
     private static final class ValidationStats {
         private int sections;
         private int counterChecks;
         private int lithiumChecks;
         private int trackingSections;
+        private int preRecalcCounterMismatches;
+        private int preRecalcTrackingMismatches;
     }
 }
