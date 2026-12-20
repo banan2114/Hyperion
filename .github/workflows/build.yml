@@ -110,7 +110,7 @@ jobs:
                   if not any(key in header for key in keys):
                       continue
                   block = lines[start:end]
-                  if boolean_only and not any(";Z)" in line for line in block):
+                  if boolean_only and (len(block) < 2 or ";Z)" not in block[1]):
                       continue
                   if calls_only:
                       block = [block[0], block[1]] + [line for line in block[2:]
@@ -137,7 +137,7 @@ jobs:
           text = "\n\n".join(summary)
           Path("artifact/worldgen-bytecode/selected.txt").write_text(text)
           encoded = base64.b64encode(text.encode()).decode()
-          chunk_size = 7000
+          chunk_size = 3500
           chunks = [encoded[i:i + chunk_size] for i in range(0, len(encoded), chunk_size)]
           for chunk in chunks[:10]:
               print(f"::notice::WORLDGEN_INSPECT_B64:{chunk}")
