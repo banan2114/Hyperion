@@ -52,6 +52,12 @@ jobs:
             status=$?
             tail -250 "/tmp/hyperion-worldgen-${arm}.log"
             echo "Worldgen probe ${arm} Gradle exit status: ${status}"
+            if ! grep -q '^status=PASS$' "$run_dir/worldgen-probe-report.txt" 2>/dev/null; then
+              grep -E -m 80 'error:|FAILURE:|What went wrong|Exception|ERROR|Could not|failed|Failed|WorldgenProbe|worldgen-probe|status=' "/tmp/hyperion-worldgen-${arm}.log" | while IFS= read -r line; do
+                line=$(printf '%s' "$line" | tr '\\r\\n' '  ' | sed 's/%/%25/g')
+                printf '::error::%s\\n' "$line"
+              done
+            fi
             if [ -f "$run_dir/worldgen-probe-report.txt" ]; then
               cp "$run_dir/worldgen-probe-report.txt" "artifact/worldgen/${arm}.txt"
               cat "artifact/worldgen/${arm}.txt"
