@@ -56,6 +56,13 @@ public class HyperionMixinPlugin implements IMixinConfigPlugin {
             return !FabricLoader.getInstance().isModLoaded("fastquit");
         }
         if (mixinClassName.startsWith("dev.hyperion.worldgen.mixin.")) {
+            // Probe-only switch for isolated material fast-path A/B; never set in production.
+            if (mixinClassName.endsWith("MaterialRuleListMixin")
+                    && Boolean.getBoolean("hyperion.worldgen.probe")
+                    && Boolean.getBoolean("hyperion.worldgen.probe.disableMaterialFastPath")) {
+                Hyperion.LOGGER.info("HYPERION_WORLDGEN_MATERIAL_FAST_PATH_DISABLED");
+                return false;
+            }
             if (FabricLoader.getInstance().isModLoaded("noisium")) {
                 return false;
             }

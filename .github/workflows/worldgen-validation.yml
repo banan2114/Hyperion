@@ -97,10 +97,12 @@ jobs:
 
           run_arm baseline -PworldgenProbeBaseline
           baseline_status=$?
+          run_arm material_off -PworldgenProbeNoMaterial
+          material_off_status=$?
           run_arm optimized
           optimized_status=$?
-          if [ "$baseline_status" -ne 0 ] || [ "$optimized_status" -ne 0 ]; then
-            echo "Worldgen A/B failed: baseline=${baseline_status}, optimized=${optimized_status}"
+          if [ "$baseline_status" -ne 0 ] || [ "$material_off_status" -ne 0 ] || [ "$optimized_status" -ne 0 ]; then
+            echo "Worldgen A/B failed: baseline=${baseline_status}, material_off=${material_off_status}, optimized=${optimized_status}"
             exit 1
           fi
 
@@ -208,6 +210,103 @@ jobs:
               }
           encoded = base64.b64encode(json.dumps(evidence, sort_keys=True).encode()).decode()
           print("::notice::WORLDGEN_RESULTS_B64:" + encoded)
+          PY
+
+      - name: Compare material fast path on/off
+        if: github.event_name != 'workflow_dispatch' || inputs.profile_only == false
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import base64
+          import json
+          import statistics
+
+          def load(arm):
+              lines = Path(f"artifact/worldgen/{arm}.txt").read_text().splitlines()
+              assert "status=PASS" in lines, arm
+              values = dict(line.split("=", 1) for line in lines if "=" in line and not line.startswith("chunk."))
+              chunks = {}
+              for line in lines:
+                  if not line.startswith("chunk."):
+                      continue
+                  key, rest = line.split("=", 1)
+                  fields = rest.split(",")
+                  named = dict(field.split("=", 1) for field in fields[1:])
+                  chunks[key] = {
+                      "blocks": named["blocks"],
+                      "biomes": named["biomes"],
+                      "generation_nanos": named["generation_nanos"],
+                      "tracking": named["tracking"],
+                      "expected_tracking": named["expected_tracking"],
+                      "counters": named["counters"],
+                      "expected_counters": named["expected_counters"],
+                      "expected_recalc_counters": named["expected_recalc_counters"],
+                  }
+              assert chunks, arm
+              assert int(values["counter_checks"]) > 0, arm
+              assert int(values["lithium_checks"]) > 0, arm
+              assert int(values["tracking_sections"]) > 0, arm
+              assert values["pre_recalc_counter_mismatches"] == "0", arm
+              assert values["pre_recalc_tracking_mismatches"] == "0", arm
+              assert values["timing_scope"] == "doCreateBiomes+doFill", arm
+              assert values["baseline"] == "false", arm
+              assert values["noisium_loaded"] == "false", arm
+              return values, chunks
+
+          off_values, off = load("material_off")
+          optimized_values, optimized = load("optimized")
+          assert off.keys() == optimized.keys(), "chunk sets differ"
+          for key in off:
+              for field in ("blocks", "biomes", "tracking", "expected_tracking",
+                            "counters", "expected_counters", "expected_recalc_counters"):
+                  assert off[key][field] == optimized[key][field], (key, field)
+              assert int(off[key]["generation_nanos"]) > 0, key
+              assert int(optimized[key]["generation_nanos"]) > 0, key
+
+          marker = "HYPERION_WORLDGEN_MATERIAL_FAST_PATH_DISABLED"
+          assert marker in Path("artifact/worldgen/material_off.log").read_text(), "off arm did not disable mixin"
+          assert marker not in Path("artifact/worldgen/optimized.log").read_text(), "optimized arm disabled mixin"
+
+          off_times = [int(off[key]["generation_nanos"]) for key in off]
+          optimized_times = [int(optimized[key]["generation_nanos"]) for key in optimized]
+          paired = [optimized_time / off_time for off_time, optimized_time in zip(off_times, optimized_times)]
+          off_total = sum(off_times)
+          optimized_total = sum(optimized_times)
+          assert int(off_values["generation_time_sum_nanos"]) == off_total
+          assert int(optimized_values["generation_time_sum_nanos"]) == optimized_total
+          lines = [
+              "MATERIAL_FAST_PATH_PARITY=PASS",
+              f"chunks_compared={len(off)}",
+              "timing_comparison=GENERATION_ONLY_CORE_METHODS",
+              "request_timing_comparison=DESCRIPTIVE_ONLY",
+              f"material_off_generation_time_sum_nanos={off_total}",
+              f"optimized_generation_time_sum_nanos={optimized_total}",
+              f"total_optimized_over_material_off={optimized_total / off_total:.9f}",
+              f"paired_mean_optimized_over_material_off={statistics.mean(paired):.9f}",
+              f"paired_median_optimized_over_material_off={statistics.median(paired):.9f}",
+              f"paired_wins={sum(value < 1 for value in paired)}",
+              f"paired_losses={sum(value > 1 for value in paired)}",
+          ]
+          Path("artifact/worldgen/material-ab.txt").write_text("\n".join(lines) + "\n")
+          print("\n".join(lines))
+          timing_keys = ("generation_time_sum_nanos", "biome_generation_time_sum_nanos",
+                         "noise_generation_time_sum_nanos", "pre_recalc_counter_mismatches",
+                         "pre_recalc_tracking_mismatches")
+          evidence = {
+              "parity": lines,
+              "arms": {
+                  "material_off": {"timings": {key: off_values[key] for key in timing_keys}},
+                  "optimized": {"timings": {key: optimized_values[key] for key in timing_keys}},
+              },
+              "paired": {
+                  "mean": statistics.mean(paired),
+                  "median": statistics.median(paired),
+                  "wins": sum(value < 1 for value in paired),
+                  "losses": sum(value > 1 for value in paired),
+              },
+          }
+          encoded = base64.b64encode(json.dumps(evidence, sort_keys=True).encode()).decode()
+          print("::notice::WORLDGEN_MATERIAL_AB_B64:" + encoded)
           PY
 
       - name: Run optional worldgen profile

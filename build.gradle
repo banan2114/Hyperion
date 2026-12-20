@@ -153,6 +153,9 @@ tasks.matching { it.name == "runServer" }.configureEach {
         classpath worldgenProbeSourceSet.output
         jvmArgs "-Dhyperion.worldgen.probe=true",
                 "-Dhyperion.worldgen.probe.arm=${worldgenProbeArm}"
+        if (project.hasProperty("worldgenProbeNoMaterial")) {
+            jvmArgs "-Dhyperion.worldgen.probe.disableMaterialFastPath=true"
+        }
         if (project.hasProperty("worldgenProbeBaseline")) {
             dependsOn worldgenProbeBaselineSourceSet.classesTaskName
             classpath worldgenProbeBaselineSourceSet.output
