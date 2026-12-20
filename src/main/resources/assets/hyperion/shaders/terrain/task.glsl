@@ -24,6 +24,11 @@ bool shouldRenderVisible(uint sectionId) {
 #import <hyperion:terrain/task_common.glsl>
 
 void main() {
+#ifdef PERFORMANCE_PROFILER
+    if (gl_LocalInvocationID.x == 0) {
+        atomicAdd(statistics_buffer+4, 1);
+    }
+#endif
     uint sectionId = gl_WorkGroupID.x;
 
     if (!shouldRenderVisible(sectionId)) {

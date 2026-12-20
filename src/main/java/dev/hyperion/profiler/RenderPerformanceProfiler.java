@@ -46,6 +46,9 @@ public final class RenderPerformanceProfiler {
             long quads,
             long meshWorkgroups,
             long computeWorkgroups,
+            long gpuMeshWorkgroups,
+            long gpuTaskWorkgroups,
+            long gpuComputeWorkgroups,
             long uploadedBytesPerFrame,
             long visibilityReadbacksPerFrame,
             long uploadedBytesTotal,
@@ -78,6 +81,9 @@ public final class RenderPerformanceProfiler {
     private static final AtomicLong QUADS = new AtomicLong();
     private static final AtomicLong MESH_WORKGROUPS = new AtomicLong();
     private static final AtomicLong COMPUTE_WORKGROUPS = new AtomicLong();
+    private static final AtomicLong GPU_MESH_WORKGROUPS = new AtomicLong();
+    private static final AtomicLong GPU_TASK_WORKGROUPS = new AtomicLong();
+    private static final AtomicLong GPU_COMPUTE_WORKGROUPS = new AtomicLong();
     private static final AtomicLong UPLOADED_BYTES = new AtomicLong();
     private static final AtomicLong FRAME_UPLOADED_BYTES = new AtomicLong();
     private static final AtomicLong LAST_FRAME_UPLOADED_BYTES = new AtomicLong();
@@ -101,7 +107,8 @@ public final class RenderPerformanceProfiler {
     private static FrameTimeProfiler[] createGpuProfilers() {
         FrameTimeProfiler[] result = new FrameTimeProfiler[Stage.values().length];
         for (Stage stage : Stage.values()) {
-            result[stage.ordinal()] = new FrameTimeProfiler(128);
+            int ringSize = stage == Stage.PIPELINE || stage == Stage.TRANSLUCENT_PIPELINE ? 128 : 32;
+            result[stage.ordinal()] = new FrameTimeProfiler(ringSize);
         }
         return result;
     }
@@ -190,6 +197,15 @@ public final class RenderPerformanceProfiler {
         }
     }
 
+    /** Records the latest deferred GPU workgroup statistics readback. */
+    public static void recordGpuWorkgroups(long mesh, long task, long compute) {
+        if (ENABLED) {
+            GPU_MESH_WORKGROUPS.set(mesh);
+            GPU_TASK_WORKGROUPS.set(task);
+            GPU_COMPUTE_WORKGROUPS.set(compute);
+        }
+    }
+
     public static void recordUpload(long bytes) {
         if (ENABLED && bytes > 0) {
             UPLOADED_BYTES.addAndGet(bytes);
@@ -246,6 +262,8 @@ public final class RenderPerformanceProfiler {
         }
         LAST_FRAME_UPLOADED_BYTES.set(FRAME_UPLOADED_BYTES.getAndSet(0));
         LAST_FRAME_VISIBILITY_READBACKS.set(FRAME_VISIBILITY_READBACKS.getAndSet(0));
+        MESH_WORKGROUPS.set(0);
+        COMPUTE_WORKGROUPS.set(0);
     }
 
     public static Snapshot snapshot() {
@@ -269,6 +287,9 @@ public final class RenderPerformanceProfiler {
                 QUADS.get(),
                 MESH_WORKGROUPS.get(),
                 COMPUTE_WORKGROUPS.get(),
+                GPU_MESH_WORKGROUPS.get(),
+                GPU_TASK_WORKGROUPS.get(),
+                GPU_COMPUTE_WORKGROUPS.get(),
                 LAST_FRAME_UPLOADED_BYTES.get(),
                 LAST_FRAME_VISIBILITY_READBACKS.get(),
                 UPLOADED_BYTES.get(),
@@ -286,8 +307,14 @@ public final class RenderPerformanceProfiler {
     }
 
     private static Snapshot emptySnapshot() {
-        return new Snapshot(Map.of(), Map.of(), 0, 0, 0, 0, 0, 0, 0,
-                0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, false, false);
+        return new Snapshot(
+                Map.of(), Map.of(),
+                0, 0, 0, 0, 0, 0, 0, // CPU regions/sections/quads and submitted workgroups
+                0, 0, 0, // latest GPU mesh/task/compute workgroups
+                0, 0, 0, 0, 0, // frame uploads/readbacks and cumulative counters
+                0, 0, 0, 0, // build/sort outputs and quads
+                0, 0, 0, // completed/coalesced/skipped traversals
+                false, false);
     }
 
     public static void delete() {

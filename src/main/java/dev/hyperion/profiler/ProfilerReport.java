@@ -132,6 +132,9 @@ public final class ProfilerReport {
         values.put("quads", Long.toString(snapshot.quads()));
         values.put("mesh_workgroups_submitted", Long.toString(snapshot.meshWorkgroups()));
         values.put("compute_workgroups_submitted", Long.toString(snapshot.computeWorkgroups()));
+        values.put("gpu_mesh_workgroups_latest", Long.toString(snapshot.gpuMeshWorkgroups()));
+        values.put("gpu_task_workgroups_latest", Long.toString(snapshot.gpuTaskWorkgroups()));
+        values.put("gpu_compute_workgroups_latest", Long.toString(snapshot.gpuComputeWorkgroups()));
         values.put("uploaded_bytes_previous_frame", Long.toString(snapshot.uploadedBytesPerFrame()));
         values.put("uploaded_bytes_total", Long.toString(snapshot.uploadedBytesTotal()));
         values.put("visibility_readbacks_previous_frame", Long.toString(snapshot.visibilityReadbacksPerFrame()));

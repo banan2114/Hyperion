@@ -15,7 +15,9 @@ public class TemporalTerrainRasterizer extends Phase {
     private final TerrainSampler samplers = new TerrainSampler();
     private final Shader shader = Shader.make()
             .addSource(TASK, ShaderLoader.parse(ResourceLocation.fromNamespaceAndPath("hyperion", "terrain/temporal_task.glsl")))
-            .addSource(MESH, ShaderLoader.parse(ResourceLocation.fromNamespaceAndPath("hyperion", "terrain/mesh.glsl")))
+            .addSource(MESH, ShaderLoader.parse(
+                    ResourceLocation.fromNamespaceAndPath("hyperion", "terrain/mesh.glsl"),
+                    builder -> builder.add("TEMPORAL_TERRAIN")))
             .addSource(FRAGMENT, ShaderLoader.parse(ResourceLocation.fromNamespaceAndPath("hyperion", "terrain/frag.frag"))).compile();
 
     public void raster(int regionCount, long commandAddr, int blockId, int lightId) {

@@ -15,7 +15,8 @@ Enable before creating the client renderer:
 
 The default is disabled. The disabled path does not allocate timestamp rings or
 issue timestamp queries. CPU stage rings and GPU timestamp rings contain 128
-samples. GPU results are polled with `GL_QUERY_RESULT_AVAILABLE`; a result is
+samples (32 for individual stages, 128 for whole-pipeline stages). GPU results
+are polled with `GL_QUERY_RESULT_AVAILABLE`; a result is
 read with `GL_QUERY_RESULT` only after both timestamps are available. A full
 ring skips a new sample rather than waiting for the GPU.
 
@@ -30,7 +31,7 @@ The F3 performance lines and `RenderPerformanceProfiler.snapshot()` expose:
 - whole-frame median/p95/p99 and 1% low frame time/FPS through the existing
   paired `/hyperion benchmark` recorder;
 - active/visible regions and checked/geometry-visible sections;
-- GPU quad statistics, submitted mesh workgroups, and compute workgroups;
+- GPU quad statistics, submitted and deferred-actual task/mesh/compute workgroups;
 - actual buffer-copy bytes in the previous complete frame bucket and cumulative
   bytes;
 - visibility readback requests/completions and per-frame completions;
@@ -40,9 +41,11 @@ The F3 performance lines and `RenderPerformanceProfiler.snapshot()` expose:
 
 `SortRegionSectionPhase` is the implementation of the requested
 `RegionSectionSorter` stage; no duplicate sorter class was introduced.
-Submitted mesh workgroups are CPU-observed draw/command counts. They are not
-presented as a measurement of task-shader-emitted mesh workgroups; that requires
-an optional GPU counter experiment.
+Submitted mesh/compute workgroups are CPU-observed draw/command counts. When the
+profiler is enabled, optional shader statistics slots also count actual task,
+mesh, and compute workgroups (including empty/early-exit workgroups). Those values
+arrive through the existing deferred statistics readback and are labelled
+`latest`; they are not confused with the submitted counters.
 
 ## HYP-PERF-002 — single-flight occlusion traversal
 

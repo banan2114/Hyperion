@@ -114,7 +114,9 @@ public class RenderPipeline {
     private final IDeviceMappedBuffer terrainCommandBuffer;
     private final IDeviceMappedBuffer translucencyCommandBuffer;
     private final IDeviceMappedBuffer regionSortingList;
+    private static final int PROFILER_STATISTICS_SIZE = 16 * 4;
     private final IDeviceMappedBuffer statisticsBuffer;
+    private final int statisticsSize;
     private final IDeviceMappedBuffer transformationArray;
     private final IDeviceMappedBuffer originOffsetArray;
 
@@ -204,7 +206,8 @@ public class RenderPipeline {
         currentRegionIds = new BitSet(maxRegions);
         regionVisibilityTracking = new RegionVisibilityTracker(downloadStream, maxRegions);
 
-        statisticsBuffer = device.createDeviceOnlyMappedBuffer(4*4);
+        this.statisticsSize = RenderPerformanceProfiler.isEnabled() ? PROFILER_STATISTICS_SIZE : 4 * 4;
+        statisticsBuffer = device.createDeviceOnlyMappedBuffer(statisticsSize);
         stats = new Statistics();
 
         this.sceneUniformAddress = sceneUniform.getDeviceAddress();
@@ -779,7 +782,25 @@ public class RenderPipeline {
         stats.sectionCount = MemoryUtil.memGetInt(addr + 4);
         stats.quadCount = MemoryUtil.memGetInt(addr + 8);
         stats.cullCount = MemoryUtil.memGetInt(addr + 12);
+        if (RenderPerformanceProfiler.isEnabled()) {
+            long taskWorkgroups = readUnsignedInt(addr + 4 * 4)
+                    + readUnsignedInt(addr + 6 * 4)
+                    + readUnsignedInt(addr + 8 * 4)
+                    + readUnsignedInt(addr + 10 * 4);
+            long meshWorkgroups = readUnsignedInt(addr + 5 * 4)
+                    + readUnsignedInt(addr + 7 * 4)
+                    + readUnsignedInt(addr + 9 * 4)
+                    + readUnsignedInt(addr + 11 * 4)
+                    + readUnsignedInt(addr + 12 * 4)
+                    + readUnsignedInt(addr + 13 * 4);
+            RenderPerformanceProfiler.recordGpuWorkgroups(
+                    meshWorkgroups, taskWorkgroups, readUnsignedInt(addr + 14 * 4));
+        }
         RenderPerformanceProfiler.recordGeometryStats(stats.quadCount);
+    }
+
+    private static long readUnsignedInt(long addr) {
+        return Integer.toUnsignedLong(MemoryUtil.memGetInt(addr));
     }
 
     //Translucency is rendered in a very cursed and incorrect way
@@ -832,7 +853,7 @@ public class RenderPipeline {
         //Download statistics
         if (Hyperion.config.statistics_level.ordinal() > StatisticsLoggingLevel.FRUSTUM.ordinal()
                 || RenderPerformanceProfiler.isEnabled()) {
-            downloadStream.download(statisticsBuffer, 0, 4*4, statisticsCallback);
+            downloadStream.download(statisticsBuffer, 0, statisticsSize, statisticsCallback);
         }
 
 
@@ -840,8 +861,8 @@ public class RenderPipeline {
                 || RenderPerformanceProfiler.isEnabled()) {
             //glMemoryBarrier(GL_ALL_BARRIER_BITS);
             //Stupid bloody nvidia not following spec forcing me to use a upload stream
-            long upload = this.uploadStream.upload(statisticsBuffer, 0, 4*4);
-            MemoryUtil.memSet(upload, 0, 4*4);
+            long upload = this.uploadStream.upload(statisticsBuffer, 0, statisticsSize);
+            MemoryUtil.memSet(upload, 0, statisticsSize);
             //glClearNamedBufferSubData(statisticsBuffer.getId(), GL_R32UI, 0, 4 * 4, GL_RED_INTEGER, GL_UNSIGNED_INT, new int[]{0});
         }
     }
@@ -912,6 +933,8 @@ public class RenderPipeline {
                     + snapshot.coalescedTraversals() + "/" + snapshot.skippedTraversals());
             var pipelineCpu = snapshot.cpu().get(RenderPerformanceProfiler.Stage.PIPELINE);
             var pipelineGpu = snapshot.gpu().get(RenderPerformanceProfiler.Stage.PIPELINE);
+            info.add("Performance GPU workgroups latest mesh/task/compute=" + snapshot.gpuMeshWorkgroups()
+                    + "/" + snapshot.gpuTaskWorkgroups() + "/" + snapshot.gpuComputeWorkgroups());
             info.add("Performance pipeline CPU ms median/p95/p99="
                     + String.format("%.3f/%.3f/%.3f", pipelineCpu.medianMs(), pipelineCpu.p95Ms(), pipelineCpu.p99Ms())
                     + ", GPU ms=" + String.format("%.3f/%.3f/%.3f",
