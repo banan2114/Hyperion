@@ -497,7 +497,14 @@ public class SectionManager {
     }
 
     public void removeRegionById(int regionId) {
-        if (!this.regionManager.regionExists(regionId)) return;
+        if (!this.regionManager.regionExists(regionId)) {
+            // The region may already have been removed by the last section
+            // deletion. Do not leave its old total to leak into a reused id.
+            if (regionId >= 0 && regionId < this.regionManager.maxRegions()) {
+                this.translucencyRegionTracker.clearRegion(regionId);
+            }
+            return;
+        }
 
         // A region has 256 possible positions, but usually far fewer occupied
         // sections. Collect the real keys first because swap-remove changes the
