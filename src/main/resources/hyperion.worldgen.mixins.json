@@ -8,6 +8,7 @@
     "LevelChunkSectionMixin",
     "MaterialRuleListMixin",
     "NoiseChunkInterpolationMixin",
+    "PerlinNoiseFastPathMixin",
     "NoiseBasedChunkGeneratorMixin",
     "LithiumNoiseBasedChunkGeneratorMixin"
   ],

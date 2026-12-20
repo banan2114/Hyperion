@@ -159,6 +159,9 @@ tasks.matching { it.name == "runServer" }.configureEach {
         if (project.hasProperty("worldgenProbeNoInterpolation")) {
             jvmArgs "-Dhyperion.worldgen.probe.disableInterpolationFastPath=true"
         }
+        if (project.hasProperty("worldgenProbeNoPerlin")) {
+            jvmArgs "-Dhyperion.worldgen.probe.disablePerlinFastPath=true"
+        }
         if (project.hasProperty("worldgenProbeBaseline")) {
             dependsOn worldgenProbeBaselineSourceSet.classesTaskName
             classpath worldgenProbeBaselineSourceSet.output
