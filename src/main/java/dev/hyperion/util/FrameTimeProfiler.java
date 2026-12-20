@@ -1,45 +1,91 @@
 package dev.hyperion.util;
 
-import com.mojang.authlib.minecraft.client.MinecraftClient;
+import dev.hyperion.profiler.RenderPerformanceProfiler;
+import dev.hyperion.profiler.TimingStatistics;
 import net.minecraft.client.Minecraft;
-import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL15;
 import org.lwjgl.opengl.GL33;
 
-import java.nio.IntBuffer;
+import java.util.Arrays;
 
 import static org.lwjgl.opengl.GL15.glDeleteQueries;
 
-public class FrameTimeProfiler {
-    private int startQuery;
-    private int endQuery;
+/**
+ * A ring of timestamp-query pairs with deferred, non-blocking result reads.
+ *
+ * <p>A slot is reused only after both timestamps have been read. If every slot
+ * is still awaiting the GPU, a new sample is skipped. In particular, this class
+ * never calls {@code GL_QUERY_RESULT} to wait for an unfinished query.</p>
+ */
+public final class FrameTimeProfiler {
+    private static final int FREE = 0;
+    private static final int STARTED = 1;
+    private static final int ENDED = 2;
+
+    private static final class QuerySlot {
+        private int startQuery;
+        private int endQuery;
+        private int state = FREE;
+    }
+
+    private final QuerySlot[] slots;
+    private final long[] samples;
+    private int nextSlot;
+    private int activeSlot = -1;
     private boolean queriesCreated;
     private boolean queryStarted;
-    private boolean queryCompleted;
-
-    private final long[] samples;
-    private int index = 0;
-    private int count = 0;
-    private long total = 0;
+    private int index;
+    private int count;
+    private long total;
 
     public FrameTimeProfiler(int size) {
+        if (size <= 0) {
+            throw new IllegalArgumentException("Timestamp ring size must be positive");
+        }
+        slots = new QuerySlot[size];
+        for (int i = 0; i < size; i++) {
+            slots[i] = new QuerySlot();
+        }
         samples = new long[size];
+    }
+
+    private static boolean enabled() {
+        if (RenderPerformanceProfiler.isEnabled()) {
+            return true;
+        }
+        Minecraft minecraft = Minecraft.getInstance();
+        return minecraft != null && minecraft.getDebugOverlay().showDebugScreen();
     }
 
     private void ensureQueries() {
         if (queriesCreated) {
             return;
         }
-        startQuery = GL15.glGenQueries();
-        endQuery = GL15.glGenQueries();
+        for (QuerySlot slot : slots) {
+            slot.startQuery = GL15.glGenQueries();
+            slot.endQuery = GL15.glGenQueries();
+        }
         queriesCreated = true;
     }
 
+    private int findFreeSlot() {
+        for (int i = 0; i < slots.length; i++) {
+            int candidate = (nextSlot + i) % slots.length;
+            if (slots[candidate].state == FREE) {
+                nextSlot = (candidate + 1) % slots.length;
+                return candidate;
+            }
+        }
+        return -1;
+    }
+
     private void addSample(long timeNs) {
+        if (timeNs < 0) {
+            return;
+        }
         total -= samples[index];
         samples[index] = timeNs;
         total += timeNs;
-
         index = (index + 1) % samples.length;
         if (count < samples.length) {
             count++;
@@ -48,48 +94,68 @@ public class FrameTimeProfiler {
 
     public double getAverageMs() {
         pollResults();
-        return count == 0 ? 0 : (total / count) / 1_000_000.0;
+        return count == 0 ? 0 : total / count / 1_000_000.0;
     }
 
+    public TimingStatistics getStatistics() {
+        pollResults();
+        if (count == 0) {
+            return TimingStatistics.empty();
+        }
+        return TimingStatistics.from(Arrays.copyOf(samples, count));
+    }
+
+    /** Retires completed query pairs without waiting for the GPU. */
     public void pollResults() {
-        if (!queriesCreated || !queryCompleted) {
+        if (!queriesCreated) {
             return;
         }
-        // GL_QUERY_RESULT can block until the GPU reaches the timestamp. Debug
-        // info is allowed to skip this sample until both queries are ready.
-        if (GL33.glGetQueryObjecti(startQuery, GL33.GL_QUERY_RESULT_AVAILABLE) == 0
-                || GL33.glGetQueryObjecti(endQuery, GL33.GL_QUERY_RESULT_AVAILABLE) == 0) {
-            return;
+        for (QuerySlot slot : slots) {
+            if (slot.state != ENDED) {
+                continue;
+            }
+            if (GL33.glGetQueryObjecti(slot.startQuery, GL33.GL_QUERY_RESULT_AVAILABLE) == 0
+                    || GL33.glGetQueryObjecti(slot.endQuery, GL33.GL_QUERY_RESULT_AVAILABLE) == 0) {
+                continue;
+            }
+            long start = GL33.glGetQueryObjectui64(slot.startQuery, GL33.GL_QUERY_RESULT);
+            long end = GL33.glGetQueryObjectui64(slot.endQuery, GL33.GL_QUERY_RESULT);
+            addSample(end - start);
+            slot.state = FREE;
         }
-        long t0 = GL33.glGetQueryObjectui64(startQuery, GL33.GL_QUERY_RESULT);
-        long t1 = GL33.glGetQueryObjectui64(endQuery, GL33.GL_QUERY_RESULT);
-        addSample(t1 - t0);
-        queryCompleted = false;
     }
 
     public void startQuery() {
-        queryStarted = false;
-        queryCompleted = false;
-        if (!Minecraft.getInstance().getDebugOverlay().showDebugScreen())
-            return;
-        if (!queriesCreated) {
-            ensureQueries();
-        } else {
-            glDeleteQueries(startQuery);
-            glDeleteQueries(endQuery);
-            endQuery = GL15.glGenQueries();
-            startQuery = GL15.glGenQueries();
+        // Pairing is expected from the render thread. Close a missed end before
+        // reusing the profiler so a slot cannot be stranded in STARTED state.
+        if (queryStarted && activeSlot >= 0) {
+            endQuery();
         }
-        GL33.glQueryCounter(startQuery, GL33.GL_TIMESTAMP);
+        queryStarted = false;
+        activeSlot = -1;
+        if (!enabled()) {
+            return;
+        }
+        ensureQueries();
+        pollResults();
+        int slotIndex = findFreeSlot();
+        if (slotIndex < 0) {
+            return;
+        }
+        activeSlot = slotIndex;
+        QuerySlot slot = slots[slotIndex];
+        slot.state = STARTED;
+        GL33.glQueryCounter(slot.startQuery, GL33.GL_TIMESTAMP);
         queryStarted = true;
     }
 
     public void endQuery() {
-        if (!queriesCreated || !queryStarted
-                || !Minecraft.getInstance().getDebugOverlay().showDebugScreen())
+        if (!queryStarted || activeSlot < 0) {
             return;
-        GL33.glQueryCounter(endQuery, GL33.GL_TIMESTAMP);
-        queryCompleted = true;
+        }
+        QuerySlot slot = slots[activeSlot];
+        GL33.glQueryCounter(slot.endQuery, GL33.GL_TIMESTAMP);
+        slot.state = ENDED;
         queryStarted = false;
     }
 
@@ -97,12 +163,19 @@ public class FrameTimeProfiler {
         if (!queriesCreated) {
             return;
         }
-        glDeleteQueries(startQuery);
-        glDeleteQueries(endQuery);
-        startQuery = 0;
-        endQuery = 0;
+        for (QuerySlot slot : slots) {
+            glDeleteQueries(slot.startQuery);
+            glDeleteQueries(slot.endQuery);
+            slot.startQuery = 0;
+            slot.endQuery = 0;
+            slot.state = FREE;
+        }
         queriesCreated = false;
         queryStarted = false;
-        queryCompleted = false;
+        activeSlot = -1;
+        index = 0;
+        count = 0;
+        total = 0;
+        Arrays.fill(samples, 0);
     }
 }

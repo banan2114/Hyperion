@@ -16,7 +16,7 @@ import dev.hyperion.mixin.minecraft.TextureAtlasAccessor;
 import dev.hyperion.sodiumCompat.ShaderLoader;
 import dev.hyperion.renderers.*;
 import dev.hyperion.util.DownloadTaskStream;
-import dev.hyperion.util.FrameTimeProfiler;
+import dev.hyperion.profiler.RenderPerformanceProfiler;
 import dev.hyperion.util.TickableManager;
 import dev.hyperion.util.UploadingBufferStream;
 import net.caffeinemc.mods.sodium.client.SodiumClientMod;
@@ -164,8 +164,6 @@ public class RenderPipeline {
 
     private final Statistics stats;
     private final DownloadTaskStream.IDownloadFinishedCallback statisticsCallback = this::readStatistics;
-    private final FrameTimeProfiler primaryFrameTimeProfiler = new FrameTimeProfiler(100);
-    private final FrameTimeProfiler transluscentFrameTimeProfiler = new FrameTimeProfiler(100);
 
     public RenderPipeline(RenderDevice device, UploadingBufferStream uploadStream, DownloadTaskStream downloadStream, SectionManager sectionManager) {
         ShaderLoader.clearCache();
@@ -292,10 +290,28 @@ public class RenderPipeline {
 
     // Frustum transitions invalidate GPU history before the next draw. Temporal
     // coherence is an optimization, not a reason to leave stale visibility behind.
-    public void renderFrame(Viewport frustum, ChunkRenderMatrices crm, double px, double py, double pz) {//NOTE: can use any of the command list rendering commands to basicly draw X indirects using the same shader, thus allowing for terrain to be rendered very efficently
+    public void renderFrame(Viewport frustum, ChunkRenderMatrices crm, double px, double py, double pz) {
+        RenderPerformanceProfiler.beginFrame();
+        if (!RenderPerformanceProfiler.isEnabled()) {
+            renderFrameInternal(frustum, crm, px, py, pz);
+            return;
+        }
+        RenderPerformanceProfiler.cpuStart(RenderPerformanceProfiler.Stage.PIPELINE);
+        RenderPerformanceProfiler.gpuStart(RenderPerformanceProfiler.Stage.PIPELINE);
+        try {
+            renderFrameInternal(frustum, crm, px, py, pz);
+        } finally {
+            RenderPerformanceProfiler.gpuEnd(RenderPerformanceProfiler.Stage.PIPELINE);
+            RenderPerformanceProfiler.cpuEnd(RenderPerformanceProfiler.Stage.PIPELINE);
+            RenderPerformanceProfiler.poll();
+        }
+    }
+
+    private void renderFrameInternal(Viewport frustum, ChunkRenderMatrices crm, double px, double py, double pz) {//NOTE: can use any of the command list rendering commands to basicly draw X indirects using the same shader, thus allowing for terrain to be rendered very efficently
 
         var rm = sectionManager.getRegionManager();
         if (rm.regionCount() == 0) {
+            RenderPerformanceProfiler.recordRegions(0, 0);
             invalidateAllVisibility();
             tickWithoutRender();
             return;//Dont render anything if there is nothing to render
@@ -334,6 +350,8 @@ public class RenderPipeline {
 
         //Enqueue all the visible regions
         {
+            RenderPerformanceProfiler.cpuStart(RenderPerformanceProfiler.Stage.REGION_TRAVERSAL);
+            try {
 
             //The region data indicies is located at the end of the sceneUniform
             for (int i = rm.nextActiveRegionId(0); i >= 0; i = rm.nextActiveRegionId(i + 1)) {
@@ -365,6 +383,7 @@ public class RenderPipeline {
 
             }
 
+            RenderPerformanceProfiler.recordRegions(rm.regionCount(), visibleRegions);
             if (visibleRegions == 0) {
                 updateRegionSlots(rm, 0);
                 tickWithoutRender();
@@ -382,6 +401,9 @@ public class RenderPipeline {
 
             if (Hyperion.config.statistics_level != StatisticsLoggingLevel.NONE) {
                 stats.frustumCount = visibleRegions;
+            }
+            } finally {
+                RenderPerformanceProfiler.cpuEnd(RenderPerformanceProfiler.Stage.REGION_TRAVERSAL);
             }
         }
 
@@ -468,16 +490,26 @@ public class RenderPipeline {
         int regionSortSize = this.regionSortSize;
 
         if (regionSortSize != 0){
-            long regionSortUpload = uploadStream.upload(regionSortingList, 0, regionSortSize * 2);
-            for (int i = 0; i < regionSortSize; i++) {
-                MemoryUtil.memPutShort(regionSortUpload, (short) this.regionSortList[i]);
-                regionSortUpload += 2;
+            RenderPerformanceProfiler.cpuStart(RenderPerformanceProfiler.Stage.REGION_SORT);
+            try {
+                long regionSortUpload = uploadStream.upload(regionSortingList, 0, regionSortSize * 2);
+                for (int i = 0; i < regionSortSize; i++) {
+                    MemoryUtil.memPutShort(regionSortUpload, (short) this.regionSortList[i]);
+                    regionSortUpload += 2;
+                }
+                clearRegionsToSort();
+            } finally {
+                RenderPerformanceProfiler.cpuEnd(RenderPerformanceProfiler.Stage.REGION_SORT);
             }
-            clearRegionsToSort();
         }
 
-        sectionManager.commitChanges();//Commit all uploads done to the terrain and meta data
-        uploadStream.commit();
+        RenderPerformanceProfiler.cpuStart(RenderPerformanceProfiler.Stage.UPLOAD);
+        try {
+            sectionManager.commitChanges();//Commit all uploads done to the terrain and meta data
+            uploadStream.commit();
+        } finally {
+            RenderPerformanceProfiler.cpuEnd(RenderPerformanceProfiler.Stage.UPLOAD);
+        }
 
         TickableManager.TickAll();
 
@@ -496,7 +528,7 @@ public class RenderPipeline {
         if (prevRegionCount != 0) {
             glEnable(GL_DEPTH_TEST);
             terrainRasterizer.raster(prevRegionCount, this.terrainCommandBufferAddress,
-                    blockTextureId, lightTextureId, primaryFrameTimeProfiler);
+                    blockTextureId, lightTextureId);
             glMemoryBarrier(GL_FRAMEBUFFER_BARRIER_BIT);
         }
 
@@ -744,11 +776,28 @@ public class RenderPipeline {
         stats.sectionCount = MemoryUtil.memGetInt(addr + 4);
         stats.quadCount = MemoryUtil.memGetInt(addr + 8);
         stats.cullCount = MemoryUtil.memGetInt(addr + 12);
+        RenderPerformanceProfiler.recordGeometryStats(stats.quadCount);
     }
 
     //Translucency is rendered in a very cursed and incorrect way
     // it hijacks the unassigned indirect command dispatch and uses that to dispatch the translucent chunks as well
     public void renderTranslucent() {
+        if (!RenderPerformanceProfiler.isEnabled()) {
+            renderTranslucentInternal();
+            return;
+        }
+        RenderPerformanceProfiler.cpuStart(RenderPerformanceProfiler.Stage.TRANSLUCENT_PIPELINE);
+        RenderPerformanceProfiler.gpuStart(RenderPerformanceProfiler.Stage.TRANSLUCENT_PIPELINE);
+        try {
+            renderTranslucentInternal();
+        } finally {
+            RenderPerformanceProfiler.gpuEnd(RenderPerformanceProfiler.Stage.TRANSLUCENT_PIPELINE);
+            RenderPerformanceProfiler.cpuEnd(RenderPerformanceProfiler.Stage.TRANSLUCENT_PIPELINE);
+            RenderPerformanceProfiler.poll();
+        }
+    }
+
+    private void renderTranslucentInternal() {
         refreshTextureBindings(Minecraft.getInstance());
         glEnableClientState(GL_UNIFORM_BUFFER_UNIFIED_NV);
         glEnableClientState(GL_VERTEX_ATTRIB_ARRAY_UNIFIED_NV);
@@ -763,7 +812,7 @@ public class RenderPipeline {
             RenderSystem.enableBlend();
             RenderSystem.blendFuncSeparate(GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA, GlStateManager.SourceFactor.ONE, GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA);
             translucencyTerrainRasterizer.raster(prevRegionCount, this.translucencyCommandBufferAddress,
-                    blockTextureId, lightTextureId, transluscentFrameTimeProfiler);
+                    blockTextureId, lightTextureId);
             RenderSystem.disableBlend();
             RenderSystem.defaultBlendFunc();
             glDisable(GL_DEPTH_TEST);
@@ -778,12 +827,14 @@ public class RenderPipeline {
 
 
         //Download statistics
-        if (Hyperion.config.statistics_level.ordinal() > StatisticsLoggingLevel.FRUSTUM.ordinal()){
+        if (Hyperion.config.statistics_level.ordinal() > StatisticsLoggingLevel.FRUSTUM.ordinal()
+                || RenderPerformanceProfiler.isEnabled()) {
             downloadStream.download(statisticsBuffer, 0, 4*4, statisticsCallback);
         }
 
 
-        if (Hyperion.config.statistics_level.ordinal() > StatisticsLoggingLevel.FRUSTUM.ordinal()) {
+        if (Hyperion.config.statistics_level.ordinal() > StatisticsLoggingLevel.FRUSTUM.ordinal()
+                || RenderPerformanceProfiler.isEnabled()) {
             //glMemoryBarrier(GL_ALL_BARRIER_BITS);
             //Stupid bloody nvidia not following spec forcing me to use a upload stream
             long upload = this.uploadStream.upload(statisticsBuffer, 0, 4*4);
@@ -798,8 +849,7 @@ public class RenderPipeline {
         }
         deleted = true;
         regionVisibilityTracking.delete();
-        primaryFrameTimeProfiler.delete();
-        transluscentFrameTimeProfiler.delete();
+        RenderPerformanceProfiler.delete();
 
         sceneUniform.delete();
         regionVisibility.delete();
@@ -843,8 +893,17 @@ public class RenderPipeline {
             }
             info.addAll(List.of(builder.toString().split("\n")));
         }
-        info.add("Primary frame time: " +  String.format("%.03f", primaryFrameTimeProfiler.getAverageMs()) + "ms");
-        info.add("Translucent frame time: " +  String.format("%.03f", transluscentFrameTimeProfiler.getAverageMs()) + "ms");
+        if (RenderPerformanceProfiler.isEnabled()) {
+            var snapshot = RenderPerformanceProfiler.snapshot();
+            info.add("Performance: active/visible regions=" + snapshot.activeRegions() + "/" + snapshot.visibleRegions()
+                    + ", sections=" + snapshot.checkedSections() + "/" + snapshot.visibleSections()
+                    + ", quads=" + snapshot.quads() + ", mesh/compute workgroups="
+                    + snapshot.meshWorkgroups() + "/" + snapshot.computeWorkgroups());
+            info.add("Performance: uploaded bytes/frame=" + snapshot.uploadedBytesPerFrame()
+                    + ", visibility readbacks/frame=" + snapshot.visibilityReadbacksPerFrame()
+                    + ", traversal completed/coalesced/skipped=" + snapshot.completedTraversals() + "/"
+                    + snapshot.coalescedTraversals() + "/" + snapshot.skippedTraversals());
+        }
     }
 
     public void reloadShaders() {

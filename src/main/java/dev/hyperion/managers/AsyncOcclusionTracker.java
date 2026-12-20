@@ -2,6 +2,7 @@ package dev.hyperion.managers;
 
 import com.mojang.blaze3d.systems.RenderSystem;
 import it.unimi.dsi.fastutil.longs.Long2ReferenceMap;
+import dev.hyperion.profiler.RenderPerformanceProfiler;
 import dev.hyperion.sodiumCompat.IRenderSectionExtension;
 import net.caffeinemc.mods.sodium.client.SodiumClientMod;
 import net.caffeinemc.mods.sodium.client.render.chunk.ChunkUpdateType;
@@ -18,26 +19,50 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.level.Level;
 import org.jetbrains.annotations.Nullable;
 
+import static dev.hyperion.profiler.RenderPerformanceProfiler.Stage.OCCLUSION_TRAVERSAL;
+import static dev.hyperion.profiler.RenderPerformanceProfiler.Stage.OCCLUSION_WAIT;
+
 import java.util.*;
 import java.util.concurrent.ConcurrentLinkedQueue;
-import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
-import static java.lang.Thread.MAX_PRIORITY;
-
 public class AsyncOcclusionTracker {
-    private final OcclusionCuller occlusionCuller;
-    private final Thread cullThread;
-    private final Level world;
+    private static final class TraversalState {
+        private final Viewport viewport;
+        private final SectionPos chunkCoord;
+        private final float searchDistance;
+        private final boolean useOcclusionCulling;
+        private final long submittedNanos;
 
-    private volatile boolean running = true;
+        private TraversalState(Viewport viewport, float searchDistance, boolean useOcclusionCulling) {
+            this.viewport = viewport;
+            this.chunkCoord = viewport.getChunkCoord();
+            this.searchDistance = searchDistance;
+            this.useOcclusionCulling = useOcclusionCulling;
+            this.submittedNanos = System.nanoTime();
+        }
+
+        private boolean sameCameraAndSettings(TraversalState other) {
+            if (other == null || this.viewport != other.viewport
+                    || this.searchDistance != other.searchDistance
+                    || this.useOcclusionCulling != other.useOcclusionCulling) {
+                return false;
+            }
+            // Viewport identity is stable for a given camera/frustum update.
+            // Fractional movement within one section intentionally coalesces.
+            return true;
+        }
+    }
+
+    private final OcclusionCuller occlusionCuller;
+    private final SingleFlightTraversal<TraversalState> traversal;
+    private final Level world;
     private final AtomicBoolean deleted = new AtomicBoolean();
+    private volatile boolean running = true;
     private volatile int frame = 0;
     private volatile Viewport viewport = null;
-
-    private final Semaphore framesAhead = new Semaphore(0);
 
     private static final TextureAtlasSprite[] EMPTY_SPRITES = new TextureAtlasSprite[0];
 
@@ -49,6 +74,7 @@ public class AsyncOcclusionTracker {
     private final Set<TextureAtlasSprite> animatedSpriteSet = new HashSet<>();
     private final OcclusionCuller.Visitor visitor = this::visitSection;
     private int visibleGeometryCount;
+    private int checkedSectionCount;
 
     private Viewport visitorViewport;
     private SectionPos visitorChunkCoord;
@@ -71,83 +97,93 @@ public class AsyncOcclusionTracker {
         this.outputRebuildQueue = outputRebuildQueue;
         this.world = world;
 
-        this.cullThread = new Thread(this::run);
-        this.cullThread.setName("Cull thread");
-        this.cullThread.setPriority(MAX_PRIORITY);
-        this.cullThread.start();
+        this.traversal = new SingleFlightTraversal<>(
+                "Cull thread",
+                TraversalState::sameCameraAndSettings,
+                this::traverse);
+        this.traversal.start(Thread.MAX_PRIORITY);
     }
 
-    private void run() {
-        while (running) {
-            framesAhead.acquireUninterruptibly();
-            if (!running) break;
-            long startTime = System.nanoTime();
-
-            final boolean animateVisibleSpritesOnly = SodiumClientMod.options().performance.animateOnlyVisibleTextures;
-            List<RenderSection> chunkUpdates = chunkUpdatesPool.poll();
-            if (chunkUpdates == null) {
-                chunkUpdates = new ArrayList<>();
-            } else {
-                chunkUpdates.clear();
-            }
-            List<RenderSection> blockEntitySections = blockEntitySectionsBuffer;
-            blockEntitySections.clear();
-            if (animateVisibleSpritesOnly) {
-                animatedSpriteSet.clear();
-            }
-
-            visitorViewport = viewport;
-            visitorChunkCoord = visitorViewport.getChunkCoord();
-            visitorChunkUpdates = chunkUpdates;
-            visitorBlockEntitySections = blockEntitySections;
-            visitorAnimatedSprites = animateVisibleSpritesOnly ? animatedSpriteSet : null;
-            visibleGeometryCount = 0;
-
-            frame++;
-            float searchDistance = this.getSearchDistance();
-            boolean useOcclusionCulling = this.shouldUseOcclusionCulling;
-            try {
-                this.occlusionCuller.findVisible(visitor, visitorViewport, searchDistance, useOcclusionCulling, frame);
-            } catch (Throwable e) {
-                System.err.println("Error doing traversal");
-                e.printStackTrace();
-            }
-
-            if (!chunkUpdates.isEmpty()) {
-                var previous = atomicBfsResult.getAndSet(chunkUpdates);
-                if (previous != null) {
-                    // The previous result was never consumed by update(), so it is safe to recycle it.
-                    for (var section : previous) {
-                        if (section.isDisposed())
-                            continue;
-                        ((IRenderSectionExtension) section).isSeen(false);
-                    }
-                    previous.clear();
-                    chunkUpdatesPool.offer(previous);
-                }
-            } else {
-                chunkUpdatesPool.offer(chunkUpdates);
-            }
-            this.chunkVisibilityCount = visibleGeometryCount;
-            if (blockEntitySections.isEmpty()) {
-                blockEntitySectionsRef.set(Collections.emptyList());
-            } else {
-                blockEntitySectionsRef.set(blockEntitySections);
-                // Do not reuse a published list: the render thread may still be reading it.
-                blockEntitySectionsBuffer = new ArrayList<>();
-            }
-            if (animateVisibleSpritesOnly) {
-                visibleAnimatedSpritesRef.set(animatedSpriteSet.isEmpty()
-                        ? EMPTY_SPRITES
-                        : animatedSpriteSet.toArray(EMPTY_SPRITES));
-            } else {
-                visibleAnimatedSpritesRef.set(null);
-            }
-            iterationTimeMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startTime);
+    private void traverse(TraversalState state) {
+        RenderPerformanceProfiler.cpuStart(OCCLUSION_TRAVERSAL);
+        try {
+            traverseInternal(state);
+        } finally {
+            RenderPerformanceProfiler.cpuEnd(OCCLUSION_TRAVERSAL);
         }
     }
 
+    private void traverseInternal(TraversalState state) {
+        long startTime = System.nanoTime();
+        RenderPerformanceProfiler.recordCpu(OCCLUSION_WAIT, startTime - state.submittedNanos);
+
+        final boolean animateVisibleSpritesOnly = SodiumClientMod.options().performance.animateOnlyVisibleTextures;
+        List<RenderSection> chunkUpdates = chunkUpdatesPool.poll();
+        if (chunkUpdates == null) {
+            chunkUpdates = new ArrayList<>();
+        } else {
+            chunkUpdates.clear();
+        }
+        List<RenderSection> blockEntitySections = blockEntitySectionsBuffer;
+        blockEntitySections.clear();
+        if (animateVisibleSpritesOnly) {
+            animatedSpriteSet.clear();
+        }
+
+        visitorViewport = state.viewport;
+        visitorChunkCoord = state.chunkCoord;
+        visitorChunkUpdates = chunkUpdates;
+        visitorBlockEntitySections = blockEntitySections;
+        visitorAnimatedSprites = animateVisibleSpritesOnly ? animatedSpriteSet : null;
+        visibleGeometryCount = 0;
+        checkedSectionCount = 0;
+
+        int traversalFrame = ++frame;
+        try {
+            this.occlusionCuller.findVisible(visitor, visitorViewport, state.searchDistance,
+                    state.useOcclusionCulling, traversalFrame);
+        } catch (Throwable e) {
+            System.err.println("Error doing traversal");
+            e.printStackTrace();
+        }
+
+        if (!chunkUpdates.isEmpty()) {
+            var previous = atomicBfsResult.getAndSet(chunkUpdates);
+            if (previous != null) {
+                // The previous result was never consumed by update(), so it is safe to recycle it.
+                for (var section : previous) {
+                    if (section.isDisposed())
+                        continue;
+                    ((IRenderSectionExtension) section).isSeen(false);
+                }
+                previous.clear();
+                chunkUpdatesPool.offer(previous);
+            }
+        } else {
+            chunkUpdatesPool.offer(chunkUpdates);
+        }
+        this.chunkVisibilityCount = visibleGeometryCount;
+        if (blockEntitySections.isEmpty()) {
+            blockEntitySectionsRef.set(Collections.emptyList());
+        } else {
+            blockEntitySectionsRef.set(blockEntitySections);
+            // Do not reuse a published list: the render thread may still be reading it.
+            blockEntitySectionsBuffer = new ArrayList<>();
+        }
+        if (animateVisibleSpritesOnly) {
+            visibleAnimatedSpritesRef.set(animatedSpriteSet.isEmpty()
+                    ? EMPTY_SPRITES
+                    : animatedSpriteSet.toArray(EMPTY_SPRITES));
+        } else {
+            visibleAnimatedSpritesRef.set(null);
+        }
+        iterationTimeMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startTime);
+        RenderPerformanceProfiler.recordTraversalSections(checkedSectionCount, visibleGeometryCount);
+        publishTraversalCounters();
+    }
+
     private void visitSection(RenderSection section) {
+        checkedSectionCount++;
         if (section.getPendingUpdate() != null && section.getTaskCancellationToken() == null) {
             if (!((IRenderSectionExtension) section).isSubmittedRebuild() && !((IRenderSectionExtension) section).isSeen()) {
                 ((IRenderSectionExtension) section).isSeen(true);
@@ -176,16 +212,19 @@ public class AsyncOcclusionTracker {
     }
 
     public final void update(Viewport viewport, Camera camera, boolean spectator) {
-        if (!running) {
+        if (!running || viewport == null) {
             return;
         }
         this.shouldUseOcclusionCulling = this.shouldUseOcclusionCulling(camera, spectator);
-
         this.viewport = viewport;
 
-        if (framesAhead.availablePermits() < 5) {//This stops a runaway when the traversal time is greater than frametime
-            framesAhead.release();
-        }
+        // Fog and render-distance settings are render-thread state. Resolve
+        // them before handing an immutable traversal state to the worker.
+        float searchDistance = this.getSearchDistance2();
+        boolean useOcclusionCulling = this.shouldUseOcclusionCulling;
+        TraversalState state = new TraversalState(viewport, searchDistance, useOcclusionCulling);
+        traversal.submit(state);
+        publishTraversalCounters();
 
         var bfsResult = atomicBfsResult.getAndSet(null);
         if (bfsResult != null) {
@@ -213,23 +252,11 @@ public class AsyncOcclusionTracker {
             return;
         }
         running = false;
-        // Wake a worker waiting for its next frame. A worker already inside
-        // traversal is allowed to finish, then observes running == false.
-        framesAhead.release(1000);
-        boolean interrupted = false;
-        while (true) {
-            try {
-                cullThread.join();
-                break;
-            } catch (InterruptedException e) {
-                // Do not tear down renderer state while this thread is alive.
-                interrupted = true;
-            }
-        }
+        // Stop accepting work and wait for an in-flight traversal. The worker
+        // observes the stopped flag before starting another pending state.
+        traversal.close();
         clearPendingResults();
-        if (interrupted) {
-            Thread.currentThread().interrupt();
-        }
+        publishTraversalCounters();
     }
 
     private void clearPendingResults() {
@@ -273,7 +300,7 @@ public class AsyncOcclusionTracker {
         if (SodiumClientMod.options().performance.useFogOcclusion) {
             distance = this.getEffectiveRenderDistance();
         } else {
-            distance = this.getRenderDistance();
+            distance = this.getSearchDistance();
         }
 
         return distance;
@@ -327,5 +354,35 @@ public class AsyncOcclusionTracker {
 
     public int getLastVisibilityCount() {
         return this.chunkVisibilityCount;
+    }
+
+    private void publishTraversalCounters() {
+        if (!RenderPerformanceProfiler.isEnabled()) {
+            return;
+        }
+        var counters = traversal.counters();
+        RenderPerformanceProfiler.recordTraversalCounters(
+                counters.completed(), counters.coalesced(), counters.skipped(),
+                counters.workerBusy(), counters.pending());
+    }
+
+    public long getCompletedTraversals() {
+        return traversal.counters().completed();
+    }
+
+    public long getCoalescedTraversals() {
+        return traversal.counters().coalesced();
+    }
+
+    public long getSkippedTraversals() {
+        return traversal.counters().skipped();
+    }
+
+    public boolean isTraversalBusy() {
+        return traversal.counters().workerBusy();
+    }
+
+    public boolean hasPendingTraversal() {
+        return traversal.counters().pending();
     }
 }

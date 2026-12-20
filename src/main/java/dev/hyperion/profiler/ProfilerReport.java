@@ -92,6 +92,8 @@ public final class ProfilerReport {
             reportMetadata.put("median_frame_ms", Double.toString(statistics.medianFrameMs()));
             reportMetadata.put("p95_frame_ms", Double.toString(statistics.p95FrameMs()));
             reportMetadata.put("p99_frame_ms", Double.toString(statistics.p99FrameMs()));
+            reportMetadata.put("one_percent_low_frame_ms", Double.toString(statistics.onePercentLowFrameMs()));
+            reportMetadata.put("one_percent_low_fps", Double.toString(statistics.onePercentLowFps()));
         }
         reportMetadata.put("csv", csv.getFileName().toString());
         writeProperties(summary, reportMetadata);
@@ -147,6 +149,10 @@ public final class ProfilerReport {
             lines.add("disabled_p95_frame_ms=" + disabled.statistics().p95FrameMs());
             lines.add("enabled_p99_frame_ms=" + enabled.statistics().p99FrameMs());
             lines.add("disabled_p99_frame_ms=" + disabled.statistics().p99FrameMs());
+            lines.add("enabled_one_percent_low_frame_ms=" + enabled.statistics().onePercentLowFrameMs());
+            lines.add("disabled_one_percent_low_frame_ms=" + disabled.statistics().onePercentLowFrameMs());
+            lines.add("enabled_one_percent_low_fps=" + enabled.statistics().onePercentLowFps());
+            lines.add("disabled_one_percent_low_fps=" + disabled.statistics().onePercentLowFps());
             addMetadata(lines, enabled.comparisonMetadata());
         } else {
             if (enabled != null) {
@@ -212,6 +218,8 @@ public final class ProfilerReport {
             lines.add(prefix + "_average_frame_ms=" + run.statistics().averageFrameMs());
             lines.add(prefix + "_p95_frame_ms=" + run.statistics().p95FrameMs());
             lines.add(prefix + "_p99_frame_ms=" + run.statistics().p99FrameMs());
+            lines.add(prefix + "_one_percent_low_frame_ms=" + run.statistics().onePercentLowFrameMs());
+            lines.add(prefix + "_one_percent_low_fps=" + run.statistics().onePercentLowFps());
         }
         if (run.invalidReason() != null) {
             lines.add(prefix + "_invalid_reason=" + singleLine(run.invalidReason()));

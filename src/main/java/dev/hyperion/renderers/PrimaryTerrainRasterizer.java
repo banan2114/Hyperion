@@ -1,12 +1,13 @@
 package dev.hyperion.renderers;
 
 import dev.hyperion.gl.shader.Shader;
+import dev.hyperion.profiler.RenderPerformanceProfiler;
 import dev.hyperion.sodiumCompat.ShaderLoader;
-import dev.hyperion.util.FrameTimeProfiler;
 import net.minecraft.resources.ResourceLocation;
 
 import static dev.hyperion.RenderPipeline.GL_DRAW_INDIRECT_ADDRESS_NV;
 import static dev.hyperion.gl.shader.ShaderType.*;
+import static dev.hyperion.profiler.RenderPerformanceProfiler.Stage.PRIMARY_TERRAIN;
 import static org.lwjgl.opengl.NVMeshShader.glMultiDrawMeshTasksIndirectNV;
 import static org.lwjgl.opengl.NVVertexBufferUnifiedMemory.glBufferAddressRangeNV;
 
@@ -17,15 +18,21 @@ public class PrimaryTerrainRasterizer extends Phase {
             .addSource(MESH, ShaderLoader.parse(ResourceLocation.fromNamespaceAndPath("hyperion", "terrain/mesh.glsl")))
             .addSource(FRAGMENT, ShaderLoader.parse(ResourceLocation.fromNamespaceAndPath("hyperion", "terrain/frag.frag"))).compile();
 
-    public void raster(int regionCount, long commandAddr, int blockId, int lightId, FrameTimeProfiler frameTimeProfiler) {
-        shader.bind();
-        samplers.bind(blockId, lightId);
+    public void raster(int regionCount, long commandAddr, int blockId, int lightId) {
+        RenderPerformanceProfiler.cpuStart(PRIMARY_TERRAIN);
+        RenderPerformanceProfiler.gpuStart(PRIMARY_TERRAIN);
+        try {
+            shader.bind();
+            samplers.bind(blockId, lightId);
 
-        glBufferAddressRangeNV(GL_DRAW_INDIRECT_ADDRESS_NV, 0, commandAddr, regionCount*8L);//Bind the command buffer
-        frameTimeProfiler.startQuery();
-        glMultiDrawMeshTasksIndirectNV( 0, regionCount, 0);
-        frameTimeProfiler.endQuery();
-        samplers.unbind();
+            glBufferAddressRangeNV(GL_DRAW_INDIRECT_ADDRESS_NV, 0, commandAddr, regionCount*8L);//Bind the command buffer
+            glMultiDrawMeshTasksIndirectNV(0, regionCount, 0);
+            RenderPerformanceProfiler.recordMeshWorkgroups(regionCount);
+        } finally {
+            RenderPerformanceProfiler.gpuEnd(PRIMARY_TERRAIN);
+            RenderPerformanceProfiler.cpuEnd(PRIMARY_TERRAIN);
+            samplers.unbind();
+        }
     }
 
     public void delete() {

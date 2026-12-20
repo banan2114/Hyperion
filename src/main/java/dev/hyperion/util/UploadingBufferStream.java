@@ -8,6 +8,7 @@ import dev.hyperion.gl.GlFence;
 import dev.hyperion.gl.RenderDevice;
 import dev.hyperion.gl.buffers.Buffer;
 import dev.hyperion.gl.buffers.PersistentClientMappedBuffer;
+import dev.hyperion.profiler.RenderPerformanceProfiler;
 
 import java.lang.ref.WeakReference;
 import java.util.ArrayDeque;
@@ -190,6 +191,7 @@ public class UploadingBufferStream {
 
             glCopyNamedBufferSubData(this.uploadBuffer.getId(), first.target.getId(),
                     sourceOffset, targetOffset, copySize);
+            RenderPerformanceProfiler.recordUpload(copySize);
             for (int j = i; j < end; j++) {
                 UploadData entry = this.uploadList.get(j);
                 entry.target = null;

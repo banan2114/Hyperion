@@ -3,6 +3,7 @@ package dev.hyperion.sodiumCompat;
 import dev.hyperion.Hyperion;
 import dev.hyperion.config.StatisticsLoggingLevel;
 import dev.hyperion.config.TranslucencySortingLevel;
+import dev.hyperion.profiler.RenderPerformanceProfiler;
 import net.caffeinemc.mods.sodium.client.gl.shader.ShaderConstants;
 import net.caffeinemc.mods.sodium.client.gl.shader.ShaderParser;
 import net.minecraft.resources.ResourceLocation;
@@ -23,20 +24,26 @@ public class ShaderLoader {
             boolean renderFog,
             boolean sodiumVertexFormat,
             boolean cullDegenerateTriangles,
-            boolean barycentric
+            boolean barycentric,
+            boolean performanceProfiler
     ) {}
 
     public static String parse(ResourceLocation path) {
+        boolean performanceProfiler = RenderPerformanceProfiler.isEnabled();
+        int statisticsLevel = performanceProfiler
+                ? StatisticsLoggingLevel.CULL.ordinal()
+                : Hyperion.config.statistics_level.ordinal();
         CacheKey key = new CacheKey(
                 path,
-                Hyperion.config.statistics_level.ordinal(),
+                statisticsLevel,
                 Hyperion.config.translucency_sorting_level.ordinal(),
                 HyperionCompactChunkVertex.TEXTURE_MAX_VALUE,
                 Hyperion.IS_DEBUG,
                 Hyperion.config.render_fog,
                 Hyperion.config.use_sodium_vertex_format,
                 Hyperion.config.cull_degenerate_triangles,
-                Hyperion.config.use_nv_fragment_shader_barycentric
+                Hyperion.config.use_nv_fragment_shader_barycentric,
+                performanceProfiler
         );
         String cached = PARSED_SOURCES.get(key);
         if (cached != null) {
@@ -56,12 +63,18 @@ public class ShaderLoader {
     }
 
     private static String parseUncached(ResourceLocation path, Consumer<ShaderConstants.Builder> constantBuilder) {
+        int statisticsLevel = RenderPerformanceProfiler.isEnabled()
+                ? StatisticsLoggingLevel.CULL.ordinal()
+                : Hyperion.config.statistics_level.ordinal();
         var builder = ShaderConstants.builder();
         if (Hyperion.IS_DEBUG) {
             builder.add("DEBUG");
         }
+        if (RenderPerformanceProfiler.isEnabled()) {
+            builder.add("PERFORMANCE_PROFILER");
+        }
 
-        for (int i = 1; i <= Hyperion.config.statistics_level.ordinal(); i++) {
+        for (int i = 1; i <= statisticsLevel; i++) {
             builder.add("STATISTICS_" + STATISTICS_LEVELS[i].name());
         }
 
