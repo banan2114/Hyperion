@@ -52,7 +52,10 @@ jobs:
           fi
           if [ -f build/run/runtime-smoke/runtime-smoke-summary.txt ]; then
             echo '--- LOS measurements ---'
-            grep '^los_' build/run/runtime-smoke/runtime-smoke-summary.txt || true
+            grep -E '^(los_|average_frame_ms=|p95_frame_ms=|maximum_frame_ms=)' \
+              build/run/runtime-smoke/runtime-smoke-summary.txt | while IFS= read -r line; do
+              printf '::notice::%s\n' "$line"
+            done
           fi
           if [ $status -ne 0 ]; then
             grep -E -m 30 'FAILURE:|What went wrong|Exception|Error|ERROR|NoClassDefFoundError|ClassNotFoundException|Could not|failed|Failed' /tmp/hyperion-runtime.log | while IFS= read -r line; do
