@@ -116,7 +116,10 @@ jobs:
                       "coord": fields[0],
                       "blocks": named["blocks"],
                       "biomes": named["biomes"],
-                      "nanos": named["nanos"],
+                      "request_nanos": named["request_nanos"],
+                      "biome_generation_nanos": named["biome_generation_nanos"],
+                      "noise_generation_nanos": named["noise_generation_nanos"],
+                      "generation_nanos": named["generation_nanos"],
                       "status": named["status"],
                       "tracking": named["tracking"],
                       "expected_tracking": named["expected_tracking"],
@@ -128,6 +131,11 @@ jobs:
               assert int(values["counter_checks"]) > 0, arm
               assert int(values["lithium_checks"]) > 0, arm
               assert int(values["tracking_sections"]) > 0, arm
+              assert values["pre_recalc_counter_mismatches"] == "0", arm
+              assert values["timing_scope"] == "doCreateBiomes+doFill", arm
+              assert int(values["generation_time_sum_nanos"]) == sum(int(chunk["generation_nanos"]) for chunk in chunks.values()), arm
+              assert int(values["biome_generation_time_sum_nanos"]) == sum(int(chunk["biome_generation_nanos"]) for chunk in chunks.values()), arm
+              assert int(values["noise_generation_time_sum_nanos"]) == sum(int(chunk["noise_generation_nanos"]) for chunk in chunks.values()), arm
               expected_noisium = "true" if arm == "baseline" else "false"
               assert values["noisium_loaded"] == expected_noisium, (arm, values["noisium_loaded"])
               assert values["baseline"] == expected_noisium, (arm, values["baseline"])
@@ -142,6 +150,9 @@ jobs:
               assert baseline[key]["biomes"] == optimized[key]["biomes"], f"biome mismatch: {key}"
               assert baseline[key]["status"] == "NOISE", f"not a NOISE-only sample: {key}"
               assert optimized[key]["status"] == "NOISE", f"not a NOISE-only sample: {key}"
+              for arm_chunks in (baseline, optimized):
+                  assert int(arm_chunks[key]["generation_nanos"]) > 0, f"missing generation timing: {key}"
+                  assert int(arm_chunks[key]["biome_generation_nanos"]) + int(arm_chunks[key]["noise_generation_nanos"]) == int(arm_chunks[key]["generation_nanos"]), key
               assert baseline[key]["tracking"] == optimized[key]["tracking"], f"tracking mismatch: {key}"
               assert baseline[key]["expected_tracking"] == optimized[key]["expected_tracking"], f"expected tracking mismatch: {key}"
               assert baseline[key]["counters"] == optimized[key]["counters"], f"counter mismatch: {key}"
@@ -151,14 +162,19 @@ jobs:
           lines = [
               "PARITY=PASS",
               f"chunks_compared={len(baseline)}",
-              "timing_comparison=DESCRIPTIVE_ONLY",
-              f"baseline_generation_wall_nanos={baseline_values['generation_wall_nanos']}",
-              f"optimized_generation_wall_nanos={optimized_values['generation_wall_nanos']}",
-              f"baseline_generation_request_nanos_sum={baseline_values['generation_request_nanos_sum']}",
-              f"optimized_generation_request_nanos_sum={optimized_values['generation_request_nanos_sum']}",
+              "timing_comparison=GENERATION_ONLY_CORE_METHODS",
+              "request_timing_comparison=DESCRIPTIVE_ONLY",
+              f"baseline_generation_time_sum_nanos={baseline_values['generation_time_sum_nanos']}",
+              f"optimized_generation_time_sum_nanos={optimized_values['generation_time_sum_nanos']}",
+              f"baseline_biome_generation_time_sum_nanos={baseline_values['biome_generation_time_sum_nanos']}",
+              f"optimized_biome_generation_time_sum_nanos={optimized_values['biome_generation_time_sum_nanos']}",
+              f"baseline_noise_generation_time_sum_nanos={baseline_values['noise_generation_time_sum_nanos']}",
+              f"optimized_noise_generation_time_sum_nanos={optimized_values['noise_generation_time_sum_nanos']}",
+              f"baseline_chunk_request_nanos_sum={baseline_values['chunk_request_nanos_sum']}",
+              f"optimized_chunk_request_nanos_sum={optimized_values['chunk_request_nanos_sum']}",
           ]
-          baseline_times = [int(chunk["nanos"]) for chunk in baseline.values()]
-          optimized_times = [int(chunk["nanos"]) for chunk in optimized.values()]
+          baseline_times = [int(chunk["generation_nanos"]) for chunk in baseline.values()]
+          optimized_times = [int(chunk["generation_nanos"]) for chunk in optimized.values()]
           paired_ratios = [optimized / baseline for baseline, optimized in zip(baseline_times, optimized_times)]
           lines.extend([
               f"baseline_median_chunk_nanos={statistics.median(baseline_times):.3f}",
@@ -171,9 +187,12 @@ jobs:
           for arm, values, chunks in (("baseline", baseline_values, baseline), ("optimized", optimized_values, optimized)):
               evidence["arms"][arm] = {
                   "timings": {key: values[key] for key in (
-                      "warmup_nanos", "generation_wall_nanos", "generation_request_nanos_sum",
-                      "pre_recalc_counter_mismatches", "pre_recalc_tracking_mismatches")},
-                  "chunk_nanos": {key: chunk["nanos"] for key, chunk in chunks.items()},
+                      "warmup_request_nanos", "chunk_request_wall_nanos", "chunk_request_nanos_sum",
+                      "generation_time_sum_nanos", "biome_generation_time_sum_nanos",
+                      "noise_generation_time_sum_nanos", "pre_recalc_counter_mismatches",
+                      "pre_recalc_tracking_mismatches")},
+                  "chunk_nanos": {key: chunk["generation_nanos"] for key, chunk in chunks.items()},
+                  "request_nanos": {key: chunk["request_nanos"] for key, chunk in chunks.items()},
               }
           encoded = base64.b64encode(json.dumps(evidence, sort_keys=True).encode()).decode()
           print("::notice::WORLDGEN_RESULTS_B64:" + encoded)

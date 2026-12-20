@@ -77,6 +77,7 @@ public final class WorldgenProbe {
             if (!TrackedBlockStatePredicate.FULLY_INITIALIZED.get()) {
                 throw new AssertionError("Lithium block-state flags were not initialized");
             }
+            GenerationTimer.reset();
             ServerLevel level = server.overworld();
             if (level == null) {
                 throw new AssertionError("The overworld was not available");
@@ -91,7 +92,7 @@ public final class WorldgenProbe {
 
             List<ChunkAccess> chunks = new ArrayList<>();
             List<Long> requestTimes = new ArrayList<>();
-            long generationStart = System.nanoTime();
+            long requestWallStart = System.nanoTime();
             for (int[] coord : COORDS) {
                 long requestStart = System.nanoTime();
                 ChunkAccess chunk = level.getChunkSource().getChunk(coord[0], coord[1], ChunkStatus.NOISE, true);
@@ -105,7 +106,23 @@ public final class WorldgenProbe {
                 }
                 chunks.add(chunk);
             }
-            long generationWallNanos = System.nanoTime() - generationStart;
+            long requestWallNanos = System.nanoTime() - requestWallStart;
+
+            List<Long> biomeTimes = new ArrayList<>();
+            List<Long> noiseTimes = new ArrayList<>();
+            List<Long> generationTimes = new ArrayList<>();
+            long biomeTotal = 0;
+            long noiseTotal = 0;
+            for (ChunkAccess chunk : chunks) {
+                long biomeNanos = GenerationTimer.nanos(chunk, GenerationTimer.Phase.BIOMES);
+                long noiseNanos = GenerationTimer.nanos(chunk, GenerationTimer.Phase.NOISE);
+                biomeTimes.add(biomeNanos);
+                noiseTimes.add(noiseNanos);
+                generationTimes.add(biomeNanos + noiseNanos);
+                biomeTotal += biomeNanos;
+                noiseTotal += noiseNanos;
+            }
+            long generationTotal = biomeTotal + noiseTotal;
 
             List<String> chunkLines = new ArrayList<>();
             ValidationStats stats = new ValidationStats();
@@ -118,7 +135,10 @@ public final class WorldgenProbe {
                 chunkLines.add("chunk." + i + "=" + coord[0] + "_" + coord[1]
                         + ",blocks=" + hashes.blocks()
                         + ",biomes=" + hashes.biomes()
-                        + ",nanos=" + requestTimes.get(i)
+                        + ",request_nanos=" + requestTimes.get(i)
+                        + ",biome_generation_nanos=" + biomeTimes.get(i)
+                        + ",noise_generation_nanos=" + noiseTimes.get(i)
+                        + ",generation_nanos=" + generationTimes.get(i)
                         + ",status=NOISE"
                         + ",tracking=" + validation.tracking()
                         + ",expected_tracking=" + validation.expectedTracking()
@@ -134,6 +154,10 @@ public final class WorldgenProbe {
             if (stats.trackingSections == 0 || stats.lithiumChecks == 0 || stats.counterChecks == 0) {
                 throw new AssertionError("The probe did not exercise all required validation paths");
             }
+            if (stats.preRecalcCounterMismatches != 0) {
+                throw new AssertionError("Generated section counters differ from the target model: "
+                        + stats.preRecalcCounterMismatches + " mismatches");
+            }
             List<String> lines = new ArrayList<>(List.of(
                     "status=PASS",
                     "arm=" + arm,
@@ -141,9 +165,13 @@ public final class WorldgenProbe {
                     "noisium_loaded=" + noisiumLoaded,
                     "seed=" + SEED,
                     "chunk_status=NOISE",
-                    "warmup_nanos=" + warmupNanos,
-                    "generation_wall_nanos=" + generationWallNanos,
-                    "generation_request_nanos_sum=" + requestTotal,
+                    "timing_scope=doCreateBiomes+doFill",
+                    "warmup_request_nanos=" + warmupNanos,
+                    "chunk_request_wall_nanos=" + requestWallNanos,
+                    "chunk_request_nanos_sum=" + requestTotal,
+                    "generation_time_sum_nanos=" + generationTotal,
+                    "biome_generation_time_sum_nanos=" + biomeTotal,
+                    "noise_generation_time_sum_nanos=" + noiseTotal,
                     "sections_checked=" + stats.sections,
                     "counter_checks=" + stats.counterChecks,
                     "lithium_checks=" + stats.lithiumChecks,
@@ -154,8 +182,8 @@ public final class WorldgenProbe {
             ));
             lines.addAll(chunkLines);
             write(report, String.join("\n", lines) + "\n");
-            LOGGER.info("HYPERION_WORLDGEN_PROBE PASS arm={}, chunks={}, generation_wall_nanos={}, report={}",
-                    arm, chunks.size(), generationWallNanos, report);
+            LOGGER.info("HYPERION_WORLDGEN_PROBE PASS arm={}, chunks={}, generation_time_sum_nanos={}, report={}",
+                    arm, chunks.size(), generationTotal, report);
         } catch (Throwable throwable) {
             StringWriter trace = new StringWriter();
             throwable.printStackTrace(new PrintWriter(trace));
