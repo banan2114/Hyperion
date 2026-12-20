@@ -2,6 +2,12 @@ name: Worldgen validation
 
 on:
   workflow_dispatch:
+    inputs:
+      profile:
+        description: Run the optional fine-grained worldgen profile after A/B validation
+        required: false
+        default: false
+        type: boolean
   push:
     branches:
       - main
@@ -196,6 +202,49 @@ jobs:
           encoded = base64.b64encode(json.dumps(evidence, sort_keys=True).encode()).decode()
           print("::notice::WORLDGEN_RESULTS_B64:" + encoded)
           PY
+
+      - name: Run optional worldgen profile
+        if: github.event_name == 'workflow_dispatch' && inputs.profile == true
+        run: |
+          set -e
+          mkdir -p artifact/worldgen
+          run_dir="build/run/worldgen-probe-profile"
+          mkdir -p "$run_dir/config"
+          printf 'eula=true\n' > "$run_dir/eula.txt"
+          cat > "$run_dir/server.properties" <<'PROPERTIES'
+          level-name=world
+          level-seed=123456789
+          online-mode=false
+          spawn-protection=0
+          sync-chunk-writes=false
+          enable-query=false
+          enable-rcon=false
+          PROPERTIES
+          printf 'mixin.chunk.no_locking=true\nmixin.util.block_tracking=true\n' > "$run_dir/config/lithium.properties"
+          set +e
+          timeout --signal=INT --kill-after=30s 360s \
+            gradle runServer -PworldgenProbe -PworldgenProfile -PworldgenProbeArm=profile \
+            --no-daemon --console=plain > /tmp/hyperion-worldgen-profile.log 2>&1
+          status=$?
+          set -e
+          tail -250 /tmp/hyperion-worldgen-profile.log
+          cp /tmp/hyperion-worldgen-profile.log artifact/worldgen/profile.log
+          if [ -f "$run_dir/worldgen-probe-report.txt" ]; then
+            cp "$run_dir/worldgen-probe-report.txt" artifact/worldgen/profile.txt
+            cat "$run_dir/worldgen-probe-report.txt"
+          fi
+          if [ -f "$run_dir/worldgen-profile-report.txt" ]; then
+            cp "$run_dir/worldgen-profile-report.txt" artifact/worldgen/profile-report.txt
+            cat "$run_dir/worldgen-profile-report.txt"
+          fi
+          if [ "$status" -ne 0 ]; then
+            exit "$status"
+          fi
+          grep -q '^status=PASS$' "$run_dir/worldgen-probe-report.txt"
+          grep -q '^status=RECORDED$' "$run_dir/worldgen-profile-report.txt"
+          for phase in INTERPOLATED_STATE MATERIAL_RULE_CALCULATE WORLDGEN_WRITE; do
+            grep -q "^phase.${phase}.calls=[1-9]" "$run_dir/worldgen-profile-report.txt"
+          done
 
       - name: Upload worldgen validation evidence
         if: always()
