@@ -79,9 +79,9 @@ public final class WorldgenProbe {
                 if (chunk == null) {
                     throw new AssertionError("Chunk was not generated at " + Arrays.toString(coord));
                 }
-                if (chunk.getStatus() != ChunkStatus.NOISE) {
+                if (chunk.getPersistedStatus() != ChunkStatus.NOISE) {
                     throw new AssertionError("Expected a fresh NOISE chunk at " + Arrays.toString(coord)
-                            + ", got " + chunk.getStatus());
+                            + ", got " + chunk.getPersistedStatus());
                 }
                 chunks.add(chunk);
             }
