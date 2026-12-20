@@ -73,7 +73,7 @@ jobs:
               echo "Worldgen probe ${arm} did not pass"
               return 1
             fi
-            if grep -Eq 'InvalidMixinException|Mixin apply failed|Failed to apply mixin|Exception in thread "Server thread"|NoClassDefFoundError|ClassNotFoundException' "/tmp/hyperion-worldgen-${arm}.log"; then
+            if grep -Eq 'InvalidMixinException|Mixin apply failed|Failed to apply mixin|Write access detected to @Final field|Exception in thread "Server thread"|NoClassDefFoundError|ClassNotFoundException' "/tmp/hyperion-worldgen-${arm}.log"; then
               echo "Worldgen probe ${arm} reported a runtime or mixin failure"
               return 1
             fi
