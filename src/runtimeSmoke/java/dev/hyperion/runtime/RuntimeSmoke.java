@@ -152,9 +152,10 @@ public final class RuntimeSmoke implements ClientModInitializer {
             if (serverTicksAfter <= serverTicksAtStart) {
                 throw new AssertionError("The integrated server did not advance its tick counter");
             }
+            List<String> losSummary = LosCacheRuntimeTest.run();
             writeFrameSamples(measurement);
             closeWorld();
-            writeSummary(measurement, serverTicksAfter);
+            writeSummary(measurement, serverTicksAfter, losSummary);
             writeResult("PASS\n");
             LOGGER.info("HYPERION_RUNTIME_SMOKE PASS: integrated server ticked, world rendered, {} frames sampled", SAMPLE_FRAMES);
         } catch (Throwable throwable) {
@@ -352,7 +353,7 @@ public final class RuntimeSmoke implements ClientModInitializer {
         }
     }
 
-    private void writeSummary(Measurement measurement, int serverTicksAfter) throws IOException {
+    private void writeSummary(Measurement measurement, int serverTicksAfter, List<String> losSummary) throws IOException {
         long totalNanos = 0;
         long minimum = Long.MAX_VALUE;
         long maximum = 0;
@@ -368,7 +369,7 @@ public final class RuntimeSmoke implements ClientModInitializer {
         double fps = totalNanos == 0 ? 0 : measurement.durations.size() * 1_000_000_000.0 / totalNanos;
 
         Path path = gameDir.resolve("runtime-smoke-summary.txt");
-        List<String> lines = List.of(
+        List<String> lines = new ArrayList<>(List.of(
                 "status=MEASURED",
                 "minecraft=1.21.1",
                 "java=" + System.getProperty("java.version"),
@@ -392,7 +393,8 @@ public final class RuntimeSmoke implements ClientModInitializer {
                 "p95_frame_ms=" + p95 / 1_000_000.0,
                 "screenshot=" + (screenshot == null ? "missing" : gameDir.relativize(screenshot)),
                 "frame_samples=runtime-smoke-frames.csv"
-        );
+        ));
+        lines.addAll(losSummary);
         Files.write(path, lines, StandardCharsets.UTF_8);
     }
 
