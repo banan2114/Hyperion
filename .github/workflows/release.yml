@@ -6,7 +6,7 @@ on:
       tag:
         description: Git tag for the release
         required: true
-        default: v1.6.1
+        default: v1.6.2
       target:
         description: Commit or branch to build and tag
         required: true
@@ -37,7 +37,7 @@ jobs:
       - name: Build and verify mod jar
         run: |
           gradle clean build --no-daemon --console=plain
-          test -f build/libs/hyperion-1.6.1.jar
+          test -f build/libs/hyperion-1.6.2.jar
 
       - name: Create GitHub release
         env:
@@ -45,7 +45,7 @@ jobs:
           RELEASE_TAG: ${{ inputs.tag }}
           RELEASE_TARGET: ${{ inputs.target }}
         run: |
-          gh release create "$RELEASE_TAG" build/libs/hyperion-1.6.1.jar \
+          gh release create "$RELEASE_TAG" build/libs/hyperion-1.6.2.jar \
             --target "$RELEASE_TARGET" \
             --title "Hyperion ${RELEASE_TAG#v}" \
             --notes "Hyperion ${RELEASE_TAG#v} for Minecraft 1.21.1." \
