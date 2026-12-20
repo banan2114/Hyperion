@@ -103,6 +103,8 @@ public final class WorldgenProbe {
                 }
             }
             long warmupNanos = System.nanoTime() - warmupStart;
+            // Do not retain warmup chunks in the generation timer while measuring.
+            GenerationTimer.reset();
 
             List<ChunkAccess> chunks = new ArrayList<>();
             List<Long> requestTimes = new ArrayList<>();

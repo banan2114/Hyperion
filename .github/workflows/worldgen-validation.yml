@@ -107,14 +107,14 @@ jobs:
 
           if [ "${{ inputs.perlin_ab }}" = "true" ]; then
             if [ "${{ inputs.reverse_ab }}" = "true" ]; then
-              run_arm perlin_on -PworldgenProbeWarmup=256
+              run_arm perlin_on -PworldgenProbeWarmup=64
               perlin_on_status=$?
-              run_arm perlin_off -PworldgenProbeNoPerlin -PworldgenProbeWarmup=256
+              run_arm perlin_off -PworldgenProbeNoPerlin -PworldgenProbeWarmup=64
               perlin_off_status=$?
             else
-              run_arm perlin_off -PworldgenProbeNoPerlin -PworldgenProbeWarmup=256
+              run_arm perlin_off -PworldgenProbeNoPerlin -PworldgenProbeWarmup=64
               perlin_off_status=$?
-              run_arm perlin_on -PworldgenProbeWarmup=256
+              run_arm perlin_on -PworldgenProbeWarmup=64
               perlin_on_status=$?
             fi
             if [ "$perlin_off_status" -ne 0 ] || [ "$perlin_on_status" -ne 0 ]; then

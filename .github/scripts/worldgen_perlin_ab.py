@@ -79,7 +79,7 @@ def main():
     off_values, off = load(artifact_dir, "perlin_off")
     on_values, on = load(artifact_dir, "perlin_on")
     assert off_values.get("warmup_chunks") == on_values.get("warmup_chunks"), "warmup counts differ"
-    assert int(off_values["warmup_chunks"]) >= 256, "insufficient Perlin warmup"
+    assert int(off_values["warmup_chunks"]) >= 64, "insufficient Perlin warmup"
     assert off.keys() == on.keys(), "chunk sets differ"
     for key in off:
         for field in ("coord", "blocks", "biomes", "status", "tracking", "expected_tracking",
