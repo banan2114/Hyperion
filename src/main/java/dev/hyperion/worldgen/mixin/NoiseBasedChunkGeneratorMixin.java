@@ -1,6 +1,6 @@
 package dev.hyperion.worldgen.mixin;
 
-import dev.hyperion.worldgen.BlockCounterUtils;
+import dev.hyperion.worldgen.WorldgenBlockStateWriter;
 import net.minecraft.world.level.StructureManager;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.ChunkAccess;
@@ -31,45 +31,11 @@ public abstract class NoiseBasedChunkGeneratorMixin {
             )
     )
     private BlockState hyperion$directPaletteWrite(LevelChunkSection section, int x, int y, int z, BlockState state, boolean useLocked) {
-        // Запись напрямую в палитру (без детектора потоков) + те же
-        // счётчики, что обновляла бы ванильная setBlockState (см. Noisium)
-        BlockState old = section.getStates().getAndSetUnchecked(x, y, z, state);
-        if (old == state) {
-            return old;
-        }
-
-        boolean oldNonEmpty = !old.isAir();
-        boolean newNonEmpty = !state.isAir();
-        boolean oldTicking = oldNonEmpty && old.isRandomlyTicking();
-        boolean newTicking = newNonEmpty && state.isRandomlyTicking();
-        boolean oldFluid = !old.getFluidState().isEmpty();
-        boolean newFluid = !state.getFluidState().isEmpty();
-        if (oldNonEmpty == newNonEmpty && oldTicking == newTicking && oldFluid == newFluid) {
-            return old;
-        }
-
-        LevelChunkSectionCountsAccessor counts = (LevelChunkSectionCountsAccessor) section;
-        int nonEmpty = counts.hyperion$getNonEmptyBlockCount();
-        int ticking = counts.hyperion$getTickingBlockCount();
-        int fluid = counts.hyperion$getTickingFluidCount();
-        int newNonEmptyCount = BlockCounterUtils.update(nonEmpty, oldNonEmpty, newNonEmpty);
-        int newTickingCount = BlockCounterUtils.update(ticking, oldTicking, newTicking);
-        int newFluidCount = BlockCounterUtils.update(fluid, oldFluid, newFluid);
-        if (newNonEmptyCount != nonEmpty) {
-            counts.hyperion$setNonEmptyBlockCount((short) newNonEmptyCount);
-        }
-        if (newTickingCount != ticking) {
-            counts.hyperion$setTickingBlockCount((short) newTickingCount);
-        }
-        if (newFluidCount != fluid) {
-            counts.hyperion$setTickingFluidCount((short) newFluidCount);
-        }
-
-        return old;
+        return WorldgenBlockStateWriter.setBlockState(section, x, y, z, state);
     }
 
     @Overwrite
-    private ChunkAccess method_38332(ChunkAccess chunk, int heightFloorDiv, NoiseSettings settings, int minY,
+    private ChunkAccess lambda$fillFromNoise$11(ChunkAccess chunk, int heightFloorDiv, NoiseSettings settings, int minY,
                                      Blender blender, StructureManager structureManager, RandomState randomState, int minYFloorDiv) {
         int startingChunkSectionIndex = chunk.getSectionIndex(heightFloorDiv * settings.getCellHeight() - 1 + minY);
         int minimumChunkSectionIndex = chunk.getSectionIndex(minY);

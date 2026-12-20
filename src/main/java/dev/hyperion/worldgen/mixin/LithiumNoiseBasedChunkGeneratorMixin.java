@@ -1,5 +1,6 @@
 package dev.hyperion.worldgen.mixin;
 
+import dev.hyperion.worldgen.WorldgenBlockStateWriter;
 import net.minecraft.world.level.StructureManager;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.ChunkAccess;
@@ -30,11 +31,11 @@ public abstract class LithiumNoiseBasedChunkGeneratorMixin {
             )
     )
     private BlockState hyperion$directPaletteWrite(LevelChunkSection section, int x, int y, int z, BlockState state, boolean useLocked) {
-        return section.getStates().getAndSetUnchecked(x, y, z, state);
+        return WorldgenBlockStateWriter.setBlockState(section, x, y, z, state);
     }
 
     @Overwrite
-    private ChunkAccess method_38332(ChunkAccess chunk, int heightFloorDiv, NoiseSettings settings, int minY,
+    private ChunkAccess lambda$fillFromNoise$11(ChunkAccess chunk, int heightFloorDiv, NoiseSettings settings, int minY,
                                      Blender blender, StructureManager structureManager, RandomState randomState, int minYFloorDiv) {
         int startingChunkSectionIndex = chunk.getSectionIndex(heightFloorDiv * settings.getCellHeight() - 1 + minY);
         int minimumChunkSectionIndex = chunk.getSectionIndex(minY);
@@ -48,9 +49,7 @@ public abstract class LithiumNoiseBasedChunkGeneratorMixin {
             chunkWithNoise = this.doFill(blender, structureManager, randomState, chunk, minYFloorDiv, heightFloorDiv);
         } finally {
             for (int i = startingChunkSectionIndex; i >= minimumChunkSectionIndex; --i) {
-                LevelChunkSection section = sections[i];
-                section.recalcBlockCounts();
-                section.release();
+                sections[i].release();
             }
         }
         return chunkWithNoise;
