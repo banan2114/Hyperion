@@ -134,6 +134,9 @@ tasks.matching { it.name == "runClient" }.configureEach {
         classpath runtimeSmokeSourceSet.output
         jvmArgs "-Xmx2G", "-Dhyperion.runtime.smoke=true"
     }
+    if (project.hasProperty("worldgenNoNoiseGridApproximation")) {
+        jvmArgs "-Dhyperion.worldgen.disableNoiseGridApproximation=true"
+    }
 }
 
 // Dedicated-server validation deliberately excludes the client-only Sodium
@@ -147,6 +150,9 @@ tasks.matching { it.name == "runServer" }.configureEach {
     }
     if (project.hasProperty("runtimeSmoke")) {
         jvmArgs "-Dhyperion.runtime.smoke=true"
+    }
+    if (project.hasProperty("worldgenNoNoiseGridApproximation")) {
+        jvmArgs "-Dhyperion.worldgen.disableNoiseGridApproximation=true"
     }
     if (project.hasProperty("worldgenProbe")) {
         dependsOn worldgenProbeSourceSet.classesTaskName

@@ -11,6 +11,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
  * Opt-in coarse horizontal noise grid. Larger horizontal cells reduce density
  * samples while the existing NoiseChunk interpolators smooth the result between
  * sample points. Vertical sampling stays unchanged to limit terrain detail loss.
+ * Normal runs enable this by default; set hyperion.worldgen.disableNoiseGridApproximation
+ * to true to restore the original horizontal sampling grid.
  */
 @Mixin(NoiseSettings.class)
 public abstract class NoiseSettingsApproximationMixin {
