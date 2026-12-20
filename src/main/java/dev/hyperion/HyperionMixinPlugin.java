@@ -60,8 +60,8 @@ public class HyperionMixinPlugin implements IMixinConfigPlugin {
                 return false;
             }
             // Lithium is part of this mod, not an optional external mod. Use
-            // the counter-recalculating variant deterministically; the original
-            // Noisium variant would bypass Lithium's block-tracking hooks.
+            // the variant which preserves both vanilla counters and Lithium's
+            // block-tracking hooks deterministically.
             if (mixinClassName.contains("Lithium")) {
                 return true;
             }

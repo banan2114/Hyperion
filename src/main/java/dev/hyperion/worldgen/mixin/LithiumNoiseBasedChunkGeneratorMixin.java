@@ -34,6 +34,8 @@ public abstract class LithiumNoiseBasedChunkGeneratorMixin {
         return WorldgenBlockStateWriter.setBlockState(section, x, y, z, state);
     }
 
+    // Intermediary name for Mojang's lambda$fillFromNoise$11 in 1.21.1.
+    // Fabric's runtime namespace requires this name when no refMap is loaded.
     @Overwrite
     private ChunkAccess method_38332(ChunkAccess chunk, int heightFloorDiv, NoiseSettings settings, int minY,
                                      Blender blender, StructureManager structureManager, RandomState randomState, int minYFloorDiv) {

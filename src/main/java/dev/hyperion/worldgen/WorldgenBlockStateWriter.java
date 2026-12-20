@@ -32,6 +32,8 @@ public final class WorldgenBlockStateWriter {
         boolean oldFluidPresent = !oldFluid.isEmpty();
         boolean newFluidPresent = !newFluid.isEmpty();
 
+        // LevelChunkSection.setBlockState uses fluid presence for this delta;
+        // do not substitute FluidState.isRandomlyTicking() here.
         LevelChunkSectionCountsAccessor counts = (LevelChunkSectionCountsAccessor) section;
         int nonEmpty = counts.hyperion$getNonEmptyBlockCount();
         int ticking = counts.hyperion$getTickingBlockCount();
