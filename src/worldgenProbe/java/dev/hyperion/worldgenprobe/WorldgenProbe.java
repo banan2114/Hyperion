@@ -92,11 +92,14 @@ public final class WorldgenProbe {
             }
             long warmupStart = System.nanoTime();
             for (int i = 0; i < WARMUP_CHUNKS; i++) {
-                int x = i == 0 ? 0 : 2048 + (i - 1) * 32;
-                int z = i == 0 ? 0 : 2048 + (i - 1) * 128;
+                int x = 2048 + (i % 16) * 32;
+                int z = 2048 + (i / 16) * 128;
                 ChunkAccess warmup = level.getChunkSource().getChunk(x, z, ChunkStatus.NOISE, true);
                 if (warmup == null) {
                     throw new AssertionError("A warmup chunk was not generated at " + x + "," + z);
+                }
+                if (warmup.getPersistedStatus() != ChunkStatus.NOISE) {
+                    throw new AssertionError("The warmup chunk was not freshly generated at " + x + "," + z);
                 }
             }
             long warmupNanos = System.nanoTime() - warmupStart;
