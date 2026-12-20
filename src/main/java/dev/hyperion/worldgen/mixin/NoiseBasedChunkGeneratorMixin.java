@@ -35,7 +35,7 @@ public abstract class NoiseBasedChunkGeneratorMixin {
     }
 
     @Overwrite
-    private ChunkAccess lambda$fillFromNoise$11(ChunkAccess chunk, int heightFloorDiv, NoiseSettings settings, int minY,
+    private ChunkAccess method_38332(ChunkAccess chunk, int heightFloorDiv, NoiseSettings settings, int minY,
                                      Blender blender, StructureManager structureManager, RandomState randomState, int minYFloorDiv) {
         int startingChunkSectionIndex = chunk.getSectionIndex(heightFloorDiv * settings.getCellHeight() - 1 + minY);
         int minimumChunkSectionIndex = chunk.getSectionIndex(minY);
