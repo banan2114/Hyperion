@@ -41,6 +41,11 @@ def load(artifact_dir, arm):
     assert values["pre_recalc_tracking_mismatches"] == "0", arm
     assert values["noisium_loaded"] == "false", arm
     assert values["baseline"] == "false", arm
+    biome_total = sum(int(chunk["generation_nanos"]) - int(chunk["noise_generation_nanos"])
+                      for chunk in chunks.values())
+    assert int(values["biome_generation_time_sum_nanos"]) == biome_total, arm
+    assert int(values["generation_time_sum_nanos"]) == sum(
+        int(chunk["generation_nanos"]) for chunk in chunks.values()), arm
     return values, chunks
 
 
@@ -73,6 +78,8 @@ def main():
     artifact_dir = Path(sys.argv[1])
     off_values, off = load(artifact_dir, "perlin_off")
     on_values, on = load(artifact_dir, "perlin_on")
+    assert off_values.get("warmup_chunks") == on_values.get("warmup_chunks"), "warmup counts differ"
+    assert int(off_values["warmup_chunks"]) >= 8, "insufficient Perlin warmup"
     assert off.keys() == on.keys(), "chunk sets differ"
     for key in off:
         for field in ("coord", "blocks", "biomes", "status", "tracking", "expected_tracking",

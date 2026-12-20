@@ -162,6 +162,10 @@ tasks.matching { it.name == "runServer" }.configureEach {
         if (project.hasProperty("worldgenProbeNoPerlin")) {
             jvmArgs "-Dhyperion.worldgen.probe.disablePerlinFastPath=true"
         }
+        if (project.hasProperty("worldgenProbeWarmup")) {
+            def warmupChunks = project.property("worldgenProbeWarmup")
+            jvmArgs "-Dhyperion.worldgen.probe.warmupChunks=${warmupChunks}"
+        }
         if (project.hasProperty("worldgenProbeBaseline")) {
             dependsOn worldgenProbeBaselineSourceSet.classesTaskName
             classpath worldgenProbeBaselineSourceSet.output
