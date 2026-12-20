@@ -1,6 +1,7 @@
 package dev.hyperion.worldgen.mixin;
 
 import com.google.common.collect.ImmutableList;
+import dev.hyperion.worldgen.WorldgenMaterialRuleCalculator;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.DensityFunction;
 import net.minecraft.world.level.levelgen.NoiseChunk;
@@ -34,14 +35,6 @@ public abstract class MaterialRuleListMixin {
             return;
         }
 
-        for (int i = 0; i < rules.size(); i++) {
-            NoiseChunk.BlockStateFiller rule = (NoiseChunk.BlockStateFiller) rules.get(i);
-            BlockState state = rule.calculate(context);
-            if (state != null) {
-                cir.setReturnValue(state);
-                return;
-            }
-        }
-        cir.setReturnValue(null);
+        cir.setReturnValue(WorldgenMaterialRuleCalculator.calculateImmutableList(rules, context));
     }
 }
