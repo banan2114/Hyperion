@@ -69,17 +69,30 @@ public final class FastQuit {
      */
     public static void exit() {
         try {
+            List<IntegratedServer> servers = savingWorldSnapshot();
             log("Закрытие игры — жду завершения сохранения...");
-            wait(savingWorlds.keySet());
+            wait(servers);
         } catch (Throwable throwable) {
             error("Что-то пошло не так при ожидании сохранения!", throwable);
-            savingWorlds.forEach((server, info) -> {
+            // A synchronizedMap does not synchronize iteration of its views.
+            // Use another snapshot here as background saves may remove entries.
+            for (IntegratedServer server : savingWorldSnapshot()) {
                 try {
                     server.getRunningThread().join();
                 } catch (Throwable t) {
                     error("Не удалось дождаться \"" + server.getWorldData().getLevelName() + "\"", t);
                 }
-            });
+            }
+        }
+    }
+
+    /**
+     * Returns a stable iteration snapshot. The lock must be the map itself,
+     * not the map's keySet view.
+     */
+    private static List<IntegratedServer> savingWorldSnapshot() {
+        synchronized (savingWorlds) {
+            return List.copyOf(savingWorlds.keySet());
         }
     }
 
@@ -96,36 +109,48 @@ public final class FastQuit {
     }
 
     public static void wait(java.util.Collection<IntegratedServer> servers, @Nullable CallbackInfo cancellable) {
-        if (servers == null || servers.isEmpty()) {
+        if (servers == null) {
+            return;
+        }
+        // Callers can pass a synchronized map's live keySet. Use the map's
+        // mutex explicitly: a synchronizedMap's view does not make arbitrary
+        // iteration safe, and its mutex is the map itself rather than the view.
+        // The copy also keeps the wait stable while background saves add or
+        // remove worlds.
+        List<IntegratedServer> snapshot;
+        synchronized (savingWorlds) {
+            snapshot = List.copyOf(servers);
+        }
+        if (snapshot.isEmpty()) {
             return;
         }
 
         Minecraft client = Minecraft.getInstance();
 
         if (!client.isSameThread()) {
-            if (servers.stream().anyMatch(server -> Thread.currentThread() == server.getRunningThread())) {
+            if (snapshot.stream().anyMatch(server -> Thread.currentThread() == server.getRunningThread())) {
                 throw new IllegalStateException("FastQuit.wait() вызван из потока сервера, который должен завершиться!");
             }
-            client.submit(() -> wait(servers)).join();
+            client.submit(() -> wait(snapshot, cancellable)).join();
             return;
         }
 
         Screen oldScreen = client.screen;
 
-        String names = String.join("\" & \"", servers.stream().map(server -> server.getWorldData().getLevelName()).toList());
+        String names = String.join("\" & \"", snapshot.stream().map(server -> server.getWorldData().getLevelName()).toList());
         Component stillSaving = Component.literal("Сохранение мира: \"" + names + "\"...");
         log(stillSaving.getString());
 
-        servers.forEach(server -> server.getRunningThread().setPriority(Thread.NORM_PRIORITY));
+        snapshot.forEach(server -> server.getRunningThread().setPriority(Thread.NORM_PRIORITY));
 
         try {
             client.setScreen(new WaitingScreen(stillSaving, cancellable));
 
-            while (servers.stream().anyMatch(server -> !server.isShutdown())) {
+            while (snapshot.stream().anyMatch(server -> !server.isShutdown())) {
                 if (cancellable != null && cancellable.isCancelled()) {
                     int priority = Hyperion.config.fast_exit_background_priority;
                     if (priority != 0) {
-                        servers.forEach(server -> server.getRunningThread().setPriority(priority));
+                        snapshot.forEach(server -> server.getRunningThread().setPriority(priority));
                     }
                     log("Ожидание сохранения отменено пользователем.");
                     break;
@@ -142,7 +167,7 @@ public final class FastQuit {
      */
     public static Optional<IntegratedServer> getSavingWorld(Path path) {
         // noinspection resource
-        return savingWorlds.keySet().stream()
+        return savingWorldSnapshot().stream()
                 .filter(server -> ((LevelStorageSessionAccessor) ((MinecraftServerAccessor) server).fastquit$getStorageSource())
                         .fastquit$getLevelDirectory().path().equals(path))
                 .findFirst();
@@ -153,7 +178,7 @@ public final class FastQuit {
      */
     public static Optional<IntegratedServer> getSavingWorld(LevelStorageSource.LevelStorageAccess session) {
         // noinspection resource
-        return savingWorlds.keySet().stream()
+        return savingWorldSnapshot().stream()
                 .filter(server -> ((MinecraftServerAccessor) server).fastquit$getStorageSource() == session)
                 .findFirst();
     }

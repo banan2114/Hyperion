@@ -239,6 +239,25 @@ public class RegionManager {
         return denseId;
     }
 
+    /** Checks both halves of a packed id against the current world-space key. */
+    boolean isSectionValid(int sectionId, long sectionKey) {
+        if (sectionId < 0) {
+            return false;
+        }
+        int regionId = sectionId >>> 8;
+        if (!regionExists(regionId)) {
+            return false;
+        }
+        Region region = this.regions[regionId];
+        int denseId = sectionId & 0xFF;
+        if (denseId >= SectionSlotTable.CAPACITY) {
+            return false;
+        }
+        int sectionPos = region.sections.getSectionPos(denseId);
+        return sectionPos >= 0 && SectionKeyUtils.sectionKey(
+                region.rx, region.ry, region.rz, sectionPos) == sectionKey;
+    }
+
     // Returns a pointer to section data. Section ids are packed dense ids:
     // region id in the high bits and dense slot in the low eight bits.
     public long setSectionData(int sectionId) {
