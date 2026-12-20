@@ -28,6 +28,12 @@ public class HyperionConfig {
     public boolean cull_degenerate_triangles = true;
     public boolean use_nv_fragment_shader_barycentric = true;
 
+    /** Opt-in FSR 1.0 spatial upscaling prototype; disabled preserves native rendering. */
+    public boolean fsr1_enabled = false;
+
+    /** Internal world render resolution as a percentage of the window size. */
+    public int fsr1_render_scale_percent = 75;
+
     public TranslucencySortingLevel translucency_sorting_level = TranslucencySortingLevel.SODIUM;
 
     public StatisticsLoggingLevel statistics_level = StatisticsLoggingLevel.NONE;
@@ -211,6 +217,7 @@ public class HyperionConfig {
         requireRange("max_geometry_memory", max_geometry_memory, 256, 32_768);
         requireRange("region_keep_distance", region_keep_distance, 32, 257);
         requireRange("fast_exit_background_priority", fast_exit_background_priority, 0, 10);
+        requireRange("fsr1_render_scale_percent", fsr1_render_scale_percent, 50, 100);
         boost.validate();
     }
 
