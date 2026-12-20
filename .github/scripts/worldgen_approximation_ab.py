@@ -91,9 +91,9 @@ def main():
 
     off_log = (artifact_dir / "approximation_off.log").read_text()
     on_log = (artifact_dir / "approximation_on.log").read_text()
-    assert "HYPERION_WORLDGEN_PERLIN_APPROXIMATION_DISABLED" in off_log, "off arm did not disable approximation"
-    assert "HYPERION_WORLDGEN_PERLIN_APPROXIMATION_ENABLED" in on_log, "on arm did not enable approximation"
-    assert "HYPERION_WORLDGEN_PERLIN_APPROXIMATION_DISABLED" not in on_log
+    assert "HYPERION_WORLDGEN_NOISE_GRID_APPROXIMATION_DISABLED" in off_log, "off arm did not disable approximation"
+    assert "HYPERION_WORLDGEN_NOISE_GRID_APPROXIMATION_ENABLED" in on_log, "on arm did not enable approximation"
+    assert "HYPERION_WORLDGEN_NOISE_GRID_APPROXIMATION_DISABLED" not in on_log
 
     generation = comparison(off, on, "generation_nanos", "generation")
     noise = comparison(off, on, "noise_generation_nanos", "noise")
@@ -103,9 +103,9 @@ def main():
     assert int(on_values["noise_generation_time_sum_nanos"]) == noise[1]
 
     lines = [
-        "PERLIN_APPROXIMATION_AB=PASS",
+        "NOISE_GRID_APPROXIMATION_AB=PASS",
         f"chunks_compared={len(off)}",
-        "approximation=OMIT_HIGHEST_FREQUENCY_NON_NULL_OCTAVE",
+        "approximation=DOUBLE_NOISE_CELL_SIZE",
         "parity_model=APPROXIMATION_NOT_VANILLA_EXACT",
         f"block_hash_mismatch_chunks={block_mismatches}",
         f"biome_hash_mismatch_chunks={biome_mismatches}",

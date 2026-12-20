@@ -19,7 +19,7 @@ on:
         default: false
         type: boolean
       approximation_ab:
-        description: Run only the opt-in Perlin approximation A/B
+        description: Run only the opt-in noise-grid approximation A/B
         required: false
         default: false
         type: boolean
@@ -107,18 +107,18 @@ jobs:
 
           if [ "${{ inputs.approximation_ab }}" = "true" ]; then
             if [ "${{ inputs.reverse_ab }}" = "true" ]; then
-              run_arm approximation_on -PworldgenProbeApproximatePerlin
+              run_arm approximation_on -PworldgenProbeApproximateNoiseGrid
               approximation_on_status=$?
-              run_arm approximation_off -PworldgenProbeApproximatePerlin -PworldgenProbeNoPerlinApproximation
+              run_arm approximation_off -PworldgenProbeApproximateNoiseGrid -PworldgenProbeNoNoiseGridApproximation
               approximation_off_status=$?
             else
-              run_arm approximation_off -PworldgenProbeApproximatePerlin -PworldgenProbeNoPerlinApproximation
+              run_arm approximation_off -PworldgenProbeApproximateNoiseGrid -PworldgenProbeNoNoiseGridApproximation
               approximation_off_status=$?
-              run_arm approximation_on -PworldgenProbeApproximatePerlin
+              run_arm approximation_on -PworldgenProbeApproximateNoiseGrid
               approximation_on_status=$?
             fi
             if [ "$approximation_off_status" -ne 0 ] || [ "$approximation_on_status" -ne 0 ]; then
-              echo "Perlin approximation A/B failed: off=${approximation_off_status}, on=${approximation_on_status}"
+              echo "Noise-grid approximation A/B failed: off=${approximation_off_status}, on=${approximation_on_status}"
               exit 1
             fi
             exit 0
@@ -444,7 +444,7 @@ jobs:
           print("::notice::WORLDGEN_INTERPOLATION_AB_B64:" + encoded)
           PY
 
-      - name: Compare Perlin approximation quality and timings
+      - name: Compare noise-grid approximation quality and timings
         if: github.event_name == 'workflow_dispatch' && inputs.approximation_ab == true
         run: python3 .github/scripts/worldgen_approximation_ab.py artifact/worldgen
 
