@@ -80,7 +80,6 @@ public final class WorldgenProbe {
             if (!TrackedBlockStatePredicate.FULLY_INITIALIZED.get()) {
                 throw new AssertionError("Lithium block-state flags were not initialized");
             }
-            validateArbitraryListFallback();
             GenerationTimer.reset();
             ServerLevel level = server.overworld();
             if (level == null) {
@@ -162,6 +161,8 @@ public final class WorldgenProbe {
                 throw new AssertionError("Generated section counters differ from the target model: "
                         + stats.preRecalcCounterMismatches + " mismatches");
             }
+            // Keep this correctness check out of the measured generation/JIT warmup.
+            validateArbitraryListFallback();
             List<String> lines = new ArrayList<>(List.of(
                     "status=PASS",
                     "arbitrary_list_fallback=PASS",
