@@ -47,7 +47,7 @@ void emitParital(int visIndex) {
 void main() {
 #ifdef PERFORMANCE_PROFILER
     if (gl_LocalInvocationIndex == 0) {
-        atomicAdd(statistics_buffer+11, 1);
+        atomicAdd(profiler_statistics_buffer+11, 1);
     }
 #endif
     int visibilityIndex = (int)(_visOutBase|gl_WorkGroupID.x);

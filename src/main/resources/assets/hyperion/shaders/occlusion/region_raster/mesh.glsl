@@ -39,7 +39,7 @@ void emitParital(int visIndex) {
 void main() {
 #ifdef PERFORMANCE_PROFILER
     if (gl_LocalInvocationIndex == 0) {
-        atomicAdd(statistics_buffer+12, 1);
+        atomicAdd(profiler_statistics_buffer+12, 1);
     }
 #endif
     //FIXME: It might actually be more efficent to just upload the region data straight into the ubo

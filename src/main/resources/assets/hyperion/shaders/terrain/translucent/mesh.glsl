@@ -152,7 +152,7 @@ void performTranslucencySort() {
 void main() {
 #ifdef PERFORMANCE_PROFILER
     if (gl_LocalInvocationIndex == 0) {
-        atomicAdd(statistics_buffer+9, 1);
+        atomicAdd(profiler_statistics_buffer+9, 1);
     }
 #endif
     #ifdef TRANSLUCENCY_SORTING_QUADS

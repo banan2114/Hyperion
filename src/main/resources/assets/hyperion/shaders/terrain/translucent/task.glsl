@@ -36,7 +36,7 @@ bool shouldRender(uint sectionId) {
 void main() {
 #ifdef PERFORMANCE_PROFILER
     if (gl_LocalInvocationID.x == 0) {
-        atomicAdd(statistics_buffer+8, 1);
+        atomicAdd(profiler_statistics_buffer+8, 1);
     }
 #endif
     uint sectionId = gl_WorkGroupID.x;

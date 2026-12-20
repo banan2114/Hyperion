@@ -27,7 +27,7 @@ taskNV out Task {
 void main() {
 #ifdef PERFORMANCE_PROFILER
     if (gl_LocalInvocationID.x == 0) {
-        atomicAdd(statistics_buffer+10, 1);
+        atomicAdd(profiler_statistics_buffer+10, 1);
     }
 #endif
     //TODO: see whats faster, atomicAdd (for mdic) or dispatching alot of empty calls (mdi)

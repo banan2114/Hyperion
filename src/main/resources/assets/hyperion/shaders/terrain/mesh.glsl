@@ -125,9 +125,9 @@ void main() {
 #ifdef PERFORMANCE_PROFILER
     if (gl_LocalInvocationIndex == 0) {
 #ifdef TEMPORAL_TERRAIN
-        atomicAdd(statistics_buffer+7, 1);
+        atomicAdd(profiler_statistics_buffer+7, 1);
 #else
-        atomicAdd(statistics_buffer+5, 1);
+        atomicAdd(profiler_statistics_buffer+5, 1);
 #endif
     }
 #endif

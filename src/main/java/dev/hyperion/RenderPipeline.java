@@ -80,7 +80,11 @@ public class RenderPipeline {
     private SortRegionSectionPhase regionSectionSorter;
 
     private final IDeviceMappedBuffer sceneUniform;
-    private static final int SCENE_SIZE = (int) alignUp(
+    private static final int SCENE_SIZE = sceneSize();
+    private static final int PROFILER_STATISTICS_SIZE = 16 * 4;
+
+    private static int sceneSize() {
+        return (int) alignUp(
                     4*4*4 +  // mat4     MVP
                     4*4*4 + // mat4      MVPInv (Optional)
                     4*4 +   // ivec4     chunkPosition
@@ -107,16 +111,17 @@ public class RenderPipeline {
                     4 +     // uint      flags
                     2 +     // uint16_t  regionCount
                     1       // uint8_t   frameId
-            , 2);
+            , 2) + (RenderPerformanceProfiler.isEnabled() ? 8 : 0);
+    }
 
     private final IDeviceMappedBuffer regionVisibility;
     private final IDeviceMappedBuffer sectionVisibility;
     private final IDeviceMappedBuffer terrainCommandBuffer;
     private final IDeviceMappedBuffer translucencyCommandBuffer;
     private final IDeviceMappedBuffer regionSortingList;
-    private static final int PROFILER_STATISTICS_SIZE = 16 * 4;
     private final IDeviceMappedBuffer statisticsBuffer;
-    private final int statisticsSize;
+    /** Optional profiler-only storage; the normal statistics buffer stays 16 bytes. */
+    private final IDeviceMappedBuffer profilerStatisticsBuffer;
     private final IDeviceMappedBuffer transformationArray;
     private final IDeviceMappedBuffer originOffsetArray;
 
@@ -130,6 +135,7 @@ public class RenderPipeline {
     private final long transformationArrayAddress;
     private final long originOffsetArrayAddress;
     private final long statisticsBufferAddress;
+    private final long profilerStatisticsBufferAddress;
     private final long regionBufferAddress;
     private long sectionBufferAddress;
     private long terrainBufferAddress;
@@ -167,6 +173,7 @@ public class RenderPipeline {
 
     private final Statistics stats;
     private final DownloadTaskStream.IDownloadFinishedCallback statisticsCallback = this::readStatistics;
+    private final DownloadTaskStream.IDownloadFinishedCallback profilerStatisticsCallback = this::readProfilerStatistics;
     private final FrameTimeProfiler primaryFrameTimeProfiler = new FrameTimeProfiler(100);
     private final FrameTimeProfiler transluscentFrameTimeProfiler = new FrameTimeProfiler(100);
 
@@ -206,8 +213,10 @@ public class RenderPipeline {
         currentRegionIds = new BitSet(maxRegions);
         regionVisibilityTracking = new RegionVisibilityTracker(downloadStream, maxRegions);
 
-        this.statisticsSize = RenderPerformanceProfiler.isEnabled() ? PROFILER_STATISTICS_SIZE : 4 * 4;
-        statisticsBuffer = device.createDeviceOnlyMappedBuffer(statisticsSize);
+        statisticsBuffer = device.createDeviceOnlyMappedBuffer(4 * 4);
+        profilerStatisticsBuffer = RenderPerformanceProfiler.isEnabled()
+                ? device.createDeviceOnlyMappedBuffer(PROFILER_STATISTICS_SIZE)
+                : null;
         stats = new Statistics();
 
         this.sceneUniformAddress = sceneUniform.getDeviceAddress();
@@ -219,6 +228,8 @@ public class RenderPipeline {
         this.transformationArrayAddress = transformationArray.getDeviceAddress();
         this.originOffsetArrayAddress = originOffsetArray.getDeviceAddress();
         this.statisticsBufferAddress = statisticsBuffer.getDeviceAddress();
+        this.profilerStatisticsBufferAddress = profilerStatisticsBuffer == null
+                ? 0 : profilerStatisticsBuffer.getDeviceAddress();
         this.regionBufferAddress = sectionManager.getRegionManager().getRegionBufferAddress();
 
         //Initialize the transformationArray buffer to the identity affine transform
@@ -465,6 +476,10 @@ public class RenderPipeline {
             addr += 8;
             MemoryUtil.memPutLong(addr, this.statisticsBufferAddress);//Logging buffer
             addr += 8;
+            if (RenderPerformanceProfiler.isEnabled()) {
+                MemoryUtil.memPutLong(addr, this.profilerStatisticsBufferAddress);
+                addr += 8;
+            }
             //Convert it into the expected size values and floats
             MemoryUtil.memPutFloat(addr, ((float)screenWidth)/2);
             addr += 4;
@@ -782,21 +797,23 @@ public class RenderPipeline {
         stats.sectionCount = MemoryUtil.memGetInt(addr + 4);
         stats.quadCount = MemoryUtil.memGetInt(addr + 8);
         stats.cullCount = MemoryUtil.memGetInt(addr + 12);
-        if (RenderPerformanceProfiler.isEnabled()) {
-            long taskWorkgroups = readUnsignedInt(addr + 4 * 4)
-                    + readUnsignedInt(addr + 6 * 4)
-                    + readUnsignedInt(addr + 8 * 4)
-                    + readUnsignedInt(addr + 10 * 4);
-            long meshWorkgroups = readUnsignedInt(addr + 5 * 4)
-                    + readUnsignedInt(addr + 7 * 4)
-                    + readUnsignedInt(addr + 9 * 4)
-                    + readUnsignedInt(addr + 11 * 4)
-                    + readUnsignedInt(addr + 12 * 4)
-                    + readUnsignedInt(addr + 13 * 4);
-            RenderPerformanceProfiler.recordGpuWorkgroups(
-                    meshWorkgroups, taskWorkgroups, readUnsignedInt(addr + 14 * 4));
-        }
         RenderPerformanceProfiler.recordGeometryStats(stats.quadCount);
+    }
+
+    /** Reads optional workgroup counters without touching the normal statistics fields. */
+    private void readProfilerStatistics(long addr) {
+        long taskWorkgroups = readUnsignedInt(addr + 4 * 4)
+                + readUnsignedInt(addr + 6 * 4)
+                + readUnsignedInt(addr + 8 * 4)
+                + readUnsignedInt(addr + 10 * 4);
+        long meshWorkgroups = readUnsignedInt(addr + 5 * 4)
+                + readUnsignedInt(addr + 7 * 4)
+                + readUnsignedInt(addr + 9 * 4)
+                + readUnsignedInt(addr + 11 * 4)
+                + readUnsignedInt(addr + 12 * 4)
+                + readUnsignedInt(addr + 13 * 4);
+        RenderPerformanceProfiler.recordGpuWorkgroups(
+                meshWorkgroups, taskWorkgroups, readUnsignedInt(addr + 14 * 4));
     }
 
     private static long readUnsignedInt(long addr) {
@@ -850,20 +867,30 @@ public class RenderPipeline {
 
 
 
-        //Download statistics
+        boolean profilerEnabled = RenderPerformanceProfiler.isEnabled();
+        // The normal statistics buffer and its 16-byte download/upload remain unchanged.
         if (Hyperion.config.statistics_level.ordinal() > StatisticsLoggingLevel.FRUSTUM.ordinal()
-                || RenderPerformanceProfiler.isEnabled()) {
-            downloadStream.download(statisticsBuffer, 0, statisticsSize, statisticsCallback);
+                || profilerEnabled) {
+            downloadStream.download(statisticsBuffer, 0, 4 * 4, statisticsCallback);
         }
 
+        // Optional GPU workgroup counters use separate profiler-only storage.
+        if (profilerEnabled) {
+            downloadStream.download(profilerStatisticsBuffer, 0, PROFILER_STATISTICS_SIZE,
+                    profilerStatisticsCallback);
+        }
 
         if (Hyperion.config.statistics_level.ordinal() > StatisticsLoggingLevel.FRUSTUM.ordinal()
-                || RenderPerformanceProfiler.isEnabled()) {
+                || profilerEnabled) {
             //glMemoryBarrier(GL_ALL_BARRIER_BITS);
             //Stupid bloody nvidia not following spec forcing me to use a upload stream
-            long upload = this.uploadStream.upload(statisticsBuffer, 0, statisticsSize);
-            MemoryUtil.memSet(upload, 0, statisticsSize);
+            long upload = this.uploadStream.upload(statisticsBuffer, 0, 4 * 4);
+            MemoryUtil.memSet(upload, 0, 4 * 4);
             //glClearNamedBufferSubData(statisticsBuffer.getId(), GL_R32UI, 0, 4 * 4, GL_RED_INTEGER, GL_UNSIGNED_INT, new int[]{0});
+        }
+        if (profilerEnabled) {
+            long upload = this.uploadStream.upload(profilerStatisticsBuffer, 0, PROFILER_STATISTICS_SIZE);
+            MemoryUtil.memSet(upload, 0, PROFILER_STATISTICS_SIZE);
         }
     }
 
@@ -895,6 +922,9 @@ public class RenderPipeline {
 
         if (statisticsBuffer != null) {
             statisticsBuffer.delete();
+        }
+        if (profilerStatisticsBuffer != null) {
+            profilerStatisticsBuffer.delete();
         }
     }
 

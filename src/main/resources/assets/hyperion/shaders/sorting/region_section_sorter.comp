@@ -59,7 +59,7 @@ void update() {
 void main() {
 #ifdef PERFORMANCE_PROFILER
     if (gl_LocalInvocationIndex == 0) {
-        atomicAdd(statistics_buffer+14, 1);
+        atomicAdd(profiler_statistics_buffer+14, 1);
     }
 #endif
     // Every invocation in this workgroup reads the same region. A region with

@@ -28,8 +28,10 @@ public final class FrameTimeProfiler {
         private int state = FREE;
     }
 
-    private final QuerySlot[] slots;
-    private final long[] samples;
+    private final int size;
+    /* Allocated only when timestamp queries are actually enabled. */
+    private QuerySlot[] slots;
+    private long[] samples;
     private int nextSlot;
     private int activeSlot = -1;
     private boolean queriesCreated;
@@ -41,6 +43,13 @@ public final class FrameTimeProfiler {
     public FrameTimeProfiler(int size) {
         if (size <= 0) {
             throw new IllegalArgumentException("Timestamp ring size must be positive");
+        }
+        this.size = size;
+    }
+
+    private void ensureStorage() {
+        if (slots != null) {
+            return;
         }
         slots = new QuerySlot[size];
         for (int i = 0; i < size; i++) {
@@ -61,6 +70,7 @@ public final class FrameTimeProfiler {
         if (queriesCreated) {
             return;
         }
+        ensureStorage();
         for (QuerySlot slot : slots) {
             slot.startQuery = GL15.glGenQueries();
             slot.endQuery = GL15.glGenQueries();
@@ -99,7 +109,7 @@ public final class FrameTimeProfiler {
 
     public TimingStatistics getStatistics() {
         pollResults();
-        if (count == 0) {
+        if (count == 0 || samples == null) {
             return TimingStatistics.empty();
         }
         return TimingStatistics.from(Arrays.copyOf(samples, count));
@@ -107,7 +117,7 @@ public final class FrameTimeProfiler {
 
     /** Retires completed query pairs without waiting for the GPU. */
     public void pollResults() {
-        if (!queriesCreated) {
+        if (!queriesCreated || slots == null || !enabled()) {
             return;
         }
         for (QuerySlot slot : slots) {
@@ -160,22 +170,27 @@ public final class FrameTimeProfiler {
     }
 
     public void delete() {
-        if (!queriesCreated) {
-            return;
+        if (slots != null) {
+            for (QuerySlot slot : slots) {
+                if (slot.startQuery != 0) {
+                    glDeleteQueries(slot.startQuery);
+                }
+                if (slot.endQuery != 0) {
+                    glDeleteQueries(slot.endQuery);
+                }
+                slot.startQuery = 0;
+                slot.endQuery = 0;
+                slot.state = FREE;
+            }
         }
-        for (QuerySlot slot : slots) {
-            glDeleteQueries(slot.startQuery);
-            glDeleteQueries(slot.endQuery);
-            slot.startQuery = 0;
-            slot.endQuery = 0;
-            slot.state = FREE;
-        }
+        slots = null;
+        samples = null;
         queriesCreated = false;
         queryStarted = false;
         activeSlot = -1;
+        nextSlot = 0;
         index = 0;
         count = 0;
         total = 0;
-        Arrays.fill(samples, 0);
     }
 }

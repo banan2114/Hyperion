@@ -34,24 +34,29 @@ public class AsyncOcclusionTracker {
         private final SectionPos chunkCoord;
         private final float searchDistance;
         private final boolean useOcclusionCulling;
+        private final boolean animateVisibleSpritesOnly;
         private final long submittedNanos;
 
-        private TraversalState(Viewport viewport, float searchDistance, boolean useOcclusionCulling) {
+        private TraversalState(Viewport viewport, float searchDistance, boolean useOcclusionCulling,
+                               boolean animateVisibleSpritesOnly) {
             this.viewport = viewport;
             this.chunkCoord = viewport.getChunkCoord();
             this.searchDistance = searchDistance;
             this.useOcclusionCulling = useOcclusionCulling;
+            this.animateVisibleSpritesOnly = animateVisibleSpritesOnly;
             this.submittedNanos = System.nanoTime();
         }
 
         private boolean sameCameraAndSettings(TraversalState other) {
             if (other == null || this.viewport != other.viewport
                     || this.searchDistance != other.searchDistance
-                    || this.useOcclusionCulling != other.useOcclusionCulling) {
+                    || this.useOcclusionCulling != other.useOcclusionCulling
+                    || this.animateVisibleSpritesOnly != other.animateVisibleSpritesOnly) {
                 return false;
             }
-            // Viewport identity is stable for a given camera/frustum update.
-            // Fractional movement within one section intentionally coalesces.
+            // Viewport instances are immutable Sodium camera/frustum snapshots.
+            // Identity avoids merging distinct frusta; replacement of the single
+            // pending slot still coalesces high-frequency render updates.
             return true;
         }
     }
@@ -119,7 +124,7 @@ public class AsyncOcclusionTracker {
         long startTime = System.nanoTime();
         RenderPerformanceProfiler.recordCpu(OCCLUSION_WAIT, startTime - state.submittedNanos);
 
-        final boolean animateVisibleSpritesOnly = SodiumClientMod.options().performance.animateOnlyVisibleTextures;
+        final boolean animateVisibleSpritesOnly = state.animateVisibleSpritesOnly;
         List<RenderSection> chunkUpdates = chunkUpdatesPool.poll();
         if (chunkUpdates == null) {
             chunkUpdates = new ArrayList<>();
@@ -224,7 +229,9 @@ public class AsyncOcclusionTracker {
         // them before handing an immutable traversal state to the worker.
         float searchDistance = this.getSearchDistance2();
         boolean useOcclusionCulling = this.shouldUseOcclusionCulling;
-        TraversalState state = new TraversalState(viewport, searchDistance, useOcclusionCulling);
+        boolean animateVisibleSpritesOnly = SodiumClientMod.options().performance.animateOnlyVisibleTextures;
+        TraversalState state = new TraversalState(
+                viewport, searchDistance, useOcclusionCulling, animateVisibleSpritesOnly);
         traversal.submit(state);
         publishTraversalCounters();
 

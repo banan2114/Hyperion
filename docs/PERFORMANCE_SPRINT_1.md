@@ -43,9 +43,10 @@ The F3 performance lines and `RenderPerformanceProfiler.snapshot()` expose:
 `RegionSectionSorter` stage; no duplicate sorter class was introduced.
 Submitted mesh/compute workgroups are CPU-observed draw/command counts. When the
 profiler is enabled, optional shader statistics slots also count actual task,
-mesh, and compute workgroups (including empty/early-exit workgroups). Those values
-arrive through the existing deferred statistics readback and are labelled
-`latest`; they are not confused with the submitted counters.
+mesh, and compute workgroups (including empty/early-exit workgroups). The normal
+16-byte statistics buffer/download is unchanged; a separate profiler-only buffer
+and deferred callback carry these values, which are labelled `latest`. CPU
+active-region/geometry counters and GPU workgroup counters remain separate.
 
 ## HYP-PERF-002 — single-flight occlusion traversal
 
@@ -165,6 +166,30 @@ raw samples retained.
 Baseline/after and separate A/B tables are **PENDING hardware runs**. A gain in
 one scenario is not acceptable if another scenario has a substantial regression;
 any compromise must be explicit and supported by the complete table.
+
+### Baseline/after result table
+
+Each cell must be replaced from raw samples for the same scenario/settings/camera;
+`PENDING` is not a measurement.
+
+| Scenario | Distance | Baseline median/p95/p99 ms | After median/p95/p99 ms | Baseline/after CPU+GPU ms | Baseline 1% low ms / FPS | After 1% low ms / FPS | Visibility/geometry delta | Decision |
+| --- | ---: | --- | --- | --- | --- | --- | --- | --- |
+| Open terrain | 8/12/16/24/32 | PENDING | PENDING | PENDING | PENDING | PENDING | PENDING | PENDING |
+| Dense forest | 8/12/16/24/32 | PENDING | PENDING | PENDING | PENDING | PENDING | PENDING | PENDING |
+| Village/city | 8/12/16/24/32 | PENDING | PENDING | PENDING | PENDING | PENDING | PENDING | PENDING |
+| Underground cave | 8/12/16/24/32 | PENDING | PENDING | PENDING | PENDING | PENDING | PENDING | PENDING |
+| Elytra/high-speed camera | 8/12/16/24/32 | PENDING | PENDING | PENDING | PENDING | PENDING | PENDING | PENDING |
+
+### Separate experiment A/B table
+
+| Experiment | Baseline | After | Required evidence | Decision |
+| --- | --- | --- | --- | --- |
+| Single-flight coalescing | Semaphore backlog | One active + one pending | Traversal wait/counters and all-scenario frame/backlog stats | PENDING |
+| Cull thread priority | `MAX_PRIORITY` | `NORM_PRIORITY` switch | Same-scenario priority A/B | PENDING |
+| Fog-distance thread snapshot | Worker-side fog read | Render-thread immutable state | Fog/settings transition and visual checks | PENDING |
+| GPU region culling/compaction | Current CPU region path | Experimental opt-in path | Capability check, ordered opaque/translucent comparison | RESEARCH ONLY |
+| Cooperative task shader | `local_size_x=1` | Correctly designed 32-thread variant | Task/mesh workgroups and small-section A/B | PENDING |
+| Mesh workload | Current 32 invocations | 16/32/64-quad variants | Actual workgroups, quads, GPU stage times | PENDING |
 
 ## Validation deliverables
 

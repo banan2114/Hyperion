@@ -2,6 +2,9 @@ package dev.hyperion.profiler;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
+import java.util.List;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -79,6 +82,21 @@ class FrameTimeRecorderTest {
         assertTrue(recorder.isValid());
         assertEquals(100.0, recorder.statistics().onePercentLowFrameMs(), 0.0001);
         assertEquals(10.0, recorder.statistics().onePercentLowFps(), 0.0001);
+    }
+
+    @Test
+    void averagesAllFramesInTheSlowestOnePercent() {
+        List<FrameTimeRecorder.Sample> samples = new ArrayList<>();
+        for (int i = 0; i < 200; i++) {
+            long duration = i == 198 ? 40_000_000L : i == 199 ? 60_000_000L : 10_000_000L;
+            samples.add(new FrameTimeRecorder.Sample(
+                    i, FrameTimeRecorder.Phase.MEASURED, duration, false, false, false));
+        }
+
+        FrameTimeRecorder.Statistics statistics = FrameTimeRecorder.Statistics.from(samples);
+
+        assertEquals(50.0, statistics.onePercentLowFrameMs(), 0.0001);
+        assertEquals(20.0, statistics.onePercentLowFps(), 0.0001);
     }
 
     @Test
