@@ -8,6 +8,11 @@ on:
         required: false
         default: false
         type: boolean
+      profile_only:
+        description: Skip A/B validation and run only the fine-grained profile
+        required: false
+        default: false
+        type: boolean
   push:
     branches:
       - main
@@ -33,6 +38,7 @@ jobs:
           gradle-version: '8.10'
 
       - name: Run fixed-seed baseline and optimized probes
+        if: github.event_name != 'workflow_dispatch' || inputs.profile_only == false
         run: |
           set +e
           mkdir -p artifact/worldgen
@@ -99,6 +105,7 @@ jobs:
           fi
 
       - name: Compare generated worlds and record raw timings
+        if: github.event_name != 'workflow_dispatch' || inputs.profile_only == false
         run: |
           python3 - <<'PY'
           from pathlib import Path
@@ -228,6 +235,12 @@ jobs:
           status=$?
           set -e
           tail -250 /tmp/hyperion-worldgen-profile.log
+          python3 - <<'PY'
+          from pathlib import Path
+          import base64
+          payload = Path("/tmp/hyperion-worldgen-profile.log").read_bytes()[-24000:]
+          print("::notice::WORLDGEN_PROFILE_LOG_B64:" + base64.b64encode(payload).decode())
+          PY
           cp /tmp/hyperion-worldgen-profile.log artifact/worldgen/profile.log
           if [ -f "$run_dir/worldgen-probe-report.txt" ]; then
             cp "$run_dir/worldgen-probe-report.txt" artifact/worldgen/profile.txt
