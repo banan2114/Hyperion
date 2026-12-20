@@ -258,11 +258,36 @@ jobs:
             printf '::error::Worldgen profile Gradle exit status: %s\\n' "$status"
             exit "$status"
           fi
-          grep -q '^status=PASS$' "$run_dir/worldgen-probe-report.txt"
-          grep -q '^status=RECORDED$' "$run_dir/worldgen-profile-report.txt"
-          for phase in INTERPOLATED_STATE MATERIAL_RULE_CALCULATE WORLDGEN_WRITE; do
-            grep -q "^phase.${phase}.calls=[1-9]" "$run_dir/worldgen-profile-report.txt"
-          done
+          python3 - <<'PY'
+          from pathlib import Path
+          import base64
+          import re
+          import sys
+
+          run_dir = Path("build/run/worldgen-probe-profile")
+          probe = run_dir / "worldgen-probe-report.txt"
+          profile = run_dir / "worldgen-profile-report.txt"
+          errors = []
+          if not probe.is_file():
+              errors.append("missing worldgen probe report")
+          elif "status=PASS" not in probe.read_text():
+              errors.append("worldgen probe did not pass")
+          if not profile.is_file():
+              errors.append("missing worldgen profile report")
+          else:
+              text = profile.read_text()
+              if "status=RECORDED" not in text:
+                  errors.append("worldgen profile was not recorded")
+              for phase in ("INTERPOLATED_STATE", "MATERIAL_RULE_CALCULATE", "WORLDGEN_WRITE"):
+                  if not re.search(r"(?m)^phase\." + phase + r"\.calls=[1-9]", text):
+                      errors.append("missing calls for " + phase)
+          if errors:
+              for error in errors:
+                  print("::error::" + error)
+              payload = Path("/tmp/hyperion-worldgen-profile.log").read_bytes()[-2200:]
+              print("::notice::WORLDGEN_PROFILE_LOG_B64:" + base64.b64encode(payload).decode())
+              sys.exit(1)
+          PY
 
       - name: Upload worldgen validation evidence
         if: always()
