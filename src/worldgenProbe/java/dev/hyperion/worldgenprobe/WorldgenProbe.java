@@ -138,6 +138,7 @@ public final class WorldgenProbe {
                 chunkLines.add("chunk." + i + "=" + coord[0] + "_" + coord[1]
                         + ",blocks=" + hashes.blocks()
                         + ",biomes=" + hashes.biomes()
+                        + ",surface_heights=" + hashes.surfaceHeights()
                         + ",request_nanos=" + requestTimes.get(i)
                         + ",biome_generation_nanos=" + biomeTimes.get(i)
                         + ",noise_generation_nanos=" + noiseTimes.get(i)
@@ -239,6 +240,8 @@ public final class WorldgenProbe {
     private static Hashes hashChunk(ServerLevel level, ChunkAccess chunk) throws Exception {
         MessageDigest blocks = MessageDigest.getInstance("SHA-256");
         MessageDigest biomes = MessageDigest.getInstance("SHA-256");
+        int[] surfaceHeights = new int[16 * 16];
+        Arrays.fill(surfaceHeights, -1);
         for (int sectionIndex = 0; sectionIndex < chunk.getSections().length; sectionIndex++) {
             LevelChunkSection section = chunk.getSections()[sectionIndex];
             updateInt(blocks, sectionIndex);
@@ -251,7 +254,11 @@ public final class WorldgenProbe {
             for (int y = 0; y < 16; y++) {
                 for (int z = 0; z < 16; z++) {
                     for (int x = 0; x < 16; x++) {
-                        updateInt(blocks, Block.BLOCK_STATE_REGISTRY.getId(section.getBlockState(x, y, z)));
+                        BlockState state = section.getBlockState(x, y, z);
+                        updateInt(blocks, Block.BLOCK_STATE_REGISTRY.getId(state));
+                        if (!state.isAir()) {
+                            surfaceHeights[x + z * 16] = sectionIndex * 16 + y;
+                        }
                     }
                 }
             }
@@ -267,8 +274,15 @@ public final class WorldgenProbe {
                 }
             }
         }
+        StringBuilder surface = new StringBuilder();
+        for (int height : surfaceHeights) {
+            if (surface.length() > 0) {
+                surface.append(';');
+            }
+            surface.append(height);
+        }
         HexFormat hex = HexFormat.of();
-        return new Hashes(hex.formatHex(blocks.digest()), hex.formatHex(biomes.digest()));
+        return new Hashes(hex.formatHex(blocks.digest()), hex.formatHex(biomes.digest()), surface.toString());
     }
 
     private static ChunkValidation validateChunk(ChunkAccess chunk, ValidationStats stats) throws Exception {
@@ -435,7 +449,7 @@ public final class WorldgenProbe {
         Files.writeString(report, text, StandardCharsets.UTF_8);
     }
 
-    private record Hashes(String blocks, String biomes) {
+    private record Hashes(String blocks, String biomes, String surfaceHeights) {
     }
 
     private record ChunkValidation(String tracking, String expectedTracking,

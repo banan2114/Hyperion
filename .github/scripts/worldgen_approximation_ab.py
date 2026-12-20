@@ -23,6 +23,7 @@ def load(artifact_dir, arm):
             "coord": fields[0],
             "blocks": named["blocks"],
             "biomes": named["biomes"],
+            "surface_heights": named["surface_heights"],
             "request_nanos": named["request_nanos"],
             "biome_generation_nanos": named["biome_generation_nanos"],
             "noise_generation_nanos": named["noise_generation_nanos"],
@@ -83,11 +84,19 @@ def main():
 
     block_mismatches = 0
     biome_mismatches = 0
+    height_errors = []
+    exact_columns = 0
     for key in off:
         assert off[key]["coord"] == on[key]["coord"], key
         assert off[key]["status"] == on[key]["status"] == "NOISE", key
         block_mismatches += off[key]["blocks"] != on[key]["blocks"]
         biome_mismatches += off[key]["biomes"] != on[key]["biomes"]
+        off_heights = [int(value) for value in off[key]["surface_heights"].split(";")]
+        on_heights = [int(value) for value in on[key]["surface_heights"].split(";")]
+        assert len(off_heights) == len(on_heights) == 256, key
+        for off_height, on_height in zip(off_heights, on_heights):
+            height_errors.append(abs(off_height - on_height))
+            exact_columns += off_height == on_height
 
     off_log = (artifact_dir / "approximation_off.log").read_text()
     on_log = (artifact_dir / "approximation_on.log").read_text()
@@ -109,6 +118,11 @@ def main():
         "parity_model=APPROXIMATION_NOT_VANILLA_EXACT",
         f"block_hash_mismatch_chunks={block_mismatches}",
         f"biome_hash_mismatch_chunks={biome_mismatches}",
+        f"surface_columns_compared={len(height_errors)}",
+        f"surface_height_mean_absolute_error_blocks={statistics.mean(height_errors):.6f}",
+        f"surface_height_median_absolute_error_blocks={statistics.median(height_errors):.6f}",
+        f"surface_height_max_absolute_error_blocks={max(height_errors)}",
+        f"surface_height_exact_column_percent={100.0 * exact_columns / len(height_errors):.6f}",
         "timing_comparison=GENERATION_ONLY_CORE_METHODS",
         "request_timing_comparison=DESCRIPTIVE_ONLY",
         *generation[2],
@@ -140,8 +154,14 @@ def main():
             },
         },
         "paired": {"generation": generation[3], "noise": noise[3]},
-        "differences": {"block_hash_mismatch_chunks": block_mismatches,
-                        "biome_hash_mismatch_chunks": biome_mismatches},
+        "differences": {
+            "block_hash_mismatch_chunks": block_mismatches,
+            "biome_hash_mismatch_chunks": biome_mismatches,
+            "surface_columns": len(height_errors),
+            "surface_height_absolute_error_sum": sum(height_errors),
+            "surface_height_max_absolute_error": max(height_errors),
+            "surface_height_exact_columns": exact_columns,
+        },
     }
     encoded = base64.b64encode(json.dumps(evidence, sort_keys=True).encode()).decode()
     for index, offset in enumerate(range(0, len(encoded), 3000)):
