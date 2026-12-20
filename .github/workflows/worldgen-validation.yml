@@ -245,6 +245,12 @@ jobs:
           for phase in INTERPOLATED_STATE MATERIAL_RULE_CALCULATE WORLDGEN_WRITE; do
             grep -q "^phase.${phase}.calls=[1-9]" "$run_dir/worldgen-profile-report.txt"
           done
+          python3 - <<'PY'
+          from pathlib import Path
+          import base64
+          payload = Path("artifact/worldgen/profile-report.txt").read_bytes()
+          print("::notice::WORLDGEN_PROFILE_B64:" + base64.b64encode(payload).decode())
+          PY
 
       - name: Upload worldgen validation evidence
         if: always()
