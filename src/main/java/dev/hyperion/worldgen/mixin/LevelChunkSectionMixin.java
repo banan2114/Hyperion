@@ -72,7 +72,17 @@ public abstract class LevelChunkSectionMixin implements WorldgenBlockStateWriter
         } else {
             oldState = this.states.getAndSetUnchecked(x, y, z, newState);
         }
+        return hyperion$finishBlockStateWrite(oldState, newState);
+    }
 
+    @Override
+    public BlockState hyperion$setBlockStateUnchecked(int x, int y, int z, BlockState newState) {
+        BlockState oldState = this.states.getAndSetUnchecked(x, y, z, newState);
+        return hyperion$finishBlockStateWrite(oldState, newState);
+    }
+
+    @Unique
+    private BlockState hyperion$finishBlockStateWrite(BlockState oldState, BlockState newState) {
         if ((Object) this instanceof BlockCountingSection tracking) {
             tracking.lithium$trackBlockStateChange(newState, oldState);
         }

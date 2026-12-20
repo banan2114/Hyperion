@@ -34,7 +34,8 @@ public abstract class LithiumNoiseBasedChunkGeneratorMixin {
             )
     )
     private BlockState hyperion$directPaletteWrite(LevelChunkSection section, int x, int y, int z, BlockState state, boolean useLocked) {
-        return WorldgenBlockStateWriter.setBlockState(section, x, y, z, state, useLocked);
+        // The recovered 1.21.1 doFill bytecode passes false at its only matching call.
+        return WorldgenBlockStateWriter.setBlockStateUnchecked(section, x, y, z, state);
     }
 
     // Intermediary name for Mojang's lambda$fillFromNoise$11 in 1.21.1.

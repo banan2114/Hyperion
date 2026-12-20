@@ -1,0 +1,15 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "dev.hyperion.worldgenprofile.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "server": [
+    "WorldgenProfileServerMixin",
+    "WorldgenProfileNoiseMixin",
+    "WorldgenProfileMaterialMixin",
+    "WorldgenProfileWriterMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

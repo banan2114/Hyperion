@@ -103,6 +103,11 @@ def worldgenProbeSourceSet = sourceSets.create("worldgenProbe") {
     compileClasspath += sourceSets.main.compileClasspath + sourceSets.main.output
     runtimeClasspath += sourceSets.main.runtimeClasspath + sourceSets.main.output
 }
+// Optional fine-grained profiling is a separate test-only mod and source set.
+def worldgenProfileSourceSet = sourceSets.create("worldgenProfile") {
+    compileClasspath += sourceSets.main.compileClasspath + sourceSets.main.output
+    runtimeClasspath += sourceSets.main.runtimeClasspath + sourceSets.main.output
+}
 // A resource-only dummy mod activates Hyperion's existing Noisium compatibility
 // path for the baseline arm. It contains no worldgen code and is never packaged.
 def worldgenProbeBaselineSourceSet = sourceSets.create("worldgenProbeBaseline")
@@ -151,6 +156,11 @@ tasks.matching { it.name == "runServer" }.configureEach {
         if (project.hasProperty("worldgenProbeBaseline")) {
             dependsOn worldgenProbeBaselineSourceSet.classesTaskName
             classpath worldgenProbeBaselineSourceSet.output
+        }
+        if (project.hasProperty("worldgenProfile")) {
+            dependsOn worldgenProfileSourceSet.classesTaskName
+            classpath worldgenProfileSourceSet.output
+            jvmArgs "-Dhyperion.worldgen.profile=true"
         }
     }
 }
