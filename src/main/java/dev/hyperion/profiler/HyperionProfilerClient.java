@@ -4,6 +4,7 @@ import dev.hyperion.Hyperion;
 import dev.hyperion.mixin.sodium.SodiumWorldRendererAccessor;
 import dev.hyperion.sodiumCompat.IHyperionWorldRendererGetter;
 import dev.hyperion.sodiumCompat.IrisCheck;
+import net.caffeinemc.mods.sodium.client.gl.device.RenderDevice;
 import net.caffeinemc.mods.sodium.client.render.SodiumWorldRenderer;
 import net.caffeinemc.mods.sodium.client.render.chunk.RenderSectionManager;
 import net.fabricmc.loader.api.FabricLoader;
@@ -185,10 +186,18 @@ public final class HyperionProfilerClient {
                 }
                 // Sodium recreates RenderSectionManager here. Hyperion's mixin
                 // then creates/destroys its pipeline as part of that lifecycle.
-                renderer.reload();
+                // The benchmark hook runs after Minecraft.runTick(), outside
+                // Sodium's normal managed-code scope, so enter it explicitly.
+                RenderDevice.enterManagedCode();
+                try {
+                    renderer.reload();
+                } finally {
+                    RenderDevice.exitManagedCode();
+                }
                 reloadRequested = false;
                 applyFrames = 0;
             } catch (Throwable throwable) {
+                Hyperion.LOGGER.error("Could not reload the Sodium renderer", throwable);
                 fail("Could not reload the Sodium renderer: " + describe(throwable));
                 return;
             }
