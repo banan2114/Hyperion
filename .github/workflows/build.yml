@@ -34,6 +34,63 @@ jobs:
           tail -200 /tmp/hyperion-gradle.log
           exit $status
 
+      # Temporary bytecode inspection for the worldgen parity investigation.
+      - name: Inspect 1.21.1 worldgen bytecode
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import zipfile
+
+          wanted = {
+              "net/minecraft/world/level/levelgen/NoiseBasedChunkGenerator.class",
+              "net/minecraft/world/level/chunk/LevelChunkSection.class",
+              "net/minecraft/world/level/chunk/PalettedContainer.class",
+              "net/minecraft/world/level/levelgen/material/MaterialRuleList.class",
+              "net/minecraft/world/level/levelgen/NoiseChunk$BlockStateFiller.class",
+              "net/minecraft/world/level/chunk/ChunkAccess.class",
+              "dzb.class", "dvj.class", "dvq.class",
+          }
+          roots = [Path.home() / ".gradle" / "caches", Path(".gradle"), Path("build")]
+          out = Path("artifact/worldgen-bytecode")
+          classes = out / "classes"
+          classes.mkdir(parents=True, exist_ok=True)
+          index = []
+          seen = set()
+          for root in roots:
+              if not root.exists():
+                  continue
+              for jar in root.rglob("*.jar"):
+                  try:
+                      with zipfile.ZipFile(jar) as archive:
+                          matches = wanted.intersection(archive.namelist())
+                          for name in sorted(matches):
+                              key = (str(jar), name)
+                              if key in seen:
+                                  continue
+                              seen.add(key)
+                              destination = classes / str(len(index)) / name
+                              destination.parent.mkdir(parents=True, exist_ok=True)
+                              destination.write_bytes(archive.read(name))
+                              index.append(f"{len(index)}\t{jar}\t{name}\t{destination.relative_to(classes)}")
+                  except (zipfile.BadZipFile, OSError):
+                      pass
+          (out / "index.tsv").write_text("\n".join(index) + "\n")
+          print(f"Extracted {len(index)} worldgen class files")
+          PY
+          find artifact/worldgen-bytecode/classes -type f -name '*.class' -print0 | while IFS= read -r -d '' class_file; do
+            printf '\n===== %s =====\n' "$class_file" >> artifact/worldgen-bytecode/javap.txt
+            javap -c -p -s "$class_file" >> artifact/worldgen-bytecode/javap.txt
+          done
+          tar -cf artifact/hyperion-worldgen-bytecode.tar -C artifact worldgen-bytecode
+          find artifact/worldgen-bytecode -maxdepth 2 -type f -printf '%P %s bytes\n'
+
+      - name: Upload worldgen bytecode inspection
+        uses: actions/upload-artifact@v4
+        with:
+          name: hyperion-worldgen-bytecode
+          path: artifact/hyperion-worldgen-bytecode.tar
+          if-no-files-found: error
+
       # Temporary dependency-ABI inspection; removed after fetching the jars.
       - name: Export resolved optional dependencies
         run: |
