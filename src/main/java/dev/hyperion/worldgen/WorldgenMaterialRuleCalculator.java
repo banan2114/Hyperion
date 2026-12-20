@@ -23,4 +23,17 @@ public final class WorldgenMaterialRuleCalculator {
         }
         return null;
     }
+
+    /** Evaluate a stable array snapshot of an immutable rule list. */
+    public static BlockState calculateArray(NoiseChunk.BlockStateFiller[] rules,
+                                             DensityFunction.FunctionContext context) {
+        final int size = rules.length;
+        for (int i = 0; i < size; i++) {
+            BlockState state = rules[i].calculate(context);
+            if (state != null) {
+                return state;
+            }
+        }
+        return null;
+    }
 }

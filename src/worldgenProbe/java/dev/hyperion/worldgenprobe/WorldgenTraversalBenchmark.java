@@ -33,7 +33,7 @@ final class WorldgenTraversalBenchmark {
         NoiseChunk.BlockStateFiller[] arrayRules = rules.toArray(new NoiseChunk.BlockStateFiller[0]);
         Calculation indexed = () -> WorldgenMaterialRuleCalculator.calculateImmutableList(immutableRules, null);
         Calculation iterator = () -> calculateIterator(iteratorRules);
-        Calculation array = () -> calculateArray(arrayRules);
+        Calculation array = () -> WorldgenMaterialRuleCalculator.calculateArray(arrayRules, null);
 
         for (int i = 0; i < WARMUP_ITERATIONS; i++) {
             indexed.calculate();
@@ -86,17 +86,6 @@ final class WorldgenTraversalBenchmark {
             }
         }
         return System.nanoTime() - start;
-    }
-
-    private static BlockState calculateArray(NoiseChunk.BlockStateFiller[] rules) {
-        final int size = rules.length;
-        for (int i = 0; i < size; i++) {
-            BlockState state = rules[i].calculate(null);
-            if (state != null) {
-                return state;
-            }
-        }
-        return null;
     }
 
     private static BlockState calculateIterator(List<NoiseChunk.BlockStateFiller> rules) {
