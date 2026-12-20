@@ -14,7 +14,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 public abstract class WorldgenProfileWriterMixin {
     @Inject(method = "setBlockStateUnchecked", at = @At("HEAD"))
     private static void hyperion$startWorldgenWrite(LevelChunkSection section, int x, int y, int z,
-                                                     BlockState newState, CallbackInfo ci) {
+                                                     BlockState newState, CallbackInfoReturnable<BlockState> cir) {
         ProfileTimer.start(ProfileTimer.Phase.WORLDGEN_WRITE);
     }
 

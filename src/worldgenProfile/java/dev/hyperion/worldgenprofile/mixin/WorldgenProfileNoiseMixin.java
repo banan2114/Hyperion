@@ -12,7 +12,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 @Mixin(NoiseChunk.class)
 public abstract class WorldgenProfileNoiseMixin {
     @Inject(method = "getInterpolatedState", at = @At("HEAD"))
-    private void hyperion$startInterpolatedState(CallbackInfo ci) {
+    private void hyperion$startInterpolatedState(CallbackInfoReturnable<BlockState> cir) {
         ProfileTimer.start(ProfileTimer.Phase.INTERPOLATED_STATE);
     }
 
