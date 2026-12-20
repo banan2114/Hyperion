@@ -1,9 +1,9 @@
 # Hyperion performance Sprint 1
 
-Status: instrumentation and traversal-coalescing implementation are in progress.
-No NVIDIA hardware benchmark has been run in this environment. `PENDING` below
-means not measured; it is not a zero, a synthetic result, or a claim of no
-regression.
+Status: instrumentation and traversal-coalescing implementation are complete;
+NVIDIA hardware validation and A/B measurements remain pending. No NVIDIA
+hardware benchmark has been run in this environment. `PENDING` below means not
+measured; it is not a zero, a synthetic result, or a claim of no regression.
 
 ## HYP-PERF-001 — opt-in instrumentation
 
@@ -14,11 +14,11 @@ Enable before creating the client renderer:
 ```
 
 The default is disabled. The disabled path does not allocate timestamp rings or
-issue timestamp queries. CPU stage rings and GPU timestamp rings contain 128
-samples (32 for individual stages, 128 for whole-pipeline stages). GPU results
-are polled with `GL_QUERY_RESULT_AVAILABLE`; a result is
-read with `GL_QUERY_RESULT` only after both timestamps are available. A full
-ring skips a new sample rather than waiting for the GPU.
+issue timestamp queries. CPU and GPU rings use 32 samples for individual stages
+and 128 samples for whole-pipeline stages. GPU results are polled with
+`GL_QUERY_RESULT_AVAILABLE`; a result is read with `GL_QUERY_RESULT` only after
+both timestamps are available. A full ring skips a new sample rather than
+waiting for the GPU.
 
 Instrumented stages are the whole opaque/translucent pipeline, region traversal
 and sorting, upload commit, primary/region/section/temporal/translucent terrain

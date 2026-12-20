@@ -104,11 +104,14 @@ public final class RenderPerformanceProfiler {
     private RenderPerformanceProfiler() {
     }
 
+    private static int ringSize(Stage stage) {
+        return stage == Stage.PIPELINE || stage == Stage.TRANSLUCENT_PIPELINE ? 128 : 32;
+    }
+
     private static FrameTimeProfiler[] createGpuProfilers() {
         FrameTimeProfiler[] result = new FrameTimeProfiler[Stage.values().length];
         for (Stage stage : Stage.values()) {
-            int ringSize = stage == Stage.PIPELINE || stage == Stage.TRANSLUCENT_PIPELINE ? 128 : 32;
-            result[stage.ordinal()] = new FrameTimeProfiler(ringSize);
+            result[stage.ordinal()] = new FrameTimeProfiler(ringSize(stage));
         }
         return result;
     }
@@ -116,7 +119,7 @@ public final class RenderPerformanceProfiler {
     private static CpuRing[] createCpuRings() {
         CpuRing[] result = new CpuRing[Stage.values().length];
         for (Stage stage : Stage.values()) {
-            result[stage.ordinal()] = new CpuRing(128);
+            result[stage.ordinal()] = new CpuRing(ringSize(stage));
         }
         return result;
     }
