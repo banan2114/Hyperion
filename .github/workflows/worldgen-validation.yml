@@ -92,44 +92,6 @@ jobs:
             exit 1
           fi
 
-      - name: Inspect vanilla block counter bytecode
-        if: always()
-        run: |
-          python3 - <<'PY'
-          from pathlib import Path
-          import base64
-          import subprocess
-          import zipfile
-
-          name = "net/minecraft/world/level/chunk/LevelChunkSection$1BlockCounter.class"
-          section_name = "net/minecraft/world/level/chunk/LevelChunkSection.class"
-          roots = [Path.home() / ".gradle" / "caches", Path(".gradle"), Path("build")]
-          candidates = []
-          for root in roots:
-              if not root.exists():
-                  continue
-              for jar in root.rglob("*.jar"):
-                  try:
-                      with zipfile.ZipFile(jar) as archive:
-                          if name in archive.namelist() and section_name in archive.namelist():
-                              candidates.append((jar, archive.read(name)))
-                  except (zipfile.BadZipFile, OSError):
-                      pass
-          preferred = [candidate for candidate in candidates if "minecraft-merged-e2" in str(candidate[0])]
-          found = preferred[0] if preferred else (candidates[0] if candidates else None)
-          if not found:
-              print("::error::BlockCounter class was not found")
-          else:
-              jar, data = found
-              target = Path("/tmp/LevelChunkSectionBlockCounter.class")
-              target.write_bytes(data)
-              text = subprocess.check_output(["javap", "-c", "-p", str(target)], text=True)
-              encoded = base64.b64encode(text.encode()).decode()
-              for start in range(0, len(encoded), 3000):
-                  print("::notice::COUNTER_BYTECODE_B64:" + encoded[start:start + 3000])
-              print("::notice::COUNTER_BYTECODE_JAR:" + str(jar))
-          PY
-
       - name: Compare generated worlds and record raw timings
         run: |
           python3 - <<'PY'
@@ -191,6 +153,14 @@ jobs:
           ]
           Path("artifact/worldgen/parity.txt").write_text("\n".join(lines) + "\n")
           print("\n".join(lines))
+          for line in lines:
+              print("::notice::WORLDGEN_PARITY:" + line)
+          for arm, values, chunks in (("baseline", baseline_values, baseline), ("optimized", optimized_values, optimized)):
+              for key in ("warmup_nanos", "generation_wall_nanos", "generation_request_nanos_sum",
+                          "pre_recalc_counter_mismatches", "pre_recalc_tracking_mismatches"):
+                  print(f"::notice::WORLDGEN_TIMING:{arm}:{key}:{values[key]}")
+              for key, chunk in chunks.items():
+                  print(f"::notice::WORLDGEN_CHUNK_TIMING:{arm}:{key}:{chunk['nanos']}")
           PY
 
       - name: Upload worldgen validation evidence
