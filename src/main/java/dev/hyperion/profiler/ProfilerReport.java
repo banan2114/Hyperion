@@ -102,6 +102,68 @@ public final class ProfilerReport {
                 recorder.invalidReason(), csv, summary);
     }
 
+    /** Writes renderer-stage and visibility metrics for one enabled run. */
+    public static Path writePerformanceSummary(
+            Path directory,
+            String id,
+            Map<String, String> metadata,
+            RenderPerformanceProfiler.Snapshot snapshot,
+            FrameTimeRecorder.Statistics frameStatistics) throws IOException {
+        Files.createDirectories(directory);
+        Map<String, String> values = new LinkedHashMap<>(metadata);
+        values.put("run_id", id);
+        values.put("status", "MEASURED");
+        if (frameStatistics != null) {
+            values.put("frame_median_ms", Double.toString(frameStatistics.medianFrameMs()));
+            values.put("frame_p95_ms", Double.toString(frameStatistics.p95FrameMs()));
+            values.put("frame_p99_ms", Double.toString(frameStatistics.p99FrameMs()));
+            values.put("frame_one_percent_low_ms", Double.toString(frameStatistics.onePercentLowFrameMs()));
+            values.put("frame_one_percent_low_fps", Double.toString(frameStatistics.onePercentLowFps()));
+        }
+        for (RenderPerformanceProfiler.Stage stage : RenderPerformanceProfiler.Stage.values()) {
+            String prefix = stage.name().toLowerCase(java.util.Locale.ROOT);
+            addTiming(values, "cpu_" + prefix, snapshot.cpu().get(stage));
+            addTiming(values, "gpu_" + prefix, snapshot.gpu().get(stage));
+        }
+        values.put("active_regions", Long.toString(snapshot.activeRegions()));
+        values.put("visible_regions", Long.toString(snapshot.visibleRegions()));
+        values.put("checked_sections", Long.toString(snapshot.checkedSections()));
+        values.put("visible_sections", Long.toString(snapshot.visibleSections()));
+        values.put("quads", Long.toString(snapshot.quads()));
+        values.put("mesh_workgroups_submitted", Long.toString(snapshot.meshWorkgroups()));
+        values.put("compute_workgroups_submitted", Long.toString(snapshot.computeWorkgroups()));
+        values.put("uploaded_bytes_previous_frame", Long.toString(snapshot.uploadedBytesPerFrame()));
+        values.put("uploaded_bytes_total", Long.toString(snapshot.uploadedBytesTotal()));
+        values.put("visibility_readbacks_previous_frame", Long.toString(snapshot.visibilityReadbacksPerFrame()));
+        values.put("visibility_readback_requests_total", Long.toString(snapshot.visibilityReadbackRequestsTotal()));
+        values.put("visibility_readbacks_completed_total", Long.toString(snapshot.visibilityReadbacksCompletedTotal()));
+        values.put("build_outputs", Long.toString(snapshot.buildOutputs()));
+        values.put("sort_outputs", Long.toString(snapshot.sortOutputs()));
+        values.put("build_quads", Long.toString(snapshot.buildQuads()));
+        values.put("sort_quads", Long.toString(snapshot.sortQuads()));
+        values.put("completed_traversals", Long.toString(snapshot.completedTraversals()));
+        values.put("coalesced_traversals", Long.toString(snapshot.coalescedTraversals()));
+        values.put("skipped_traversals", Long.toString(snapshot.skippedTraversals()));
+        values.put("traversal_busy", Boolean.toString(snapshot.traversalBusy()));
+        values.put("traversal_pending", Boolean.toString(snapshot.traversalPending()));
+        Path path = directory.resolve(safeId(id) + ".txt");
+        writeProperties(path, values);
+        return path;
+    }
+
+    private static void addTiming(Map<String, String> values, String prefix, TimingStatistics statistics) {
+        if (statistics == null) {
+            return;
+        }
+        values.put(prefix + "_samples", Long.toString(statistics.samples()));
+        values.put(prefix + "_average_ms", Double.toString(statistics.averageMs()));
+        values.put(prefix + "_median_ms", Double.toString(statistics.medianMs()));
+        values.put(prefix + "_p95_ms", Double.toString(statistics.p95Ms()));
+        values.put(prefix + "_p99_ms", Double.toString(statistics.p99Ms()));
+        values.put(prefix + "_min_ms", Double.toString(statistics.minimumMs()));
+        values.put(prefix + "_max_ms", Double.toString(statistics.maximumMs()));
+    }
+
     /**
      * Writes a paired report. Invalid or mismatched runs are reported as
      * INVALID rather than producing misleading FPS ratios.

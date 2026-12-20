@@ -40,6 +40,21 @@ public final class FrameTimeRecorder {
             double onePercentLowFrameMs,
             double onePercentLowFps) {
 
+        /** Retains the original constructor for source compatibility. */
+        public Statistics(
+                int samples,
+                long totalNanos,
+                double averageFps,
+                double averageFrameMs,
+                double minimumFrameMs,
+                double maximumFrameMs,
+                double medianFrameMs,
+                double p95FrameMs,
+                double p99FrameMs) {
+            this(samples, totalNanos, averageFps, averageFrameMs, minimumFrameMs,
+                    maximumFrameMs, medianFrameMs, p95FrameMs, p99FrameMs, 0, 0);
+        }
+
         public static Statistics from(List<Sample> samples) {
             if (samples.isEmpty()) {
                 throw new IllegalArgumentException("At least one frame sample is required");

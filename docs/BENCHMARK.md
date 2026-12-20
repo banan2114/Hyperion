@@ -54,15 +54,23 @@ Reports are written below `.minecraft/hyperion-profiler/`:
   measured frames, including nanosecond durations and requested/actual/renderer
   state for every sample;
 - the corresponding `.txt` files: run metadata and average, minimum, maximum,
-  median, p95, and p99 frame-time statistics;
+  median, p95, p99, and 1% low frame-time/FPS statistics;
 - `benchmark-*-comparison.txt`: paired FPS/frame-time results and the GPU, world,
-  render-distance, vanilla, Sodium, and Hyperion settings metadata.
+  render-distance, vanilla, Sodium, and Hyperion settings metadata;
+- with `-Dhyperion.performance.profiler=true`, `benchmark-*-enabled-performance.txt`:
+  CPU/GPU stage percentiles and visibility/geometry/upload/readback metrics.
 
 A run is rejected if requested Hyperion enablement differs from actual
 enablement or renderer presence, if the frame clock fails, if the world changes,
 or if the metadata changes between runs. Invalid pairs are marked `INVALID` and
 do not contain comparison ratios. The original transient Hyperion setting is
 restored after the pair.
+
+For renderer-stage instrumentation, start Minecraft with
+`-Dhyperion.performance.profiler=true`. The opt-in profiler uses deferred ring
+timestamp queries and does not block on `GL_QUERY_RESULT`; it is disabled in
+normal mode. See `docs/PERFORMANCE_SPRINT_1.md` for stage metrics and the
+scenario matrix.
 
 These measurements must be validated on the user's NVIDIA hardware and driver.
 CI, Xvfb, and Mesa software OpenGL runs are not substitutes for that hardware

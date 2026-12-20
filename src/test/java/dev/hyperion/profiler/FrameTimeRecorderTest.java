@@ -65,6 +65,23 @@ class FrameTimeRecorderTest {
     }
 
     @Test
+    void computesOnePercentLowFromTheSlowestFrame() {
+        FrameTimeRecorder recorder = new FrameTimeRecorder();
+        recorder.start(false, 0, 100);
+        recorder.onFrameEnd(0, false, false);
+        long now = 0;
+        for (int i = 1; i <= 100; i++) {
+            long duration = i == 100 ? 100_000_000L : 1_000_000L;
+            now += duration;
+            recorder.onFrameEnd(now, false, false);
+        }
+
+        assertTrue(recorder.isValid());
+        assertEquals(100.0, recorder.statistics().onePercentLowFrameMs(), 0.0001);
+        assertEquals(10.0, recorder.statistics().onePercentLowFps(), 0.0001);
+    }
+
+    @Test
     void rejectsNonPositiveFrameCounts() {
         FrameTimeRecorder recorder = new FrameTimeRecorder();
         assertThrows(IllegalArgumentException.class, () -> recorder.start(true, -1, 1));

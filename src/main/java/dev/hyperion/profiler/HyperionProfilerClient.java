@@ -287,6 +287,14 @@ public final class HyperionProfilerClient {
                     lastRendererPresent);
             if (completedEnabled) {
                 enabledRun = run;
+                if (RenderPerformanceProfiler.isEnabled()) {
+                    ProfilerReport.writePerformanceSummary(
+                            outputDirectory,
+                            runId + "-enabled-performance",
+                            runMetadata,
+                            RenderPerformanceProfiler.snapshot(),
+                            recorder.statistics());
+                }
             } else {
                 disabledRun = run;
             }

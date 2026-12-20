@@ -101,7 +101,9 @@ public class AsyncOcclusionTracker {
                 "Cull thread",
                 TraversalState::sameCameraAndSettings,
                 this::traverse);
-        this.traversal.start(Thread.MAX_PRIORITY);
+        this.traversal.start(Boolean.getBoolean("hyperion.cull_thread_norm_priority")
+                ? Thread.NORM_PRIORITY
+                : Thread.MAX_PRIORITY);
     }
 
     private void traverse(TraversalState state) {

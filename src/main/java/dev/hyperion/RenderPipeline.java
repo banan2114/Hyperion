@@ -17,6 +17,7 @@ import dev.hyperion.sodiumCompat.ShaderLoader;
 import dev.hyperion.renderers.*;
 import dev.hyperion.util.DownloadTaskStream;
 import dev.hyperion.profiler.RenderPerformanceProfiler;
+import dev.hyperion.util.FrameTimeProfiler;
 import dev.hyperion.util.TickableManager;
 import dev.hyperion.util.UploadingBufferStream;
 import net.caffeinemc.mods.sodium.client.SodiumClientMod;
@@ -164,6 +165,8 @@ public class RenderPipeline {
 
     private final Statistics stats;
     private final DownloadTaskStream.IDownloadFinishedCallback statisticsCallback = this::readStatistics;
+    private final FrameTimeProfiler primaryFrameTimeProfiler = new FrameTimeProfiler(100);
+    private final FrameTimeProfiler transluscentFrameTimeProfiler = new FrameTimeProfiler(100);
 
     public RenderPipeline(RenderDevice device, UploadingBufferStream uploadStream, DownloadTaskStream downloadStream, SectionManager sectionManager) {
         ShaderLoader.clearCache();
@@ -528,7 +531,7 @@ public class RenderPipeline {
         if (prevRegionCount != 0) {
             glEnable(GL_DEPTH_TEST);
             terrainRasterizer.raster(prevRegionCount, this.terrainCommandBufferAddress,
-                    blockTextureId, lightTextureId);
+                    blockTextureId, lightTextureId, primaryFrameTimeProfiler);
             glMemoryBarrier(GL_FRAMEBUFFER_BARRIER_BIT);
         }
 
@@ -812,7 +815,7 @@ public class RenderPipeline {
             RenderSystem.enableBlend();
             RenderSystem.blendFuncSeparate(GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA, GlStateManager.SourceFactor.ONE, GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA);
             translucencyTerrainRasterizer.raster(prevRegionCount, this.translucencyCommandBufferAddress,
-                    blockTextureId, lightTextureId);
+                    blockTextureId, lightTextureId, transluscentFrameTimeProfiler);
             RenderSystem.disableBlend();
             RenderSystem.defaultBlendFunc();
             glDisable(GL_DEPTH_TEST);
@@ -849,6 +852,8 @@ public class RenderPipeline {
         }
         deleted = true;
         regionVisibilityTracking.delete();
+        primaryFrameTimeProfiler.delete();
+        transluscentFrameTimeProfiler.delete();
         RenderPerformanceProfiler.delete();
 
         sceneUniform.delete();
@@ -893,6 +898,8 @@ public class RenderPipeline {
             }
             info.addAll(List.of(builder.toString().split("\n")));
         }
+        info.add("Primary frame time: " + String.format("%.03f", primaryFrameTimeProfiler.getAverageMs()) + "ms");
+        info.add("Translucent frame time: " + String.format("%.03f", transluscentFrameTimeProfiler.getAverageMs()) + "ms");
         if (RenderPerformanceProfiler.isEnabled()) {
             var snapshot = RenderPerformanceProfiler.snapshot();
             info.add("Performance: active/visible regions=" + snapshot.activeRegions() + "/" + snapshot.visibleRegions()
@@ -903,6 +910,12 @@ public class RenderPipeline {
                     + ", visibility readbacks/frame=" + snapshot.visibilityReadbacksPerFrame()
                     + ", traversal completed/coalesced/skipped=" + snapshot.completedTraversals() + "/"
                     + snapshot.coalescedTraversals() + "/" + snapshot.skippedTraversals());
+            var pipelineCpu = snapshot.cpu().get(RenderPerformanceProfiler.Stage.PIPELINE);
+            var pipelineGpu = snapshot.gpu().get(RenderPerformanceProfiler.Stage.PIPELINE);
+            info.add("Performance pipeline CPU ms median/p95/p99="
+                    + String.format("%.3f/%.3f/%.3f", pipelineCpu.medianMs(), pipelineCpu.p95Ms(), pipelineCpu.p99Ms())
+                    + ", GPU ms=" + String.format("%.3f/%.3f/%.3f",
+                    pipelineGpu.medianMs(), pipelineGpu.p95Ms(), pipelineGpu.p99Ms()));
         }
     }
 
