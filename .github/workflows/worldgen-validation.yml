@@ -255,9 +255,8 @@ jobs:
 
           off_values, off = load("material_off")
           optimized_values, optimized = load("optimized")
-          for key in ("traversal_indexed_nanos", "traversal_iterator_nanos",
-                      "traversal_indexed_over_iterator"):
-              if key in optimized_values:
+          for key in sorted(optimized_values):
+              if key.startswith("traversal_"):
                   print("::notice::WORLDGEN_" + key.upper() + "=" + optimized_values[key])
           assert off.keys() == optimized.keys(), "chunk sets differ"
           for key in off:
