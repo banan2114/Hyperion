@@ -103,7 +103,8 @@ public final class WorldgenProbe {
                         + ",tracking=" + validation.tracking()
                         + ",expected_tracking=" + validation.expectedTracking()
                         + ",counters=" + validation.counters()
-                        + ",expected_counters=" + validation.expectedCounters());
+                        + ",expected_counters=" + validation.expectedCounters()
+                        + ",expected_recalc_counters=" + validation.expectedRecalcCounters());
             }
 
             long requestTotal = 0;
@@ -192,16 +193,19 @@ public final class WorldgenProbe {
         StringBuilder expectedTracking = new StringBuilder();
         StringBuilder counters = new StringBuilder();
         StringBuilder expectedCounters = new StringBuilder();
+        StringBuilder expectedRecalcCounters = new StringBuilder();
         for (int sectionIndex = 0; sectionIndex < chunk.getSections().length; sectionIndex++) {
             LevelChunkSection section = chunk.getSections()[sectionIndex];
             if (section == null) {
                 continue;
             }
             stats.sections++;
-            int[] expected = expectedCounters(section);
+            int[] expected = expectedCounters(section, false);
+            int[] expectedAfterRecalc = expectedCounters(section, true);
             int[] before = readCounters(section);
             appendCounterSignature(counters, sectionIndex, before);
             appendCounterSignature(expectedCounters, sectionIndex, expected);
+            appendCounterSignature(expectedRecalcCounters, sectionIndex, expectedAfterRecalc);
             if (!Arrays.equals(expected, before)) {
                 stats.preRecalcCounterMismatches++;
             }
@@ -237,9 +241,9 @@ public final class WorldgenProbe {
             // then require exact counters and flags rather than hiding a mismatch.
             section.recalcBlockCounts();
             int[] after = readCounters(section);
-            if (!Arrays.equals(expected, after)) {
+            if (!Arrays.equals(expectedAfterRecalc, after)) {
                 throw new AssertionError("Counter mismatch after recalc at section " + sectionIndex
-                        + ": expected=" + Arrays.toString(expected) + ", actual=" + Arrays.toString(after));
+                        + ": expected=" + Arrays.toString(expectedAfterRecalc) + ", actual=" + Arrays.toString(after));
             }
             stats.counterChecks += 2;
             for (TrackedBlockStatePredicate predicate : BlockStateFlags.TRACKED_FLAGS) {
@@ -256,7 +260,7 @@ public final class WorldgenProbe {
             }
         }
         return new ChunkValidation(tracking.toString(), expectedTracking.toString(),
-                counters.toString(), expectedCounters.toString());
+                counters.toString(), expectedCounters.toString(), expectedRecalcCounters.toString());
     }
 
     private static boolean[] expectedFlags(LevelChunkSection section) {
@@ -276,7 +280,7 @@ public final class WorldgenProbe {
         return result;
     }
 
-    private static int[] expectedCounters(LevelChunkSection section) {
+    private static int[] expectedCounters(LevelChunkSection section, boolean recalculated) {
         int nonEmpty = 0;
         int ticking = 0;
         int fluid = 0;
@@ -290,8 +294,20 @@ public final class WorldgenProbe {
                             ticking++;
                         }
                     }
-                    if (!state.getFluidState().isEmpty()) {
-                        fluid++;
+                    var fluidState = state.getFluidState();
+                    if (!fluidState.isEmpty()) {
+                        if (recalculated) {
+                            // The 1.21.1 BlockCounter fluid branch increments
+                            // nonEmptyBlockCount and tests the fluid's tick flag.
+                            nonEmpty++;
+                            if (fluidState.isRandomlyTicking()) {
+                                fluid++;
+                            }
+                        } else {
+                            // LevelChunkSection.setBlockState updates the fluid
+                            // counter for every non-empty fluid state.
+                            fluid++;
+                        }
                     }
                 }
             }
@@ -333,7 +349,8 @@ public final class WorldgenProbe {
     }
 
     private record ChunkValidation(String tracking, String expectedTracking,
-                                   String counters, String expectedCounters) {
+                                   String counters, String expectedCounters,
+                                   String expectedRecalcCounters) {
     }
 
     private static final class ValidationStats {
