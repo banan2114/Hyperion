@@ -188,7 +188,7 @@ public class ConfigGuiBuilder {
                         .setControl(option -> new SliderControl(option, 50, 100, 5,
                                 value -> Component.literal(value + "%")))
                         .setImpact(OptionImpact.HIGH)
-                        .setEnabled(() -> Hyperion.IS_ENABLED && Hyperion.config.fsr1_enabled)
+                        .setEnabled(() -> Hyperion.IS_ENABLED)
                         .setBinding((opts, value) -> opts.fsr1_render_scale_percent = value,
                                 opts -> opts.fsr1_render_scale_percent)
                         .setFlags()

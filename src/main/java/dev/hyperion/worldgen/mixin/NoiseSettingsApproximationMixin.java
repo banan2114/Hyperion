@@ -8,11 +8,14 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /**
- * Opt-in coarse horizontal noise grid. Larger horizontal cells reduce density
- * samples while the existing NoiseChunk interpolators smooth the result between
- * sample points. Vertical sampling stays unchanged to limit terrain detail loss.
- * Normal runs enable this by default; set hyperion.worldgen.disableNoiseGridApproximation
- * to true to restore the original horizontal sampling grid.
+ * Coarse noise grid. Larger cells reduce density-function samples while the
+ * existing NoiseChunk interpolators smooth the result between sample points.
+ * Horizontal cells grow up to 4x (capped at 16 blocks); vertical cells grow
+ * 2x (also capped at 16). Only divisors of 16 are substituted, so chunk and
+ * section alignment stays intact. Normal runs enable this by default; set
+ * hyperion.worldgen.disableNoiseGridApproximation to true to restore the
+ * original sampling grid. Terrain, caves and aquifers deviate from vanilla
+ * (near-vanilla by design, not vanilla-exact).
  */
 @Mixin(NoiseSettings.class)
 public abstract class NoiseSettingsApproximationMixin {
@@ -20,8 +23,19 @@ public abstract class NoiseSettingsApproximationMixin {
     private void hyperion$approximateCellWidth(CallbackInfoReturnable<Integer> cir) {
         NoiseSettings settings = (NoiseSettings) (Object) this;
         int original = QuartPos.toBlock(settings.noiseSizeHorizontal());
-        int approximate = Math.min(16, original * 2);
+        int approximate = Math.min(16, original * 4);
         if (approximate > original && 16 % approximate == 0) {
+            cir.setReturnValue(approximate);
+        }
+    }
+
+    @Inject(method = "getCellHeight", at = @At("HEAD"), cancellable = true)
+    private void hyperion$approximateCellHeight(CallbackInfoReturnable<Integer> cir) {
+        NoiseSettings settings = (NoiseSettings) (Object) this;
+        // Never call getCellHeight() here: that is the injected method itself.
+        int original = QuartPos.toBlock(settings.noiseSizeVertical());
+        int approximate = Math.min(16, original * 2);
+        if (original > 0 && approximate > original && 16 % approximate == 0) {
             cir.setReturnValue(approximate);
         }
     }

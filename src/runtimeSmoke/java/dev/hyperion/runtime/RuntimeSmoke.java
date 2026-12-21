@@ -16,6 +16,7 @@ import com.mojang.blaze3d.platform.NativeImage;
 import dev.hyperion.Hyperion;
 import dev.hyperion.exit.FastQuit;
 import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.command.v2.ClientCommandManager;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.CloudStatus;
 import net.minecraft.client.Minecraft;
@@ -136,6 +137,7 @@ public final class RuntimeSmoke implements ClientModInitializer {
             prepareAndOpenWorld();
             clickCreateWorld();
             awaitWorld();
+            verifyProfilerCommands();
 
             server = computeOnClient(client -> client.getSingleplayerServer());
             if (server == null) {
@@ -221,6 +223,25 @@ public final class RuntimeSmoke implements ClientModInitializer {
             }
             RuntimeSmokeThreading.waitFrames(1);
         }
+    }
+
+    private void verifyProfilerCommands() throws Exception {
+        onClient(client -> {
+            var dispatcher = ClientCommandManager.getActiveDispatcher();
+            if (dispatcher == null) {
+                throw new AssertionError("The client command dispatcher was not initialized");
+            }
+            var hyperion = dispatcher.getRoot().getChild("hyperion");
+            if (hyperion == null) {
+                throw new AssertionError("The /hyperion command was not registered");
+            }
+            for (String command : List.of("benchmark", "cancel", "status")) {
+                if (hyperion.getChild(command) == null) {
+                    throw new AssertionError("Missing /hyperion " + command + " command");
+                }
+            }
+            LOGGER.info("Hyperion client commands registered for chat completion");
+        });
     }
 
     private void awaitChunks() throws Exception {

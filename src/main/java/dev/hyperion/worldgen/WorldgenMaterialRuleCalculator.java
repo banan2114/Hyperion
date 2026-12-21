@@ -23,4 +23,51 @@ public final class WorldgenMaterialRuleCalculator {
         }
         return null;
     }
+
+    // Approximation-mode reuse: material rules dominate per-block cost in
+    // doFill. Share one result across each 4x4 column at the same Y. Y stays
+    // exact, so surface banding (grass/dirt/stone by depth) is preserved;
+    // material boundaries can shift by at most three blocks horizontally. The
+    // cache is direct-mapped and thread-local (generation threads each own
+    // one), keyed by quantized position plus rule-list identity and size;
+    // collisions only miss. Lives outside the mixin class because Mixin
+    // forbids referencing inner classes of a mixin directly.
+    private static final int CACHE_SIZE = 16384;
+    private static final int CACHE_MASK = CACHE_SIZE - 1;
+    private static final ThreadLocal<MaterialCache> MATERIAL_CACHE = ThreadLocal.withInitial(MaterialCache::new);
+
+    private static final class MaterialCache {
+        final int[] xs = new int[CACHE_SIZE];
+        final int[] ys = new int[CACHE_SIZE];
+        final int[] zs = new int[CACHE_SIZE];
+        final int[] identities = new int[CACHE_SIZE];
+        final int[] sizes = new int[CACHE_SIZE];
+        final BlockState[] values = new BlockState[CACHE_SIZE];
+        final boolean[] present = new boolean[CACHE_SIZE];
+    }
+
+    public static BlockState calculateWithColumnReuse(ImmutableList<?> rules,
+                                                      DensityFunction.FunctionContext context) {
+        int qx = context.blockX() >> 2;
+        int qy = context.blockY();
+        int qz = context.blockZ() >> 2;
+        int identity = System.identityHashCode(rules);
+        int size = rules.size();
+        MaterialCache cache = MATERIAL_CACHE.get();
+        int slot = (qx * 374761393 ^ qz * 668265263 ^ qy * 1274126177 ^ identity * 1442695041) & CACHE_MASK;
+        if (cache.present[slot] && cache.identities[slot] == identity && cache.sizes[slot] == size
+                && cache.xs[slot] == qx && cache.ys[slot] == qy && cache.zs[slot] == qz) {
+            return cache.values[slot];
+        }
+
+        BlockState state = calculateImmutableList(rules, context);
+        cache.present[slot] = true;
+        cache.identities[slot] = identity;
+        cache.sizes[slot] = size;
+        cache.xs[slot] = qx;
+        cache.ys[slot] = qy;
+        cache.zs[slot] = qz;
+        cache.values[slot] = state;
+        return state;
+    }
 }

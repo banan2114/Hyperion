@@ -55,6 +55,23 @@ result, check:
 
 See `docs/BENCHMARK.md` for the general whole-frame procedure.
 
+Note that the paired `/hyperion benchmark` compares the Hyperion GPU renderer
+on/off, not FSR1 on/off (with the renderer off, FSR1 always uses the native
+path). To isolate FSR1, run one pair with `fsr1_enabled=false` and another
+pair with it enabled at the same scale, then compare the enabled arms.
+
+First hardware report (2026-12-21, RTX 3060, i5-11400F, render distance 32,
+FSR1 at 75% in the enabled arm): Hyperion enabled averaged 366 FPS / 2.73 ms
+(p95 4.01 ms, 1% low 136 FPS) versus 178 FPS / 5.62 ms (p95 7.43 ms, 1% low
+85 FPS) with the renderer disabled — a 2.06x renderer gain. Manually toggling
+FSR1 at 75% in that session showed no noticeable FPS change, consistent with
+the scene not being fragment-bound at ~366 FPS. A later manual check at 50%
+render scale in the same environment measured ~560 FPS versus ~480 FPS with
+FSR1 off (about +17%, manual readings, not a paired benchmark run), so the
+upscaler does engage and helps once the reduced resolution is low enough for
+the scene to be fragment-bound. Raw comparison (enabled arm includes FSR1 at 75%):
+`benchmark-20261221-231100-020-comparison.txt` from the paired run.
+
 ## Source and license
 
 The bundled `ffx_a.h` and `ffx_fsr1.h` files are from AMD's FidelityFX FSR 1.0

@@ -1,6 +1,7 @@
 package dev.hyperion.worldgen.mixin;
 
 import com.google.common.collect.ImmutableList;
+import dev.hyperion.worldgen.WorldgenApproximation;
 import dev.hyperion.worldgen.WorldgenMaterialRuleCalculator;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.DensityFunction;
@@ -26,7 +27,9 @@ public abstract class MaterialRuleListMixin {
     /**
      * NoiseChunk.forChunk supplies an ImmutableList. Other List implementations
      * keep the original iterator path because indexed access is not universally
-     * semantics-preserving for arbitrary List implementations.
+     * semantics-preserving for arbitrary List implementations. In
+     * approximation mode the result is shared across each 2x2 column at the
+     * same Y (see WorldgenMaterialRuleCalculator.calculateWithColumnReuse).
      */
     @Inject(method = "calculate", at = @At("HEAD"), cancellable = true)
     private void hyperion$calculateImmutableList(DensityFunction.FunctionContext context,
@@ -35,6 +38,10 @@ public abstract class MaterialRuleListMixin {
             return;
         }
 
-        cir.setReturnValue(WorldgenMaterialRuleCalculator.calculateImmutableList(rules, context));
+        if (WorldgenApproximation.isEnabled()) {
+            cir.setReturnValue(WorldgenMaterialRuleCalculator.calculateWithColumnReuse(rules, context));
+        } else {
+            cir.setReturnValue(WorldgenMaterialRuleCalculator.calculateImmutableList(rules, context));
+        }
     }
 }
