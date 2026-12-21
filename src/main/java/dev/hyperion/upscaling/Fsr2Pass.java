@@ -11,7 +11,9 @@ import org.lwjgl.opengl.GL20C;
 import org.lwjgl.opengl.GL30C;
 import org.lwjgl.opengl.GL33C;
 import org.lwjgl.opengl.GL42C;
+import org.lwjgl.opengl.GL31C;
 import org.lwjgl.opengl.GL43C;
+import org.lwjgl.opengl.GL44C;
 import org.lwjgl.system.MemoryUtil;
 import org.joml.Matrix4fc;
 
@@ -284,9 +286,9 @@ public final class Fsr2Pass implements AutoCloseable {
     private static void clearTexture(int texture, int format, int type, java.nio.Buffer data) {
         // glClearTexImage has typed overloads per buffer kind in LWJGL.
         if (data instanceof FloatBuffer floats) {
-            GL42C.glClearTexImage(texture, 0, format, type, floats);
+            GL44C.glClearTexImage(texture, 0, format, type, floats);
         } else if (data instanceof IntBuffer ints) {
-            GL42C.glClearTexImage(texture, 0, format, type, ints);
+            GL44C.glClearTexImage(texture, 0, format, type, ints);
         } else {
             throw new IllegalArgumentException("Unsupported clear buffer");
         }
@@ -523,13 +525,13 @@ public final class Fsr2Pass implements AutoCloseable {
     }
 
     private static void bindUniform(int binding, int buffer) {
-        GL30C.glBindBufferBase(UBO_TARGET, binding, buffer);
+        GL31C.glBindBufferBase(UBO_TARGET, binding, buffer);
     }
 
     private static void dispatch(Shader program, int groupsX, int groupsY) {
         GlStateManager._glUseProgram(program.getId());
         GL43C.glDispatchCompute(groupsX, groupsY, 1);
-        GL42C.glMemoryBarrier(GL42C.GL_ALL_BARRIER_BITS);
+        GL43C.glMemoryBarrier(GL43C.GL_ALL_BARRIER_BITS);
     }
 
     private static int ceilDiv(int value, int divisor) {
@@ -881,7 +883,7 @@ public final class Fsr2Pass implements AutoCloseable {
                     GL42C.glBindImageTexture(i, 0, 0, false, 0,
                             GL42C.GL_READ_WRITE, 0);
                 }
-                GL30C.glBindBufferBase(UBO_TARGET, i, uboBindings[i]);
+                GL31C.glBindBufferBase(UBO_TARGET, i, uboBindings[i]);
             }
             GlStateManager._activeTexture(activeTexture);
             GL15C.glBindBuffer(UBO_TARGET, uniformBuffer);
