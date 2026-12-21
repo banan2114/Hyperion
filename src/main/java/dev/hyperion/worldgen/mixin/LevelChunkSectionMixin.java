@@ -67,7 +67,7 @@ public abstract class LevelChunkSectionMixin implements WorldgenBlockStateWriter
                         for (int dx = 0; dx < 2; ++dx) {
                             for (int dy = 0; dy < 2; ++dy) {
                                 for (int dz = 0; dz < 2; ++dz) {
-                                    container.setUnchecked(posX + dx, posY + dy, posZ + dz, biome);
+                                    container.getAndSetUnchecked(posX + dx, posY + dy, posZ + dz, biome);
                                 }
                             }
                         }
