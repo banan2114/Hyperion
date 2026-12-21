@@ -23,6 +23,7 @@ public class HyperionMixinPlugin implements IMixinConfigPlugin {
 
     private static final String FAST_MAP_MIXIN = "dev.hyperion.mem.mixin.fastmap.FastMapStateHolderMixin";
     private static final String LEVEL_STORAGE_ACCESS_MIXIN = "dev.hyperion.exit.mixin.LevelStorageAccessMixin";
+    private static boolean irisFastUiWarningLogged;
 
     @Override
     public void onLoad(String mixinPackage) {
@@ -74,15 +75,21 @@ public class HyperionMixinPlugin implements IMixinConfigPlugin {
             return !FabricLoader.getInstance().isModLoaded("ksyxis");
         }
         if (mixinClassName.startsWith("dev.hyperion.ui.")) {
-            if (!FabricLoader.getInstance().isModLoaded("sodium")) {
-                return false;
-            }
-            // Порт ImmediatelyFast: отключаем при установленном оригинале
-            if (FabricLoader.getInstance().isModLoaded("immediatelyfast")) {
-                return false;
-            }
+            final var loader = FabricLoader.getInstance();
+            final boolean sodiumLoaded = loader.isModLoaded("sodium");
+            final boolean irisLoaded = loader.isModLoaded("iris");
+            final boolean immediatelyFastLoaded = loader.isModLoaded("immediatelyfast");
             final var config = Hyperion.config;
-            if (config == null || !config.fast_ui) {
+            final boolean fastUiEnabled = config != null && config.fast_ui;
+            if (!dev.hyperion.ui.FastUiCompatibility.shouldApply(
+                    sodiumLoaded, irisLoaded, immediatelyFastLoaded, fastUiEnabled)) {
+                if (sodiumLoaded && irisLoaded && !immediatelyFastLoaded && fastUiEnabled
+                        && !irisFastUiWarningLogged) {
+                    Hyperion.LOGGER.warn("Iris detected: disabling Hyperion FastUI to avoid known Iris compatibility failures "
+                            + "(ShadowRenderer mixin injection and ImmediateState field type). "
+                            + "Sodium+Iris rendering remains enabled; FastUI can be re-enabled by removing Iris.");
+                    irisFastUiWarningLogged = true;
+                }
                 return false;
             }
             if (mixinClassName.contains(".hud.") && !config.fast_ui_hud_batching) {

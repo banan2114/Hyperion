@@ -13,6 +13,28 @@ require a Minecraft client and a real GPU/driver.
 | macOS / OpenGL without required NVIDIA extensions | Disabled | Fallback only where the rest of the renderer supports it | Capability report lists every missing extension; no crash on world exit |
 | Dedicated server, Minecraft 1.21.1, Java 21, no Sodium | Not applicable; client renderer and client mixins are not loaded | Lithium common/server optimizations remain available | CI startup reaches `Done`, reports `sodiumLoaded=false`, and checks for client-only class/mixin failures |
 
+## FastUI with Iris
+
+Hyperion FastUI is automatically disabled when Iris is installed. This avoids
+loading the FastUI Iris `ShadowRenderer` mixin, whose injection check failed
+with Iris 1.8.8 / Sodium 0.6.13, and prevents FastUI initialization from
+reflecting Iris's `ImmediateState.isRenderingLevel` as a `BooleanSupplier` when
+that field has a `Boolean` type (the reported `Boolean cannot be cast to
+BooleanSupplier` failure). The diagnostic is logged once during mixin
+selection. Sodium and Iris continue to render normally; this does not disable
+Hyperion's independent terrain or DLSS paths. FastUI remains available without
+Iris when Sodium is present, `fast_ui=true`, and ImmediatelyFast is absent. The Iris
+integration itself is not claimed compatible, and shader packs have not been
+fully tested.
+
+| Sodium | Iris | ImmediatelyFast | `fast_ui` | Hyperion FastUI |
+|---|---|---|---|---|
+| yes | no | no | true | Enabled |
+| yes | yes | no | true | Automatically disabled; retain Sodium+Iris |
+| yes | either | yes | true | Disabled (ImmediatelyFast is the existing alternative) |
+| yes | either | either | false | Disabled by config |
+| no | either | either | true | Disabled (FastUI requires Sodium) |
+
 The capability report is printed at startup as `Hyperion capability report`.
 Each row must be checked independently: mesh shader, UBO unified memory, VB
 unified memory, representative fragment test, sparse buffer, and bindless
