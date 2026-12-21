@@ -52,6 +52,8 @@ public final class Fsr2Pass implements AutoCloseable {
     private static final int ACCESS_WRITE_ONLY = 0x88B9;
     private static final int SAVED_UNITS = 24;
     private static final int CLAMP_TO_EDGE = 0x812F;
+    private static final int UBO_TARGET = 0x8E37; // GL_UNIFORM_BUFFER (GL 3.1)
+    private static final int UBO_BINDING = 0x8A28; // GL_UNIFORM_BUFFER_BINDING (GL 3.1)
     private static final long NO_TEXTURE = 0L;
 
     private Shader spdProgram;
@@ -200,8 +202,8 @@ public final class Fsr2Pass implements AutoCloseable {
         if (buffer == 0) {
             throw new IllegalStateException("FSR2 uniform buffer creation returned object 0");
         }
-        GL15C.glBindBuffer(GL30C.GL_UNIFORM_BUFFER, buffer);
-        GL15C.glBufferData(GL30C.GL_UNIFORM_BUFFER, size, GL15C.GL_DYNAMIC_DRAW);
+        GL15C.glBindBuffer(UBO_TARGET, buffer);
+        GL15C.glBufferData(UBO_TARGET, size, GL15C.GL_DYNAMIC_DRAW);
         return buffer;
     }
 
@@ -521,7 +523,7 @@ public final class Fsr2Pass implements AutoCloseable {
     }
 
     private static void bindUniform(int binding, int buffer) {
-        GL30C.glBindBufferBase(GL30C.GL_UNIFORM_BUFFER, binding, buffer);
+        GL30C.glBindBufferBase(UBO_TARGET, binding, buffer);
     }
 
     private static void dispatch(Shader program, int groupsX, int groupsY) {
@@ -665,9 +667,9 @@ public final class Fsr2Pass implements AutoCloseable {
     }
 
     private static void uploadUniform(int bufferObject, ByteBuffer data) {
-        GL15C.glBindBuffer(GL30C.GL_UNIFORM_BUFFER, bufferObject);
+        GL15C.glBindBuffer(UBO_TARGET, bufferObject);
         data.rewind();
-        GL15C.glBufferSubData(GL30C.GL_UNIFORM_BUFFER, 0, data);
+        GL15C.glBufferSubData(UBO_TARGET, 0, data);
     }
 
     private static ByteBuffer directByteBuffer(int capacity) {
@@ -834,7 +836,7 @@ public final class Fsr2Pass implements AutoCloseable {
             snapshot.program = GL11C.glGetInteger(GL20C.GL_CURRENT_PROGRAM);
             snapshot.activeTexture = GL11C.glGetInteger(GL13C.GL_ACTIVE_TEXTURE);
             snapshot.vertexArray = GL11C.glGetInteger(GL30C.GL_VERTEX_ARRAY_BINDING);
-            snapshot.uniformBuffer = GL11C.glGetInteger(GL30C.GL_UNIFORM_BUFFER_BINDING);
+            snapshot.uniformBuffer = GL11C.glGetInteger(UBO_BINDING);
             GL11C.glGetIntegerv(GL11C.GL_VIEWPORT, snapshot.viewport);
             GL11C.glGetIntegerv(GL11C.GL_COLOR_WRITEMASK, snapshot.colorMask);
             snapshot.blend = GL11C.glIsEnabled(GL11C.GL_BLEND);
@@ -850,7 +852,7 @@ public final class Fsr2Pass implements AutoCloseable {
                 snapshot.imageLevels[i] = queryIndexed(0x8F3F /* GL_IMAGE_BINDING_LEVEL */, i);
                 snapshot.imageAccesses[i] = queryIndexed(0x8F3E /* GL_IMAGE_BINDING_ACCESS */, i);
                 snapshot.imageFormats[i] = queryIndexed(0x8F3D /* GL_IMAGE_BINDING_FORMAT */, i);
-                snapshot.uboBindings[i] = queryIndexed(GL30C.GL_UNIFORM_BUFFER_BINDING, i);
+                snapshot.uboBindings[i] = queryIndexed(UBO_BINDING, i);
             }
             GlStateManager._activeTexture(snapshot.activeTexture);
             return snapshot;
@@ -879,10 +881,10 @@ public final class Fsr2Pass implements AutoCloseable {
                     GL42C.glBindImageTexture(i, 0, 0, false, 0,
                             GL42C.GL_READ_WRITE, 0);
                 }
-                GL30C.glBindBufferBase(GL30C.GL_UNIFORM_BUFFER, i, uboBindings[i]);
+                GL30C.glBindBufferBase(UBO_TARGET, i, uboBindings[i]);
             }
             GlStateManager._activeTexture(activeTexture);
-            GL15C.glBindBuffer(GL30C.GL_UNIFORM_BUFFER, uniformBuffer);
+            GL15C.glBindBuffer(UBO_TARGET, uniformBuffer);
             GlStateManager._glUseProgram(program);
             GL30C.glBindVertexArray(vertexArray);
             GlStateManager._viewport(viewport[0], viewport[1], viewport[2], viewport[3]);
