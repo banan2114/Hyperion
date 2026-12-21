@@ -51,6 +51,7 @@ public final class Fsr2Pass implements AutoCloseable {
     private static final int ACCESS_READ_WRITE = 0x88BA;
     private static final int ACCESS_WRITE_ONLY = 0x88B9;
     private static final int SAVED_UNITS = 24;
+    private static final int CLAMP_TO_EDGE = 0x812F;
     private static final long NO_TEXTURE = 0L;
 
     private Shader spdProgram;
@@ -187,8 +188,8 @@ public final class Fsr2Pass implements AutoCloseable {
         if (sampler == 0) {
             throw new IllegalStateException("FSR2 sampler creation returned object 0");
         }
-        GL33C.glSamplerParameteri(sampler, GL11.GL_TEXTURE_WRAP_S, GL11.GL_CLAMP_TO_EDGE);
-        GL33C.glSamplerParameteri(sampler, GL11.GL_TEXTURE_WRAP_T, GL11.GL_CLAMP_TO_EDGE);
+        GL33C.glSamplerParameteri(sampler, GL11.GL_TEXTURE_WRAP_S, CLAMP_TO_EDGE);
+        GL33C.glSamplerParameteri(sampler, GL11.GL_TEXTURE_WRAP_T, CLAMP_TO_EDGE);
         GL33C.glSamplerParameteri(sampler, GL11.GL_TEXTURE_MIN_FILTER, filter);
         GL33C.glSamplerParameteri(sampler, GL11.GL_TEXTURE_MAG_FILTER, filter);
         return sampler;
@@ -255,8 +256,8 @@ public final class Fsr2Pass implements AutoCloseable {
         GL42C.glTexStorage2D(GL11.GL_TEXTURE_2D, levels, internalFormat, width, height);
         GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_LINEAR);
         GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_LINEAR);
-        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_S, GL11.GL_CLAMP_TO_EDGE);
-        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T, GL11.GL_CLAMP_TO_EDGE);
+        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_S, CLAMP_TO_EDGE);
+        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T, CLAMP_TO_EDGE);
         return texture;
     }
 
