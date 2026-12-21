@@ -6,7 +6,7 @@ on:
       tag:
         description: Git tag for the release
         required: true
-        default: v1.6.4
+        default: v1.6.5
       target:
         description: Commit or branch to build and tag
         required: true
@@ -36,8 +36,15 @@ jobs:
 
       - name: Build and verify mod jar
         run: |
+          mod_version=$(sed -n 's/^mod_version=//p' gradle.properties)
+          test -n "$mod_version"
+          if [ "${{ inputs.tag }}" != "v${mod_version}" ]; then
+            echo "::error::tag ${{ inputs.tag }} does not match mod_version ${mod_version} in gradle.properties"
+            exit 1
+          fi
+          echo "MOD_VERSION=${mod_version}" >> "$GITHUB_ENV"
           gradle clean build --no-daemon --console=plain
-          test -f build/libs/hyperion-1.6.4.jar
+          test -f "build/libs/hyperion-${mod_version}.jar"
 
       - name: Create GitHub release
         env:
@@ -45,7 +52,7 @@ jobs:
           RELEASE_TAG: ${{ inputs.tag }}
           RELEASE_TARGET: ${{ inputs.target }}
         run: |
-          gh release create "$RELEASE_TAG" build/libs/hyperion-1.6.4.jar \
+          gh release create "$RELEASE_TAG" "build/libs/hyperion-${MOD_VERSION}.jar" \
             --target "$RELEASE_TARGET" \
             --title "Hyperion ${RELEASE_TAG#v}" \
             --notes "Hyperion ${RELEASE_TAG#v} for Minecraft 1.21.1." \

@@ -5,7 +5,7 @@ on:
   push:
     branches:
       - main
-      - arena/b052adb5-hyperion
+      - 'arena/**'
 
 jobs:
   runtime-smoke:
