@@ -25,9 +25,9 @@ public final class WorldgenMaterialRuleCalculator {
     }
 
     // Approximation-mode reuse: material rules dominate per-block cost in
-    // doFill. Share one result across each 2x2 column at the same Y. Y stays
+    // doFill. Share one result across each 4x4 column at the same Y. Y stays
     // exact, so surface banding (grass/dirt/stone by depth) is preserved;
-    // material boundaries can shift by at most one block horizontally. The
+    // material boundaries can shift by at most three blocks horizontally. The
     // cache is direct-mapped and thread-local (generation threads each own
     // one), keyed by quantized position plus rule-list identity and size;
     // collisions only miss. Lives outside the mixin class because Mixin
@@ -48,9 +48,9 @@ public final class WorldgenMaterialRuleCalculator {
 
     public static BlockState calculateWithColumnReuse(ImmutableList<?> rules,
                                                       DensityFunction.FunctionContext context) {
-        int qx = context.blockX() >> 1;
+        int qx = context.blockX() >> 2;
         int qy = context.blockY();
-        int qz = context.blockZ() >> 1;
+        int qz = context.blockZ() >> 2;
         int identity = System.identityHashCode(rules);
         int size = rules.size();
         MaterialCache cache = MATERIAL_CACHE.get();
