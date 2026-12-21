@@ -83,9 +83,13 @@ public final class Fsr2ShaderSource {
      * the depth texel is unprojected with the current frame's inverse
      * view-projection and reprojected with the previous frame's
      * view-projection; the difference (in pixels) is the motion vector FSR2
-     * expects. Both matrices are unjittered. Object motion (entities, the
-     * held item) is not represented, which is the documented prototype
-     * limitation of this FSR2 integration.
+     * expects. Both matrices are the actually rendered (jittered) ones, so the
+     * vectors describe true displacement between the jittered images, matching
+     * FSR2 with jitter cancellation disabled. The stored Y component is
+     * negated: this pass writes OpenGL rows (Y up from the bottom) while the
+     * FSR2 wrappers flip workgroup rows and expect Y-down displacement.
+     * Object motion (entities, the held item) is not represented, which is the
+     * documented prototype limitation of this FSR2 integration.
      */
     public static String motionReprojectionCompute() {
         return """
@@ -114,7 +118,8 @@ public final class Fsr2ShaderSource {
                     if (prevClip.w <= 0.0 || !all(isfinite(motion))) {
                         motion = vec2(0.0);
                     }
-                    imageStore(motionOut, ivec2(pos), vec4(motion, 0.0, 0.0));
+                    // Convert GL Y-up displacement to FSR2 Y-down displacement.
+                    imageStore(motionOut, ivec2(pos), vec4(motion.x, -motion.y, 0.0, 0.0));
                 }
                 """;
     }
@@ -145,7 +150,43 @@ public final class Fsr2ShaderSource {
                 "FSR2_BIND_UAV_UPSCALED_OUTPUT, rgba16f)");
         // Vulkan descriptor-set qualifiers have no OpenGL meaning.
         text = SET_QUALIFIER.matcher(text).replaceAll("layout($1");
-        return text;
+        return hoistExtensions(text);
+    }
+
+    /**
+     * Moves every {@code #extension} directive directly below the
+     * {@code #version} line. The SPD header declares its subgroup extension
+     * in the middle of the include graph, which strict GLSL compilers reject
+     * (extensions must precede all non-preprocessor tokens).
+     */
+    private static String hoistExtensions(String text) {
+        List<String> extensions = new ArrayList<>();
+        StringBuilder body = new StringBuilder(text.length());
+        for (String line : text.split("\\n", -1)) {
+            String trimmed = line.strip();
+            if (trimmed.startsWith("#extension")) {
+                if (!extensions.contains(trimmed)) {
+                    extensions.add(trimmed);
+                }
+                continue;
+            }
+            body.append(line).append('\n');
+        }
+        if (extensions.isEmpty()) {
+            return text;
+        }
+        String source = body.toString();
+        int versionEnd = source.indexOf('\n');
+        if (versionEnd < 0 || !source.substring(0, versionEnd).strip().startsWith("#version")) {
+            return text;
+        }
+        StringBuilder out = new StringBuilder(source.length() + 64);
+        out.append(source, 0, versionEnd + 1);
+        for (String extension : extensions) {
+            out.append(extension).append('\n');
+        }
+        out.append(source.substring(versionEnd + 1));
+        return out.toString();
     }
 
     private static final Pattern SET_QUALIFIER =

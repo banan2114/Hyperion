@@ -10,7 +10,12 @@ import dev.hyperion.upscaling.RenderTargetStateAccess.RenderTargetState;
 import net.minecraft.client.Minecraft;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.Entity;
+import org.joml.Matrix4f;
+import org.joml.Matrix4fc;
 import org.lwjgl.opengl.GL30C;
+import org.lwjgl.system.MemoryUtil;
+
+import java.nio.FloatBuffer;
 
 /**
  * Opt-in, single-image FSR 1.0 render-scale prototype.
@@ -24,6 +29,38 @@ public final class FsrUpscaler {
     public static final FsrUpscaler INSTANCE = new FsrUpscaler();
 
     private final Fsr1Pass pass = new Fsr1Pass();
+    private final Fsr2Pass fsr2Pass = new Fsr2Pass();
+
+    // FSR2 temporal state. Matrices are kept camera-relative (the terrain
+    // pipeline's modelView carries no camera translation; see RenderPipeline),
+    // so reprojection works on points relative to the current camera.
+    private boolean fsr2Active;
+    private boolean fsr2Failed;
+    private boolean fsr2MatrixWarned;
+    private boolean hasPreviousViewProjection;
+    private boolean matricesCaptured;
+    private int fsr2FrameCounter;
+    private int fsr2FrameSerial;
+    private int fsr2LastBeginSerial = -1;
+    private float fsr2JitterX;
+    private float fsr2JitterY;
+    private int fsr2RenderWidth;
+    private int fsr2RenderHeight;
+    private long fsr2LastFrameMillis;
+    private float fsr2DeltaTimeMillis;
+    private final Matrix4f capturedProjection = new Matrix4f();
+    private final Matrix4f capturedModelView = new Matrix4f();
+    private double capturedCameraX;
+    private double capturedCameraY;
+    private double capturedCameraZ;
+    private final Matrix4f previousInvocationProjection = new Matrix4f();
+    private final Matrix4f previousInvocationModelView = new Matrix4f();
+    private double previousCameraX;
+    private double previousCameraY;
+    private double previousCameraZ;
+    private final Matrix4f currentViewProjection = new Matrix4f();
+    private final Matrix4f inverseCurrentViewProjection = new Matrix4f();
+    private final Matrix4f previousViewProjection = new Matrix4f();
 
     private RenderTarget nativeTarget;
     private RenderTarget scaledTarget;
@@ -41,14 +78,23 @@ public final class FsrUpscaler {
 
     /** Called around GameRenderer.render; no allocation occurs on the native path. */
     public boolean beginFrame(Minecraft minecraft, boolean renderWorld) {
+        fsr2FrameSerial++;
         if (active || !renderWorld || minecraft.noRender || minecraft.level == null
                 || !minecraft.isGameLoadFinished()) {
             return false;
         }
-        if (!Fsr1Math.isScaling(Hyperion.config.fsr1_enabled,
-                Hyperion.config.fsr1_render_scale_percent)) {
+        // FSR2 (when enabled and not latched failed) takes precedence; FSR1 is
+        // the fallback. A 100% scale in the selected mode means native.
+        boolean useFsr2 = Hyperion.config.fsr2_enabled && !fsr2Failed;
+        boolean useFsr1 = !useFsr2
+                && Fsr1Math.isScaling(Hyperion.config.fsr1_enabled,
+                        Hyperion.config.fsr1_render_scale_percent);
+        if (!useFsr2 && !useFsr1) {
             return false;
         }
+        int scalePercent = useFsr2
+                ? Hyperion.config.fsr2_render_scale_percent
+                : Hyperion.config.fsr1_render_scale_percent;
         if (failed || scaledTargetStateExchanged) {
             return false;
         }
@@ -89,10 +135,8 @@ public final class FsrUpscaler {
         final int newScaledWidth;
         final int newScaledHeight;
         try {
-            newScaledWidth = Fsr1Math.scaleDimension(nativeWidth,
-                    Hyperion.config.fsr1_render_scale_percent);
-            newScaledHeight = Fsr1Math.scaleDimension(nativeHeight,
-                    Hyperion.config.fsr1_render_scale_percent);
+            newScaledWidth = Fsr1Math.scaleDimension(nativeWidth, scalePercent);
+            newScaledHeight = Fsr1Math.scaleDimension(nativeHeight, scalePercent);
         } catch (RuntimeException e) {
             return reject("invalid FSR1 render scale: " + e.getMessage());
         }
@@ -100,12 +144,23 @@ public final class FsrUpscaler {
             return false;
         }
 
-        try {
-            pass.initialize();
-        } catch (RuntimeException e) {
-            failed = true;
-            Hyperion.LOGGER.warn("FSR1 prototype disabled after shader initialization failed", e);
-            return false;
+        if (useFsr2) {
+            try {
+                fsr2Pass.initialize(nativeWidth, nativeHeight);
+            } catch (RuntimeException e) {
+                fsr2Failed = true;
+                Hyperion.LOGGER.warn("FSR2 prototype disabled after shader initialization failed; "
+                        + "using the FSR1/native path", e);
+                return false;
+            }
+        } else {
+            try {
+                pass.initialize();
+            } catch (RuntimeException e) {
+                failed = true;
+                Hyperion.LOGGER.warn("FSR1 prototype disabled after shader initialization failed", e);
+                return false;
+            }
         }
 
         RenderTarget newScaledTarget = null;
@@ -153,6 +208,9 @@ public final class FsrUpscaler {
             nativeAccess.hyperion$setState(oldScaledState);
             scaledAccess.hyperion$setState(oldNativeState);
             this.active = true;
+            if (useFsr2) {
+                prepareFsr2Frame(newScaledWidth, newScaledHeight, nativeWidth, nativeHeight);
+            }
 
             // Clear the reduced color and depth allocation with the canonical
             // target's clear color, then leave that reduced target bound.
@@ -186,6 +244,7 @@ public final class FsrUpscaler {
                 scaledTargetStateExchanged = false;
             }
             active = false;
+            fsr2Active = false;
             if (!scaledTargetStateExchanged) {
                 RenderTarget cleanupTarget = newScaledTarget != null ? newScaledTarget : scaledTarget;
                 if (cleanupTarget == null) {
@@ -283,20 +342,156 @@ public final class FsrUpscaler {
             restored = true;
             target.bindWrite(true);
 
-            // The reduced texture stays alive for reuse on the next frame.
-            // The destination is the native target.
-            pass.render(oldScaledState.colorTextureId(),
-                    oldScaledState.width(), oldScaledState.height(),
-                    oldNativeState.width(), oldNativeState.height());
+            if (fsr2Active) {
+                renderFsr2Frame(oldScaledState, oldNativeState);
+            } else {
+                // The reduced texture stays alive for reuse on the next frame.
+                // The destination is the native target.
+                pass.render(oldScaledState.colorTextureId(),
+                        oldScaledState.width(), oldScaledState.height(),
+                        oldNativeState.width(), oldNativeState.height());
+            }
         } catch (RuntimeException e) {
             failed = true;
-            Hyperion.LOGGER.warn("FSR1 upscale pass failed; restoring the native target", e);
+            if (fsr2Active) {
+                fsr2Failed = true;
+            }
+            Hyperion.LOGGER.warn("Upscale pass failed; restoring the native target", e);
         } finally {
+            fsr2Active = false;
             restoreNativeBinding(target, oldNativeState);
             if (restored && !scaledTargetStateExchanged) {
                 clearFrameFields();
             }
         }
+    }
+
+    private void prepareFsr2Frame(int renderWidth, int renderHeight,
+                                  int displayWidth, int displayHeight) {
+        boolean consecutive = fsr2LastBeginSerial == fsr2FrameSerial - 1;
+        if (!consecutive || !hasPreviousViewProjection) {
+            hasPreviousViewProjection = false;
+        }
+        fsr2LastBeginSerial = fsr2FrameSerial;
+        int phaseCount = Fsr2Pass.jitterPhaseCount(renderWidth, displayWidth);
+        float[] jitter = Fsr2Pass.jitterOffset(fsr2FrameCounter, phaseCount);
+        fsr2FrameCounter++;
+        fsr2JitterX = jitter[0];
+        fsr2JitterY = jitter[1];
+        fsr2RenderWidth = renderWidth;
+        fsr2RenderHeight = renderHeight;
+        long now = System.currentTimeMillis();
+        fsr2DeltaTimeMillis = fsr2LastFrameMillis == 0L
+                ? 16.7f
+                : Math.max(0.0f, Math.min(100.0f, (float) (now - fsr2LastFrameMillis)));
+        fsr2LastFrameMillis = now;
+        matricesCaptured = false;
+        fsr2Active = true;
+    }
+
+    private void renderFsr2Frame(RenderTargetState scaledState, RenderTargetState nativeState) {
+        if (!matricesCaptured) {
+            // No terrain matrices this frame (e.g. empty visible set): the
+            // spatial FSR1 pass is always valid and breaks temporal history.
+            if (!fsr2MatrixWarned) {
+                Hyperion.LOGGER.debug("FSR2 frame without captured matrices; using spatial upscale");
+                fsr2MatrixWarned = true;
+            }
+            hasPreviousViewProjection = false;
+            pass.render(scaledState.colorTextureId(), scaledState.width(), scaledState.height(),
+                    nativeState.width(), nativeState.height());
+            return;
+        }
+        // Current view-projection, camera-relative: P * MV * T(-camera).
+        currentViewProjection.set(capturedProjection).mul(capturedModelView)
+                .translate((float) -capturedCameraX, (float) -capturedCameraY,
+                        (float) -capturedCameraZ);
+        inverseCurrentViewProjection.set(currentViewProjection).invert();
+        boolean reset = !hasPreviousViewProjection;
+        if (reset) {
+            previousViewProjection.set(currentViewProjection);
+        } else {
+            // Previous VP re-expressed against the current camera origin:
+            // Pp * MVp * T(cameraNow - cameraPrev).
+            previousViewProjection.set(previousInvocationProjection)
+                    .mul(previousInvocationModelView)
+                    .translate((float) (capturedCameraX - previousCameraX),
+                            (float) (capturedCameraY - previousCameraY),
+                            (float) (capturedCameraZ - previousCameraZ));
+        }
+        float[] fovNearFar = extractFovNearFar(capturedProjection);
+        fsr2Pass.render(scaledState.colorTextureId(), scaledState.depthBufferId(),
+                scaledState.width(), scaledState.height(),
+                nativeState.width(), nativeState.height(),
+                fsr2JitterX, fsr2JitterY, fsr2DeltaTimeMillis,
+                Hyperion.config.fsr2_sharpness,
+                fovNearFar[0], fovNearFar[1], fovNearFar[2],
+                previousViewProjection, inverseCurrentViewProjection, reset);
+        previousInvocationProjection.set(capturedProjection);
+        previousInvocationModelView.set(capturedModelView);
+        previousCameraX = capturedCameraX;
+        previousCameraY = capturedCameraY;
+        previousCameraZ = capturedCameraZ;
+        hasPreviousViewProjection = true;
+    }
+
+    /**
+     * Extracts {verticalFovRadians, near, far} from a standard perspective
+     * projection. Jitter only touches column 3 rows 0/1, so the jittered
+     * matrix yields identical values.
+     */
+    private static float[] extractFovNearFar(Matrix4fc projection) {
+        FloatBuffer buffer = MemoryUtil.memAllocFloat(16);
+        try {
+            projection.getToAddress(MemoryUtil.memAddress(buffer));
+            buffer.rewind();
+            float p11 = buffer.get(5);
+            float p22 = buffer.get(10);
+            float p23 = buffer.get(14);
+            float fovY = 2.0f * (float) Math.atan(1.0 / p11);
+            float near = p23 / (p22 - 1.0f);
+            float far = p23 / (p22 + 1.0f);
+            return new float[] {fovY, near, far};
+        } finally {
+            MemoryUtil.memFree(buffer);
+        }
+    }
+
+    /**
+     * Called by the terrain pipeline with the current frame's matrices.
+     * No-ops unless an FSR2 frame is in progress.
+     */
+    public void hyperion$captureMatrices(Matrix4fc projection, Matrix4fc modelView,
+                                         double cameraX, double cameraY, double cameraZ) {
+        if (!fsr2Active) {
+            return;
+        }
+        capturedProjection.set(projection);
+        capturedModelView.set(modelView);
+        capturedCameraX = cameraX;
+        capturedCameraY = cameraY;
+        capturedCameraZ = cameraZ;
+        matricesCaptured = true;
+        fsr2MatrixWarned = false;
+    }
+
+    public boolean hyperion$isFsr2Active() {
+        return fsr2Active;
+    }
+
+    /**
+     * Applies the current frame's FSR2 subpixel jitter to a projection matrix:
+     * a clip-space offset of 2*jitter/renderSize (Y negated, since OpenGL NDC
+     * is Y-up while FSR2 pixel space is Y-down). Returns the input unchanged
+     * while FSR2 is inactive.
+     */
+    public Matrix4fc hyperion$jitterProjection(Matrix4fc projection) {
+        if (!fsr2Active || fsr2RenderWidth <= 0 || fsr2RenderHeight <= 0) {
+            return projection;
+        }
+        float tx = 2.0f * fsr2JitterX / fsr2RenderWidth;
+        float ty = -2.0f * fsr2JitterY / fsr2RenderHeight;
+        return new Matrix4f().translate(tx, ty, 0.0f).mul(projection);
     }
 
     /** Exception-safe cleanup for an interrupted GameRenderer.render call. */
@@ -308,6 +503,10 @@ public final class FsrUpscaler {
             return;
         }
         active = false;
+        if (fsr2Active) {
+            fsr2Active = false;
+            hasPreviousViewProjection = false;
+        }
         RenderTarget target = nativeTarget;
         RenderTarget scaled = scaledTarget;
         RenderTargetState oldNativeState = nativeState;
@@ -405,6 +604,11 @@ public final class FsrUpscaler {
         // disable the prototype for the rest of the client session; the next
         // beginFrame re-evaluates every precondition from scratch.
         failed = false;
+        fsr2Failed = false;
+        fsr2Active = false;
+        hasPreviousViewProjection = false;
+        matricesCaptured = false;
+        fsr2FrameCounter = 0;
         lastUnavailableReason = null;
         if (scaledTarget != null) {
             if (!scaledTargetStateExchanged && nativeTarget == null) {
@@ -424,6 +628,11 @@ public final class FsrUpscaler {
             pass.close();
         } catch (RuntimeException e) {
             Hyperion.LOGGER.warn("Could not release FSR1 shader resources", e);
+        }
+        try {
+            fsr2Pass.close();
+        } catch (RuntimeException e) {
+            Hyperion.LOGGER.warn("Could not release FSR2 shader resources", e);
         } finally {
             if (!scaledTargetStateExchanged && nativeTarget == null) {
                 scaledTarget = null;

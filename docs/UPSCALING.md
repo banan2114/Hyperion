@@ -81,6 +81,35 @@ baseline shift is most likely scene variance between sessions; the
 within-version FSR1 gains are the trustworthy comparison. Pattern matches
 the first report: negligible gain at 75%, clear gain at 50%.
 
+## FSR 2.2 temporal upscaling (experimental)
+
+`fsr2_enabled` (default off) selects the AMD FSR 2.2 temporal upscaler instead
+of FSR1; it takes precedence when both are enabled and falls back to FSR1, then
+native, on any failure. `fsr2_render_scale_percent` defaults to 65 and
+`fsr2_sharpness` (0-1, 0 = sharpest) controls the final RCAS pass. The pass
+chain is a port of the upstream dispatch order (SPD luminance pyramid,
+reconstruct/dilate, depth clip, lock, accumulate, RCAS) over the bundled
+upstream GLSL, assembled at runtime by `Fsr2ShaderSource`.
+
+Motion vectors come from a camera-reprojection compute pass (current depth
+unprojected with the current inverse view-projection, reprojected with the
+previous frame's), and the world projection receives the standard per-frame
+Halton subpixel jitter while an FSR2 frame is active; matrices are captured
+from the terrain pipeline's chunk render matrices. Known prototype limits:
+
+- Only camera motion is in the motion vectors. Entities, the held item,
+  water, particles, and other animated geometry have no per-object vectors and
+  will smear or trail until reactive/lock handling compensates.
+- No auto-exposure or auto-reactive masks (fixed exposure, unit reactivity);
+  the luminance pyramid exists for the shading-change lock heuristic.
+- The AMD GL wrappers flip workgroup rows for accumulate only; the SPD
+  pyramid stays in native GL orientation, so its per-pixel luminance lookup in
+  accumulate reads the vertically mirrored row. This only feeds the
+  shading-change heuristic.
+- The SPD pass uses subgroup quad swaps when the driver exposes
+  `GL_KHR_shader_subgroup_quad`; otherwise shader compilation fails and the
+  upscaler latches off (FSR1/native fallback).
+
 ## Source and license
 
 The bundled `ffx_a.h` and `ffx_fsr1.h` files are from AMD's FidelityFX FSR 1.0
@@ -88,3 +117,10 @@ repository. Their MIT license is retained in
 `src/main/resources/assets/hyperion/shaders/upscaling/LICENSE.txt`; the headers
 also retain their copyright notices. The small GLSL wrapper and Hyperion
 integration are separate prototype code.
+
+The bundled FSR2 headers and pass wrappers under
+`assets/hyperion/shaders/upscaling/fsr2/` are from AMD's FidelityFX FSR 2.2
+repository (MIT, `LICENSE.txt` in the same directory); the maximum-bias LUT
+(`fsr2_maximum_bias.bin`) is regenerated from the upstream table by
+`Fsr2Pass`. The GLSL assembly, motion-vector pass, and dispatch port are
+separate Hyperion code.

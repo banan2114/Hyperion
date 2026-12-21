@@ -34,6 +34,18 @@ public class HyperionConfig {
     /** Internal world render resolution as a percentage of the window size. */
     public int fsr1_render_scale_percent = 75;
 
+    /**
+     * Opt-in AMD FSR 2.2 temporal upscaling. Takes precedence over FSR1 when
+     * both are enabled; falls back to FSR1 (or native) on any failure.
+     */
+    public boolean fsr2_enabled = false;
+
+    /** Internal world render resolution as a percentage of the window size. */
+    public int fsr2_render_scale_percent = 65;
+
+    /** RCAS sharpening strength in [0, 1]; 0 is the sharpest (AMD convention). */
+    public float fsr2_sharpness = 0.25f;
+
     public TranslucencySortingLevel translucency_sorting_level = TranslucencySortingLevel.SODIUM;
 
     public StatisticsLoggingLevel statistics_level = StatisticsLoggingLevel.NONE;
@@ -218,6 +230,8 @@ public class HyperionConfig {
         requireRange("region_keep_distance", region_keep_distance, 32, 257);
         requireRange("fast_exit_background_priority", fast_exit_background_priority, 0, 10);
         requireRange("fsr1_render_scale_percent", fsr1_render_scale_percent, 50, 100);
+        requireRange("fsr2_render_scale_percent", fsr2_render_scale_percent, 50, 100);
+        requireRange("fsr2_sharpness", fsr2_sharpness, 0.0, 1.0);
         boost.validate();
     }
 

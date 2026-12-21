@@ -36,5 +36,11 @@
   "hyperion.options.fsr1_enabled.name": "FSR 1.0 upscaling (prototype)",
   "hyperion.options.fsr1_enabled.tooltip": "Opt-in spatial EASU upscaling with a reduced internal world resolution. HUD stays native. This is not temporal upscaling or frame generation; Iris and post-processing paths currently fall back to native rendering.",
   "hyperion.options.fsr1_render_scale.name": "FSR 1.0 internal render scale",
-  "hyperion.options.fsr1_render_scale.tooltip": "Percentage of the window resolution used for the world render target. 100% bypasses upscaling."
+  "hyperion.options.fsr1_render_scale.tooltip": "Percentage of the window resolution used for the world render target. 100% bypasses upscaling.",
+  "hyperion.options.fsr2_enabled.name": "FSR 2.2 temporal upscaling (experimental)",
+  "hyperion.options.fsr2_enabled.tooltip": "Opt-in AMD FSR2 temporal upscaling with camera-reprojection motion vectors. Takes precedence over FSR 1.0; falls back to FSR 1.0 or native rendering on failure. Moving objects have no per-object motion vectors yet. HUD stays native.",
+  "hyperion.options.fsr2_render_scale.name": "FSR 2.2 internal render scale",
+  "hyperion.options.fsr2_render_scale.tooltip": "Percentage of the window resolution used for the world render target. 100% bypasses upscaling.",
+  "hyperion.options.fsr2_sharpness.name": "FSR 2.2 sharpening",
+  "hyperion.options.fsr2_sharpness.tooltip": "RCAS sharpening pass strength after FSR2 reconstruction, as a percentage. Higher means softer."
 }

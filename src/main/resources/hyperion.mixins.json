@@ -22,6 +22,7 @@
     "minecraft.LevelRendererUpscalingAccessor",
     "minecraft.MixinFogRenderer",
     "minecraft.MixinGameRenderer",
+    "minecraft.MixinFsr2ProjectionJitter",
     "minecraft.MixinGameRendererUpscaling",
     "minecraft.MixinIrisShaderToggle",
     "minecraft.MixinLevelRenderer",

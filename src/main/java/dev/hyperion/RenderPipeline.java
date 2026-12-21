@@ -11,6 +11,7 @@ import dev.hyperion.managers.RegionManager;
 import dev.hyperion.managers.RegionVisibilityTracker;
 import dev.hyperion.managers.SectionManager;
 import dev.hyperion.managers.VisibilityLayout;
+import dev.hyperion.upscaling.FsrUpscaler;
 import dev.hyperion.mixin.minecraft.LightTextureAccessor;
 import dev.hyperion.mixin.minecraft.TextureAtlasAccessor;
 import dev.hyperion.sodiumCompat.ShaderLoader;
@@ -308,6 +309,8 @@ public class RenderPipeline {
     // Frustum transitions invalidate GPU history before the next draw. Temporal
     // coherence is an optimization, not a reason to leave stale visibility behind.
     public void renderFrame(Viewport frustum, ChunkRenderMatrices crm, double px, double py, double pz) {
+        // Feed the FSR2 reprojection history (no-op unless FSR2 is active).
+        FsrUpscaler.INSTANCE.hyperion$captureMatrices(crm.projection(), crm.modelView(), px, py, pz);
         RenderPerformanceProfiler.beginFrame();
         if (!RenderPerformanceProfiler.isEnabled()) {
             renderFrameInternal(frustum, crm, px, py, pz);

@@ -1,0 +1,914 @@
+package dev.hyperion.upscaling;
+
+import com.mojang.blaze3d.platform.GlStateManager;
+import dev.hyperion.gl.shader.Shader;
+import dev.hyperion.gl.shader.ShaderType;
+import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL11C;
+import org.lwjgl.opengl.GL13C;
+import org.lwjgl.opengl.GL15C;
+import org.lwjgl.opengl.GL20C;
+import org.lwjgl.opengl.GL30C;
+import org.lwjgl.opengl.GL33C;
+import org.lwjgl.opengl.GL42C;
+import org.lwjgl.opengl.GL43C;
+import org.lwjgl.system.MemoryUtil;
+import org.joml.Matrix4fc;
+
+import java.io.InputStream;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.FloatBuffer;
+import java.nio.IntBuffer;
+import java.nio.ShortBuffer;
+
+/**
+ * AMD FidelityFX FSR 2.2 temporal upscaler for desktop OpenGL, driven as a
+ * straight port of the upstream dispatch sequence (SPD luminance pyramid,
+ * reconstruct/dilate, depth clip, lock, accumulate, RCAS). Motion vectors are
+ * produced by a camera-reprojection pass (see {@link Fsr2ShaderSource}); the
+ * final RCAS output is copied 1:1 into the caller's bound target.
+ *
+ * <p>Resources mirror the upstream internal set: render-resolution textures
+ * are allocated at the display size (the upstream "max render size") and the
+ * per-frame render size only changes dispatch dimensions and constants.
+ * Ping-pong pairs follow the upstream frame-parity selection.
+ */
+public final class Fsr2Pass implements AutoCloseable {
+    // GL sized internal formats (GL30 core enums, spelled out to avoid
+    // depending on which LWJGL version class carries each constant).
+    private static final int FMT_R8 = 0x8229;
+    private static final int FMT_RG8 = 0x822B;
+    private static final int FMT_R16F = 0x822D;
+    private static final int FMT_R32F = 0x822E;
+    private static final int FMT_RG16F = 0x823F;
+    private static final int FMT_RG32F = 0x8230;
+    private static final int FMT_RGBA16F = 0x881A;
+    private static final int FMT_RGBA8 = 0x8058;
+    private static final int FMT_R32UI = 0x8234;
+    private static final int FMT_R16_SNORM = 0x8F98;
+    private static final int IMAGE_BINDING_NAME = 0x8F3A;
+    private static final int ACCESS_READ_WRITE = 0x88BA;
+    private static final int ACCESS_WRITE_ONLY = 0x88B9;
+    private static final int SAVED_UNITS = 24;
+    private static final long NO_TEXTURE = 0L;
+
+    private Shader spdProgram;
+    private Shader reconstructProgram;
+    private Shader depthClipProgram;
+    private Shader lockProgram;
+    private Shader accumulateProgram;
+    private Shader rcasProgram;
+    private Shader motionProgram;
+    private Shader copyProgram;
+    private int copyVertexArray;
+    private int copyInputLocation = -1;
+    private boolean programsReady;
+
+    private int pointSampler;
+    private int linearSampler;
+    private int cbFsr2;
+    private int cbSpd;
+    private int cbRcas;
+    private int cbMotion;
+
+    private int preparedInputColor;
+    private int reconstructedPrevDepth;
+    private int dilatedMotionVectors1;
+    private int dilatedMotionVectors2;
+    private int dilatedDepth;
+    private int lockStatus1;
+    private int lockStatus2;
+    private int lockInputLuma;
+    private int newLocks;
+    private int internalUpscaled1;
+    private int internalUpscaled2;
+    private int sceneLuminance;
+    private int sceneLuminanceLevels;
+    private int lumaHistory1;
+    private int lumaHistory2;
+    private int spdAtomic;
+    private int dilatedReactiveMasks;
+    private int lanczosLut;
+    private int maximumBiasLut;
+    private int defaultReactivity;
+    private int defaultExposure;
+    private int autoExposure;
+    private int motionVectors;
+    private int upscaledOutput;
+    private boolean texturesReady;
+    private int allocatedWidth;
+    private int allocatedHeight;
+
+    // Upstream context state (ffx_fsr2.cpp / ffxFsr2GetConstants).
+    private boolean firstExecution = true;
+    private boolean pendingReset = true;
+    private int resourceFrame;
+    private int cbFrameIndex;
+    private float previousFramePreExposure;
+    private float jitterPhaseCountState;
+
+    private final ByteBuffer fsr2Constants = directByteBuffer(128);
+    private final ByteBuffer spdConstants = directByteBuffer(32);
+    private final ByteBuffer rcasConstants = directByteBuffer(16);
+    private final ByteBuffer motionConstants = directByteBuffer(144);
+
+    /** Creates (or recreates, after a display-size change) all GL resources. */
+    public void initialize(int displayWidth, int displayHeight) {
+        if (displayWidth <= 0 || displayHeight <= 0) {
+            throw new IllegalArgumentException("FSR2 display size must be positive");
+        }
+        if (texturesReady && allocatedWidth == displayWidth && allocatedHeight == displayHeight) {
+            return;
+        }
+        GlSnapshot snapshot = GlSnapshot.capture();
+        try {
+            if (!programsReady) {
+                compilePrograms();
+                programsReady = true;
+            }
+            deleteTextures();
+            allocatedWidth = displayWidth;
+            allocatedHeight = displayHeight;
+            createTextures(displayWidth, displayHeight);
+            texturesReady = true;
+            firstExecution = true;
+            pendingReset = true;
+            resourceFrame = 0;
+            cbFrameIndex = 0;
+            previousFramePreExposure = 0.0f;
+            jitterPhaseCountState = 0.0f;
+        } finally {
+            snapshot.restore();
+        }
+    }
+
+    private void compilePrograms() {
+        spdProgram = compileCompute(Fsr2ShaderSource.spd());
+        reconstructProgram = compileCompute(Fsr2ShaderSource.reconstruct());
+        depthClipProgram = compileCompute(Fsr2ShaderSource.depthClip());
+        lockProgram = compileCompute(Fsr2ShaderSource.lock());
+        accumulateProgram = compileCompute(Fsr2ShaderSource.accumulate());
+        rcasProgram = compileCompute(Fsr2ShaderSource.rcas());
+        motionProgram = compileCompute(Fsr2ShaderSource.motionReprojectionCompute());
+        copyProgram = Shader.make()
+                .addSource(ShaderType.VERTEX, Fsr2ShaderSource.fullscreenVertex())
+                .addSource(ShaderType.FRAGMENT, Fsr2ShaderSource.copyFragment())
+                .compile();
+        if (copyProgram.getId() == 0) {
+            throw new IllegalStateException("FSR2 copy program creation returned object 0");
+        }
+        copyVertexArray = GL30C.glGenVertexArrays();
+        if (copyVertexArray == 0) {
+            throw new IllegalStateException("FSR2 copy vertex array creation returned object 0");
+        }
+        copyInputLocation = GL20C.glGetUniformLocation(copyProgram.getId(), "hyperionInput");
+        if (copyInputLocation < 0) {
+            throw new IllegalStateException("FSR2 copy shader uniform was not found");
+        }
+        pointSampler = createSampler(GL11.GL_NEAREST);
+        linearSampler = createSampler(GL11.GL_LINEAR);
+        cbFsr2 = createUniformBuffer(128);
+        cbSpd = createUniformBuffer(32);
+        cbRcas = createUniformBuffer(16);
+        cbMotion = createUniformBuffer(144);
+    }
+
+    private static Shader compileCompute(String source) {
+        Shader shader = Shader.make().addSource(ShaderType.COMPUTE, source).compile();
+        if (shader.getId() == 0) {
+            throw new IllegalStateException("FSR2 compute program creation returned object 0");
+        }
+        return shader;
+    }
+
+    private static int createSampler(int filter) {
+        int sampler = GL33C.glGenSamplers();
+        if (sampler == 0) {
+            throw new IllegalStateException("FSR2 sampler creation returned object 0");
+        }
+        GL33C.glSamplerParameteri(sampler, GL11.GL_TEXTURE_WRAP_S, GL11.GL_CLAMP_TO_EDGE);
+        GL33C.glSamplerParameteri(sampler, GL11.GL_TEXTURE_WRAP_T, GL11.GL_CLAMP_TO_EDGE);
+        GL33C.glSamplerParameteri(sampler, GL11.GL_TEXTURE_MIN_FILTER, filter);
+        GL33C.glSamplerParameteri(sampler, GL11.GL_TEXTURE_MAG_FILTER, filter);
+        return sampler;
+    }
+
+    private static int createUniformBuffer(int size) {
+        int buffer = GL15C.glGenBuffers();
+        if (buffer == 0) {
+            throw new IllegalStateException("FSR2 uniform buffer creation returned object 0");
+        }
+        GL15C.glBindBuffer(GL15C.GL_UNIFORM_BUFFER, buffer);
+        GL15C.glBufferData(GL15C.GL_UNIFORM_BUFFER, size, GL15C.GL_DYNAMIC_DRAW);
+        return buffer;
+    }
+
+    private void createTextures(int width, int height) {
+        int halfW = Math.max(1, width / 2);
+        int halfH = Math.max(1, height / 2);
+        sceneLuminanceLevels = 1 + (31 - Integer.numberOfLeadingZeros(Math.min(halfW, halfH)));
+
+        preparedInputColor = createTexture(FMT_RGBA16F, width, height, 1);
+        reconstructedPrevDepth = createTexture(FMT_R32UI, width, height, 1);
+        // Upstream steady state: the lock pass rewrites this to 0x3f800000
+        // (float 1.0 bits) every frame; pre-fill so frame zero matches.
+        clearTexture(reconstructedPrevDepth, GL11.GL_RED_INTEGER, GL11.GL_UNSIGNED_INT,
+                IntBuffer.wrap(new int[] {0x3f800000}));
+        dilatedMotionVectors1 = createTexture(FMT_RG16F, width, height, 1);
+        dilatedMotionVectors2 = createTexture(FMT_RG16F, width, height, 1);
+        dilatedDepth = createTexture(FMT_R32F, width, height, 1);
+        lockStatus1 = createTexture(FMT_RG16F, width, height, 1);
+        lockStatus2 = createTexture(FMT_RG16F, width, height, 1);
+        lockInputLuma = createTexture(FMT_R16F, width, height, 1);
+        newLocks = createTexture(FMT_R8, width, height, 1);
+        internalUpscaled1 = createTexture(FMT_RGBA16F, width, height, 1);
+        internalUpscaled2 = createTexture(FMT_RGBA16F, width, height, 1);
+        sceneLuminance = createTexture(FMT_R16F, halfW, halfH, sceneLuminanceLevels);
+        // Luma history is a packed UNORM snapshot in the upstream resource
+        // set; the declared image formats match.
+        lumaHistory1 = createTexture(FMT_RGBA8, width, height, 1);
+        lumaHistory2 = createTexture(FMT_RGBA8, width, height, 1);
+        spdAtomic = createTexture(FMT_R32UI, 1, 1, 1);
+        dilatedReactiveMasks = createTexture(FMT_RG8, width, height, 1);
+        motionVectors = createTexture(FMT_RG32F, width, height, 1);
+        upscaledOutput = createTexture(FMT_RGBA16F, width, height, 1);
+
+        lanczosLut = createTexture(FMT_R16_SNORM, 128, 1, 1);
+        uploadShorts(lanczosLut, 128, 1, lanczosWeights());
+        maximumBiasLut = createTexture(FMT_R16_SNORM, 16, 16, 1);
+        uploadShorts(maximumBiasLut, 16, 16, maximumBiasWeights());
+
+        defaultReactivity = createTexture(FMT_R8, 1, 1, 1);
+        uploadBytes(defaultReactivity, 1, 1, new byte[] {0});
+        defaultExposure = createTexture(FMT_RG32F, 1, 1, 1);
+        uploadFloats(defaultExposure, 1, 1, new float[] {0.0f, 0.0f});
+        autoExposure = createTexture(FMT_RG32F, 1, 1, 1);
+    }
+
+    private static int createTexture(int internalFormat, int width, int height, int levels) {
+        int texture = GL11.glGenTextures();
+        if (texture == 0) {
+            throw new IllegalStateException("FSR2 texture creation returned object 0");
+        }
+        GL11.glBindTexture(GL11.GL_TEXTURE_2D, texture);
+        GL42C.glTexStorage2D(GL11.GL_TEXTURE_2D, levels, internalFormat, width, height);
+        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_LINEAR);
+        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_LINEAR);
+        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_S, GL11.GL_CLAMP_TO_EDGE);
+        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T, GL11.GL_CLAMP_TO_EDGE);
+        return texture;
+    }
+
+    private static void uploadShorts(int texture, int width, int height, short[] data) {
+        GL11.glBindTexture(GL11.GL_TEXTURE_2D, texture);
+        GL11.glTexSubImage2D(GL11.GL_TEXTURE_2D, 0, 0, 0, width, height,
+                GL11.GL_RED, GL11.GL_SHORT, ShortBuffer.wrap(data));
+    }
+
+    private static void uploadBytes(int texture, int width, int height, byte[] data) {
+        GL11.glBindTexture(GL11.GL_TEXTURE_2D, texture);
+        GL11.glTexSubImage2D(GL11.GL_TEXTURE_2D, 0, 0, 0, width, height,
+                GL11.GL_RED, GL11.GL_UNSIGNED_BYTE, ByteBuffer.wrap(data));
+    }
+
+    private static void uploadFloats(int texture, int width, int height, float[] data) {
+        GL11.glBindTexture(GL11.GL_TEXTURE_2D, texture);
+        GL11.glTexSubImage2D(GL11.GL_TEXTURE_2D, 0, 0, 0, width, height,
+                GL11.GL_RG, GL11.GL_FLOAT, FloatBuffer.wrap(data));
+    }
+
+    private static void clearTexture(int texture, int format, int type, java.nio.Buffer data) {
+        // glClearTexImage has typed overloads per buffer kind in LWJGL.
+        if (data instanceof FloatBuffer floats) {
+            GL42C.glClearTexImage(texture, 0, format, type, floats);
+        } else if (data instanceof IntBuffer ints) {
+            GL42C.glClearTexImage(texture, 0, format, type, ints);
+        } else {
+            throw new IllegalArgumentException("Unsupported clear buffer");
+        }
+    }
+
+    private static void clearFloatTexture(int texture, int format, float... values) {
+        clearTexture(texture, format, GL11.GL_FLOAT, FloatBuffer.wrap(values));
+    }
+
+    private void deleteTextures() {
+        int[] textures = {
+                preparedInputColor, reconstructedPrevDepth, dilatedMotionVectors1,
+                dilatedMotionVectors2, dilatedDepth, lockStatus1, lockStatus2,
+                lockInputLuma, newLocks, internalUpscaled1, internalUpscaled2,
+                sceneLuminance, lumaHistory1, lumaHistory2, spdAtomic,
+                dilatedReactiveMasks, lanczosLut, maximumBiasLut, defaultReactivity,
+                defaultExposure, autoExposure, motionVectors, upscaledOutput
+        };
+        for (int texture : textures) {
+            if (texture != 0) {
+                GL11.glDeleteTextures(texture);
+            }
+        }
+        preparedInputColor = reconstructedPrevDepth = dilatedMotionVectors1 = dilatedMotionVectors2 = 0;
+        dilatedDepth = lockStatus1 = lockStatus2 = lockInputLuma = newLocks = 0;
+        internalUpscaled1 = internalUpscaled2 = sceneLuminance = lumaHistory1 = lumaHistory2 = 0;
+        spdAtomic = dilatedReactiveMasks = lanczosLut = maximumBiasLut = 0;
+        defaultReactivity = defaultExposure = autoExposure = motionVectors = upscaledOutput = 0;
+        texturesReady = false;
+        allocatedWidth = 0;
+        allocatedHeight = 0;
+    }
+
+    /**
+     * Runs one full FSR2 frame: motion reprojection, the upstream pass chain,
+     * and a 1:1 copy of the result into the currently bound framebuffer.
+     */
+    public void render(int inputColorTexture, int inputDepthTexture,
+                       int renderWidth, int renderHeight,
+                       int displayWidth, int displayHeight,
+                       float jitterX, float jitterY,
+                       float deltaTimeMillis, float sharpness,
+                       float fovVerticalRadians, float cameraNear, float cameraFar,
+                       Matrix4fc previousViewProjection,
+                       Matrix4fc inverseCurrentViewProjection,
+                       boolean reset) {
+        if (!texturesReady) {
+            throw new IllegalStateException("FSR2 resources are not initialized");
+        }
+        GlSnapshot snapshot = GlSnapshot.capture();
+        try {
+            renderFrame(inputColorTexture, inputDepthTexture, renderWidth, renderHeight,
+                    displayWidth, displayHeight, jitterX, jitterY, deltaTimeMillis, sharpness,
+                    fovVerticalRadians, cameraNear, cameraFar,
+                    previousViewProjection, inverseCurrentViewProjection, reset);
+        } finally {
+            snapshot.restore();
+        }
+    }
+
+    private void renderFrame(int inputColorTexture, int inputDepthTexture,
+                             int renderWidth, int renderHeight,
+                             int displayWidth, int displayHeight,
+                             float jitterX, float jitterY,
+                             float deltaTimeMillis, float sharpness,
+                             float fovVerticalRadians, float cameraNear, float cameraFar,
+                             Matrix4fc previousViewProjection,
+                             Matrix4fc inverseCurrentViewProjection,
+                             boolean reset) {
+        boolean resetAccumulation = reset || pendingReset || firstExecution;
+        boolean odd = (resourceFrame & 1) != 0;
+        int lockSrv = odd ? lockStatus2 : lockStatus1;
+        int lockUav = odd ? lockStatus1 : lockStatus2;
+        int upscaledSrv = odd ? internalUpscaled2 : internalUpscaled1;
+        int upscaledUav = odd ? internalUpscaled1 : internalUpscaled2;
+        int dilatedMv = odd ? dilatedMotionVectors2 : dilatedMotionVectors1;
+        int previousDilatedMv = odd ? dilatedMotionVectors1 : dilatedMotionVectors2;
+        int lumaSrv = odd ? lumaHistory2 : lumaHistory1;
+        int lumaUav = odd ? lumaHistory1 : lumaHistory2;
+
+        int srcGroupsX = ceilDiv(renderWidth, 8);
+        int srcGroupsY = ceilDiv(renderHeight, 8);
+        int dstGroupsX = ceilDiv(displayWidth, 8);
+        int dstGroupsY = ceilDiv(displayHeight, 8);
+
+        // Upstream clear jobs (first execution / accumulation reset).
+        if (firstExecution) {
+            clearFloatTexture(lockStatus1, GL11.GL_RG, 0.0f, 0.0f, 0.0f, 0.0f);
+            clearFloatTexture(lockStatus2, GL11.GL_RG, 0.0f, 0.0f, 0.0f, 0.0f);
+            clearFloatTexture(preparedInputColor, GL11.GL_RGBA, 0.0f, 0.0f, 0.0f, 0.0f);
+        }
+        if (resetAccumulation) {
+            clearFloatTexture(lockSrv, GL11.GL_RG, 0.0f, 0.0f, 0.0f, 0.0f);
+            clearFloatTexture(upscaledSrv, GL11.GL_RGBA, 0.0f, 0.0f, 0.0f, 0.0f);
+            clearFloatTexture(sceneLuminance, GL11.GL_RED, 0.0f);
+            clearFloatTexture(autoExposure, GL11.GL_RG, -1.0f, 1.0e8f, 0.0f, 0.0f);
+        }
+        clearTexture(spdAtomic, GL11.GL_RED_INTEGER, GL11.GL_UNSIGNED_INT,
+                IntBuffer.wrap(new int[] {0}));
+
+        updateFsr2Constants(renderWidth, renderHeight, displayWidth, displayHeight,
+                jitterX, jitterY, deltaTimeMillis, fovVerticalRadians, cameraNear, cameraFar,
+                resetAccumulation);
+        SpdSetup spd = spdSetup(renderWidth, renderHeight);
+        updateSpdConstants(spd, renderWidth, renderHeight);
+        updateRcasConstants(sharpness);
+        updateMotionConstants(previousViewProjection, inverseCurrentViewProjection,
+                renderWidth, renderHeight);
+
+        {
+            bindSamplers();
+
+            // Motion vectors (this port's camera reprojection).
+            bindSrv(0, inputDepthTexture);
+            bindImage(1, motionVectors, 0, ACCESS_WRITE_ONLY, FMT_RG32F);
+            bindUniform(2, cbMotion);
+            dispatch(motionProgram, srcGroupsX, srcGroupsY);
+
+            // SPD luminance pyramid (also feeds lock's shading-change input).
+            bindSrv(0, inputColorTexture);
+            bindImage(1, spdAtomic, 0, ACCESS_READ_WRITE, FMT_R32UI);
+            bindImage(2, sceneLuminance, Math.min(4, sceneLuminanceLevels - 1),
+                    ACCESS_READ_WRITE, FMT_R16F);
+            bindImage(3, sceneLuminance, Math.min(5, sceneLuminanceLevels - 1),
+                    ACCESS_READ_WRITE, FMT_R16F);
+            bindImage(4, autoExposure, 0, ACCESS_READ_WRITE, FMT_RG32F);
+            bindUniform(5, cbFsr2);
+            bindUniform(6, cbSpd);
+            dispatch(spdProgram, spd.dispatchX(), spd.dispatchY());
+
+            // Reconstruct previous depth + dilate velocity/depth.
+            bindSrv(0, motionVectors);
+            bindSrv(1, inputDepthTexture);
+            bindSrv(2, inputColorTexture);
+            bindSrv(3, defaultExposure);
+            bindSrv(4, lumaSrv);
+            bindImage(5, reconstructedPrevDepth, 0, ACCESS_READ_WRITE, FMT_R32UI);
+            bindImage(6, dilatedMv, 0, ACCESS_WRITE_ONLY, FMT_RG16F);
+            bindImage(7, dilatedDepth, 0, ACCESS_WRITE_ONLY, FMT_R32F);
+            bindImage(8, preparedInputColor, 0, ACCESS_WRITE_ONLY, FMT_RGBA16F);
+            bindImage(9, lumaUav, 0, ACCESS_READ_WRITE, FMT_RGBA8);
+            bindImage(11, lockInputLuma, 0, ACCESS_WRITE_ONLY, FMT_R16F);
+            bindUniform(12, cbFsr2);
+            dispatch(reconstructProgram, srcGroupsX, srcGroupsY);
+
+            // Depth clip: dilated reactive masks + prepared input color.
+            bindSrv(0, reconstructedPrevDepth);
+            bindSrv(1, dilatedMv);
+            bindSrv(2, dilatedDepth);
+            bindSrv(3, defaultReactivity);
+            bindSrv(4, defaultReactivity);
+            bindSrv(5, preparedInputColor);
+            bindSrv(6, previousDilatedMv);
+            bindSrv(7, motionVectors);
+            bindSrv(8, inputColorTexture);
+            bindSrv(9, inputDepthTexture);
+            bindSrv(10, defaultExposure);
+            bindImage(12, dilatedReactiveMasks, 0, ACCESS_WRITE_ONLY, FMT_RG8);
+            bindImage(13, preparedInputColor, 0, ACCESS_WRITE_ONLY, FMT_RGBA16F);
+            bindUniform(14, cbFsr2);
+            dispatch(depthClipProgram, srcGroupsX, srcGroupsY);
+
+            // Lock: thin-feature locks + reconstructed-depth reset.
+            bindSrv(0, lockInputLuma);
+            bindImage(1, newLocks, 0, ACCESS_READ_WRITE, FMT_R8);
+            bindImage(2, reconstructedPrevDepth, 0, ACCESS_READ_WRITE, FMT_R32UI);
+            bindUniform(3, cbFsr2);
+            dispatch(lockProgram, srcGroupsX, srcGroupsY);
+
+            // Accumulate (sharpen variant writes the internal color).
+            bindSrv(0, defaultExposure);
+            bindSrv(1, dilatedReactiveMasks);
+            bindSrv(2, dilatedMv);
+            bindSrv(3, upscaledSrv);
+            bindSrv(4, lockSrv);
+            bindSrv(6, preparedInputColor);
+            bindSrv(8, lanczosLut);
+            bindSrv(9, maximumBiasLut);
+            bindSrv(10, sceneLuminance);
+            bindSrv(11, autoExposure);
+            bindSrv(12, lumaSrv);
+            bindImage(13, upscaledUav, 0, ACCESS_WRITE_ONLY, FMT_RGBA16F);
+            bindImage(14, lockUav, 0, ACCESS_READ_WRITE, FMT_RG16F);
+            bindImage(15, upscaledOutput, 0, ACCESS_WRITE_ONLY, FMT_RGBA16F);
+            bindImage(16, newLocks, 0, ACCESS_READ_WRITE, FMT_R8);
+            bindImage(17, lumaUav, 0, ACCESS_READ_WRITE, FMT_RGBA8);
+            bindUniform(18, cbFsr2);
+            dispatch(accumulateProgram, dstGroupsX, dstGroupsY);
+
+            // RCAS into the output texture, then copy to the bound target.
+            bindSrv(0, defaultExposure);
+            bindSrv(1, upscaledUav);
+            bindImage(2, upscaledOutput, 0, ACCESS_WRITE_ONLY, FMT_RGBA16F);
+            bindUniform(3, cbFsr2);
+            bindUniform(4, cbRcas);
+            dispatch(rcasProgram, ceilDiv(displayWidth, 64), displayHeight);
+
+            copyOutput(displayWidth, displayHeight);
+        }
+
+        resourceFrame = (resourceFrame + 1) % 16;
+        firstExecution = false;
+        pendingReset = false;
+    }
+
+    private void copyOutput(int displayWidth, int displayHeight) {
+        GlStateManager._glUseProgram(copyProgram.getId());
+        GlStateManager._glBindVertexArray(copyVertexArray);
+        GlStateManager._activeTexture(GL13C.GL_TEXTURE0);
+        GL11.glBindTexture(GL11.GL_TEXTURE_2D, upscaledOutput);
+        GlStateManager._disableBlend();
+        GlStateManager._disableDepthTest();
+        GlStateManager._disableCull();
+        GlStateManager._disableScissorTest();
+        GlStateManager._depthMask(false);
+        GlStateManager._colorMask(true, true, true, true);
+        GlStateManager._viewport(0, 0, displayWidth, displayHeight);
+        GL20C.glUniform1i(copyInputLocation, 0);
+        GL11.glDrawArrays(GL11.GL_TRIANGLES, 0, 3);
+    }
+
+    private void bindSamplers() {
+        GL33C.glBindSampler(0, pointSampler);
+        GL33C.glBindSampler(1, linearSampler);
+    }
+
+    private static void bindSrv(int binding, int texture) {
+        GlStateManager._activeTexture(GL13C.GL_TEXTURE0 + binding);
+        GL11.glBindTexture(GL11.GL_TEXTURE_2D, texture);
+    }
+
+    private static void bindImage(int binding, int texture, int level, int access, int format) {
+        GL42C.glBindImageTexture(binding, texture, level, false, 0, access, format);
+    }
+
+    private static void bindUniform(int binding, int buffer) {
+        GL30C.glBindBufferBase(GL15C.GL_UNIFORM_BUFFER, binding, buffer);
+    }
+
+    private static void dispatch(Shader program, int groupsX, int groupsY) {
+        GlStateManager._glUseProgram(program.getId());
+        GL43C.glDispatchCompute(groupsX, groupsY, 1);
+        GL42C.glMemoryBarrier(GL42C.GL_ALL_BARRIER_BITS);
+    }
+
+    private static int ceilDiv(int value, int divisor) {
+        return (value + divisor - 1) / divisor;
+    }
+
+    // --- Constant packing (port of ffxFsr2GetConstants and friends) ---
+
+    private void updateFsr2Constants(int renderWidth, int renderHeight,
+                                     int displayWidth, int displayHeight,
+                                     float jitterX, float jitterY, float deltaTimeMillis,
+                                     float fovVerticalRadians, float cameraNear, float cameraFar,
+                                     boolean resetAccumulation) {
+        ByteBuffer buffer = fsr2Constants;
+        buffer.clear();
+        buffer.order(ByteOrder.nativeOrder());
+        putIvec2(buffer, renderWidth, renderHeight);
+        putIvec2(buffer, allocatedWidth, allocatedHeight);
+        putIvec2(buffer, displayWidth, displayHeight);
+        putIvec2(buffer, renderWidth, renderHeight);
+        putIvec2(buffer, (int) (allocatedWidth / 32.0f), (int) (allocatedHeight / 32.0f));
+        buffer.putInt(4); // FFX_FSR2_SHADING_CHANGE_MIP_LEVEL
+        if (resetAccumulation) {
+            cbFrameIndex = 0;
+        } else {
+            cbFrameIndex++;
+        }
+        buffer.putInt(cbFrameIndex);
+        putVec4(buffer, deviceToViewDepth(renderWidth, renderHeight,
+                fovVerticalRadians, cameraNear, cameraFar));
+        buffer.putFloat(jitterX).putFloat(jitterY);
+        buffer.putFloat(1.0f / renderWidth).putFloat(1.0f / renderHeight);
+        buffer.putFloat(renderWidth / (float) displayWidth);
+        buffer.putFloat(renderHeight / (float) displayHeight);
+        buffer.putFloat(0.0f).putFloat(0.0f); // motion vector jitter cancellation (disabled)
+        buffer.putFloat(1.0f); // preExposure (LDR pipeline, no auto exposure)
+        buffer.putFloat(previousFramePreExposure);
+        previousFramePreExposure = 1.0f;
+        float aspect = renderWidth / (float) renderHeight;
+        float tanHalfFov = (float) Math.tan(Math.atan(Math.tan(fovVerticalRadians / 2.0) * aspect));
+        buffer.putFloat(tanHalfFov);
+        int targetPhaseCount = jitterPhaseCount(renderWidth, displayWidth);
+        if (resetAccumulation || jitterPhaseCountState == 0.0f) {
+            jitterPhaseCountState = targetPhaseCount;
+        } else if (targetPhaseCount > jitterPhaseCountState) {
+            jitterPhaseCountState++;
+        } else if (targetPhaseCount < jitterPhaseCountState) {
+            jitterPhaseCountState--;
+        }
+        buffer.putFloat(jitterPhaseCountState);
+        float deltaSeconds = Math.max(0.0f, Math.min(1.0f, deltaTimeMillis / 1000.0f));
+        buffer.putFloat(deltaSeconds);
+        buffer.putFloat(1.0f); // dynamicResChangeFactor
+        buffer.putFloat(1.0f); // viewSpaceToMetersFactor
+        uploadUniform(cbFsr2, buffer);
+    }
+
+    private static float[] deviceToViewDepth(int renderWidth, int renderHeight,
+                                             float fovVerticalRadians, float cameraNear, float cameraFar) {
+        float fMin = Math.min(cameraNear, cameraFar);
+        float fMax = Math.max(cameraNear, cameraFar);
+        float fQ = fMax / (fMin - fMax);
+        float aspect = renderWidth / (float) renderHeight;
+        float cotHalfFovY = (float) (Math.cos(fovVerticalRadians / 2.0)
+                / Math.sin(fovVerticalRadians / 2.0));
+        float a = cotHalfFovY / aspect;
+        float b = cotHalfFovY;
+        return new float[] {-fQ, fQ * fMin, 1.0f / a, 1.0f / b};
+    }
+
+    private record SpdSetup(int dispatchX, int dispatchY, int numWorkGroups, int mips,
+                            int workGroupOffsetX, int workGroupOffsetY) {
+    }
+
+    private SpdSetup spdSetup(int renderWidth, int renderHeight) {
+        int endX = (renderWidth - 1) / 64;
+        int endY = (renderHeight - 1) / 64;
+        int dispatchX = endX + 1;
+        int dispatchY = endY + 1;
+        int resolution = Math.max(renderWidth, renderHeight);
+        int mips = Math.min(31 - Integer.numberOfLeadingZeros(resolution), 12);
+        mips = Math.min(mips, Math.max(0, sceneLuminanceLevels - 1));
+        return new SpdSetup(dispatchX, dispatchY, dispatchX * dispatchY, mips, 0, 0);
+    }
+
+    private void updateSpdConstants(SpdSetup spd, int renderWidth, int renderHeight) {
+        ByteBuffer buffer = spdConstants;
+        buffer.clear();
+        buffer.order(ByteOrder.nativeOrder());
+        buffer.putInt(spd.mips());
+        buffer.putInt(spd.numWorkGroups());
+        buffer.putInt(spd.workGroupOffsetX()).putInt(spd.workGroupOffsetY());
+        buffer.putInt(renderWidth).putInt(renderHeight);
+        uploadUniform(cbSpd, buffer);
+    }
+
+    private void updateRcasConstants(float sharpness) {
+        float remapped = -2.0f * sharpness + 2.0f;
+        float scaled = (float) Math.pow(2.0, -remapped);
+        ByteBuffer buffer = rcasConstants;
+        buffer.clear();
+        buffer.order(ByteOrder.nativeOrder());
+        buffer.putInt(Float.floatToRawIntBits(scaled));
+        buffer.putInt(packHalf2x16(scaled, scaled));
+        buffer.putInt(0).putInt(0);
+        uploadUniform(cbRcas, buffer);
+    }
+
+    private void updateMotionConstants(Matrix4fc previousViewProjection,
+                                       Matrix4fc inverseCurrentViewProjection,
+                                       int renderWidth, int renderHeight) {
+        ByteBuffer buffer = motionConstants;
+        buffer.clear();
+        buffer.order(ByteOrder.nativeOrder());
+        putMat4(buffer, previousViewProjection);
+        putMat4(buffer, inverseCurrentViewProjection);
+        buffer.putInt(renderWidth).putInt(renderHeight);
+        uploadUniform(cbMotion, buffer);
+    }
+
+    private static void putIvec2(ByteBuffer buffer, int x, int y) {
+        buffer.putInt(x).putInt(y);
+    }
+
+    private static void putVec4(ByteBuffer buffer, float[] values) {
+        for (float value : values) {
+            buffer.putFloat(value);
+        }
+    }
+
+    private static void putMat4(ByteBuffer buffer, Matrix4fc matrix) {
+        // std140 storage is column-major, matching JOML's in-memory layout.
+        matrix.getToAddress(MemoryUtil.memAddress(buffer) + buffer.position());
+        buffer.position(buffer.position() + 64);
+    }
+
+    private static void uploadUniform(int bufferObject, ByteBuffer data) {
+        GL15C.glBindBuffer(GL15C.GL_UNIFORM_BUFFER, bufferObject);
+        data.rewind();
+        GL15C.glBufferSubData(GL15C.GL_UNIFORM_BUFFER, 0, data);
+    }
+
+    private static ByteBuffer directByteBuffer(int capacity) {
+        ByteBuffer buffer = ByteBuffer.allocateDirect(capacity);
+        buffer.order(ByteOrder.nativeOrder());
+        return buffer;
+    }
+
+    // --- LUT data (port of the upstream CPU setup) ---
+
+    private static short[] lanczosWeights() {
+        short[] weights = new short[128];
+        for (int i = 0; i < weights.length; i++) {
+            float x = 2.0f * i / (weights.length - 1);
+            weights[i] = (short) Math.round(lanczos2(x) * 32767.0f);
+        }
+        return weights;
+    }
+
+    private static float lanczos2(float value) {
+        if (Math.abs(value) < 1e-6f) {
+            return 1.0f;
+        }
+        float px = (float) Math.PI * value;
+        float px2 = 0.5f * px;
+        return (float) ((Math.sin(px) / px) * (Math.sin(px2) / px2));
+    }
+
+    private static short[] maximumBiasWeights() {
+        String path = "/assets/hyperion/shaders/upscaling/fsr2/fsr2_maximum_bias.bin";
+        try (InputStream stream = Fsr2Pass.class.getResourceAsStream(path)) {
+            if (stream == null) {
+                throw new IllegalStateException("Missing FSR2 maximum bias LUT: " + path);
+            }
+            byte[] bytes = stream.readAllBytes();
+            ShortBuffer shorts = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer();
+            short[] data = new short[shorts.remaining()];
+            shorts.get(data);
+            return data;
+        } catch (java.io.IOException e) {
+            throw new IllegalStateException("Could not read FSR2 maximum bias LUT", e);
+        }
+    }
+
+    private static int packHalf2x16(float a, float b) {
+        return floatToHalfBits(a) | (floatToHalfBits(b) << 16);
+    }
+
+    private static int floatToHalfBits(float value) {
+        int bits = Float.floatToRawIntBits(value);
+        int sign = (bits >>> 31) & 1;
+        int exp = ((bits >>> 23) & 0xff) - 127;
+        int frac = bits & 0x7fffff;
+        if (exp >= 31) {
+            return (sign << 15) | 0x7c00 | (frac != 0 ? 0x0200 : 0);
+        }
+        if (exp <= -15) {
+            if (exp < -24) {
+                return sign << 15;
+            }
+            frac |= 0x800000;
+            int shift = 14 - exp;
+            int halfFrac = frac >> shift;
+            int rem = frac & ((1 << shift) - 1);
+            int halfway = 1 << (shift - 1);
+            if (rem > halfway || (rem == halfway && (halfFrac & 1) != 0)) {
+                halfFrac++;
+            }
+            return (sign << 15) | halfFrac;
+        }
+        int halfFrac = frac >> 13;
+        int rem = frac & 0x1fff;
+        if (rem > 0x1000 || (rem == 0x1000 && (halfFrac & 1) != 0)) {
+            halfFrac++;
+            if (halfFrac == 0x400) {
+                halfFrac = 0;
+                exp++;
+            }
+        }
+        return (sign << 15) | ((exp + 15) << 10) | halfFrac;
+    }
+
+    // --- Jitter helpers (port of ffxFsr2GetJitterPhaseCount/GetJitterOffset) ---
+
+    public static int jitterPhaseCount(int renderWidth, int displayWidth) {
+        double ratio = (double) displayWidth / (double) renderWidth;
+        return (int) (8.0 * ratio * ratio);
+    }
+
+    public static float halton(int index, int base) {
+        float f = 1.0f;
+        float result = 0.0f;
+        for (int i = index; i > 0; i /= base) {
+            f /= base;
+            result += f * (i % base);
+        }
+        return result;
+    }
+
+    /** Returns {x, y} jitter in pixels for the given frame index. */
+    public static float[] jitterOffset(int frameIndex, int phaseCount) {
+        int phase = phaseCount > 0 ? (frameIndex % phaseCount) + 1 : 1;
+        return new float[] {halton(phase, 2) - 0.5f, halton(phase, 3) - 0.5f};
+    }
+
+    @Override
+    public void close() {
+        deleteTextures();
+        if (spdProgram != null) spdProgram.delete();
+        if (reconstructProgram != null) reconstructProgram.delete();
+        if (depthClipProgram != null) depthClipProgram.delete();
+        if (lockProgram != null) lockProgram.delete();
+        if (accumulateProgram != null) accumulateProgram.delete();
+        if (rcasProgram != null) rcasProgram.delete();
+        if (motionProgram != null) motionProgram.delete();
+        if (copyProgram != null) copyProgram.delete();
+        spdProgram = reconstructProgram = depthClipProgram = lockProgram = null;
+        accumulateProgram = rcasProgram = motionProgram = copyProgram = null;
+        if (copyVertexArray != 0) {
+            GL30C.glDeleteVertexArrays(copyVertexArray);
+            copyVertexArray = 0;
+        }
+        if (pointSampler != 0) {
+            GL33C.glDeleteSamplers(pointSampler);
+            pointSampler = 0;
+        }
+        if (linearSampler != 0) {
+            GL33C.glDeleteSamplers(linearSampler);
+            linearSampler = 0;
+        }
+        if (cbFsr2 != 0) GL15C.glDeleteBuffers(cbFsr2);
+        if (cbSpd != 0) GL15C.glDeleteBuffers(cbSpd);
+        if (cbRcas != 0) GL15C.glDeleteBuffers(cbRcas);
+        if (cbMotion != 0) GL15C.glDeleteBuffers(cbMotion);
+        cbFsr2 = cbSpd = cbRcas = cbMotion = 0;
+        programsReady = false;
+        firstExecution = true;
+        pendingReset = true;
+    }
+
+    /** Snapshots and restores every GL binding the FSR2 chain touches. */
+    private static final class GlSnapshot {
+        private int program;
+        private int activeTexture;
+        private int vertexArray;
+        private int uniformBuffer;
+        private final int[] textureBindings = new int[SAVED_UNITS];
+        private final int[] samplerBindings = new int[SAVED_UNITS];
+        private final int[] imageBindings = new int[SAVED_UNITS];
+        private final int[] imageLevels = new int[SAVED_UNITS];
+        private final int[] imageAccesses = new int[SAVED_UNITS];
+        private final int[] imageFormats = new int[SAVED_UNITS];
+        private final int[] uboBindings = new int[SAVED_UNITS];
+        private final int[] viewport = new int[4];
+        private final int[] colorMask = new int[4];
+        private boolean blend;
+        private boolean depthTest;
+        private boolean cull;
+        private boolean scissor;
+        private boolean depthMask;
+
+        static GlSnapshot capture() {
+            GlSnapshot snapshot = new GlSnapshot();
+            snapshot.program = GL11C.glGetInteger(GL20C.GL_CURRENT_PROGRAM);
+            snapshot.activeTexture = GL11C.glGetInteger(GL13C.GL_ACTIVE_TEXTURE);
+            snapshot.vertexArray = GL11C.glGetInteger(GL30C.GL_VERTEX_ARRAY_BINDING);
+            snapshot.uniformBuffer = GL11C.glGetInteger(GL30C.GL_UNIFORM_BUFFER_BINDING);
+            GL11C.glGetIntegerv(GL11C.GL_VIEWPORT, snapshot.viewport);
+            GL11C.glGetIntegerv(GL11C.GL_COLOR_WRITEMASK, snapshot.colorMask);
+            snapshot.blend = GL11C.glIsEnabled(GL11C.GL_BLEND);
+            snapshot.depthTest = GL11C.glIsEnabled(GL11C.GL_DEPTH_TEST);
+            snapshot.cull = GL11C.glIsEnabled(GL11C.GL_CULL_FACE);
+            snapshot.scissor = GL11C.glIsEnabled(GL11C.GL_SCISSOR_TEST);
+            snapshot.depthMask = GL11C.glGetBoolean(GL11C.GL_DEPTH_WRITEMASK);
+            for (int i = 0; i < SAVED_UNITS; i++) {
+                GlStateManager._activeTexture(GL13C.GL_TEXTURE0 + i);
+                snapshot.textureBindings[i] = GL11C.glGetInteger(GL11C.GL_TEXTURE_BINDING_2D);
+                snapshot.samplerBindings[i] = GL11C.glGetInteger(0x8BDD /* GL_SAMPLER_BINDING */);
+                snapshot.imageBindings[i] = queryIndexed(IMAGE_BINDING_NAME, i);
+                snapshot.imageLevels[i] = queryIndexed(0x8F3F /* GL_IMAGE_BINDING_LEVEL */, i);
+                snapshot.imageAccesses[i] = queryIndexed(0x8F3E /* GL_IMAGE_BINDING_ACCESS */, i);
+                snapshot.imageFormats[i] = queryIndexed(0x8F3D /* GL_IMAGE_BINDING_FORMAT */, i);
+                snapshot.uboBindings[i] = queryIndexed(GL30C.GL_UNIFORM_BUFFER_BINDING, i);
+            }
+            GlStateManager._activeTexture(snapshot.activeTexture);
+            return snapshot;
+        }
+
+        private static IntBuffer queryBuffer;
+
+        private static int queryIndexed(int pname, int index) {
+            if (queryBuffer == null) {
+                queryBuffer = MemoryUtil.memAllocInt(1);
+            }
+            queryBuffer.clear();
+            GL30C.glGetIntegeri_v(pname, index, queryBuffer);
+            return queryBuffer.get(0);
+        }
+
+        void restore() {
+            for (int i = 0; i < SAVED_UNITS; i++) {
+                GlStateManager._activeTexture(GL13C.GL_TEXTURE0 + i);
+                GL11.glBindTexture(GL11.GL_TEXTURE_2D, textureBindings[i]);
+                GL33C.glBindSampler(i, samplerBindings[i]);
+                if (imageBindings[i] != 0) {
+                    GL42C.glBindImageTexture(i, imageBindings[i], imageLevels[i], false, 0,
+                            imageAccesses[i], imageFormats[i]);
+                } else {
+                    GL42C.glBindImageTexture(i, 0, 0, false, 0,
+                            GL42C.GL_READ_WRITE, 0);
+                }
+                GL30C.glBindBufferBase(GL15C.GL_UNIFORM_BUFFER, i, uboBindings[i]);
+            }
+            GlStateManager._activeTexture(activeTexture);
+            GL15C.glBindBuffer(GL15C.GL_UNIFORM_BUFFER, uniformBuffer);
+            GlStateManager._glUseProgram(program);
+            GL30C.glBindVertexArray(vertexArray);
+            GlStateManager._viewport(viewport[0], viewport[1], viewport[2], viewport[3]);
+            restoreEnabled(GL11C.GL_BLEND, blend);
+            restoreEnabled(GL11C.GL_DEPTH_TEST, depthTest);
+            restoreEnabled(GL11C.GL_CULL_FACE, cull);
+            restoreEnabled(GL11C.GL_SCISSOR_TEST, scissor);
+            GlStateManager._depthMask(depthMask);
+            GlStateManager._colorMask(colorMask[0] != 0, colorMask[1] != 0,
+                    colorMask[2] != 0, colorMask[3] != 0);
+        }
+
+        private static void restoreEnabled(int capability, boolean enabled) {
+            switch (capability) {
+                case GL11C.GL_BLEND -> {
+                    if (enabled) GlStateManager._enableBlend(); else GlStateManager._disableBlend();
+                }
+                case GL11C.GL_DEPTH_TEST -> {
+                    if (enabled) GlStateManager._enableDepthTest(); else GlStateManager._disableDepthTest();
+                }
+                case GL11C.GL_CULL_FACE -> {
+                    if (enabled) GlStateManager._enableCull(); else GlStateManager._disableCull();
+                }
+                default -> {
+                    if (enabled) GlStateManager._enableScissorTest(); else GlStateManager._disableScissorTest();
+                }
+            }
+        }
+    }
+}
