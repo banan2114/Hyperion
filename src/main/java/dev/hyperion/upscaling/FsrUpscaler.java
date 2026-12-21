@@ -401,6 +401,11 @@ public final class FsrUpscaler {
 
     public void shutdown() {
         endFrame();
+        // A failure latch from a previous renderer/world lifecycle must not
+        // disable the prototype for the rest of the client session; the next
+        // beginFrame re-evaluates every precondition from scratch.
+        failed = false;
+        lastUnavailableReason = null;
         if (scaledTarget != null) {
             if (!scaledTargetStateExchanged && nativeTarget == null) {
                 try {
