@@ -1,5 +1,6 @@
 package dev.hyperion.worldgen.mixin;
 
+import dev.hyperion.worldgen.WorldgenApproximation;
 import dev.hyperion.worldgen.WorldgenBlockStateWriter;
 import net.caffeinemc.mods.lithium.common.block.BlockCountingSection;
 import net.minecraft.core.Holder;
@@ -50,6 +51,32 @@ public abstract class LevelChunkSectionMixin implements WorldgenBlockStateWriter
     @Overwrite
     public void fillBiomesFromNoise(BiomeResolver biomeResolver, Climate.Sampler sampler, int x, int y, int z) {
         PalettedContainer<Holder<Biome>> container = this.biomes.recreate();
+
+        if (WorldgenApproximation.isEnabled()) {
+            // Approximation mode only: sample the climate once per 2x2x2 biome
+            // cells (8 sampler calls instead of 64 per section; Climate RTree
+            // search was ~9% of generation samples). Biome boundaries can
+            // shift by up to one biome cell (4 blocks). The exact path below
+            // is untouched and remains the production path whenever the
+            // approximation is disabled, including all probe reference arms.
+            for (int posX = 0; posX < hyperion$BIOME_SIZE; posX += 2) {
+                for (int posY = 0; posY < hyperion$BIOME_SIZE; posY += 2) {
+                    for (int posZ = 0; posZ < hyperion$BIOME_SIZE; posZ += 2) {
+                        Holder<Biome> biome = biomeResolver.getNoiseBiome(
+                                x + posX, y + posY, z + posZ, sampler);
+                        for (int dx = 0; dx < 2; ++dx) {
+                            for (int dy = 0; dy < 2; ++dy) {
+                                for (int dz = 0; dz < 2; ++dz) {
+                                    container.setUnchecked(posX + dx, posY + dy, posZ + dz, biome);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            this.biomes = container;
+            return;
+        }
 
         for (int posX = 0; posX < hyperion$BIOME_SIZE; ++posX) {
             for (int posY = 0; posY < hyperion$BIOME_SIZE; ++posY) {
