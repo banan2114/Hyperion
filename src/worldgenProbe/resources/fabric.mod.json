@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "id": "hyperion-worldgen-probe",
+  "version": "1.0.0",
+  "name": "Hyperion dedicated-server worldgen probe (test only)",
+  "description": "Fixed-seed generation hashes, counter/tracking checks, and direct doCreateBiomes/doFill timings. Never packaged in the production mod.",
+  "license": "LGPL-3.0",
+  "environment": "server",
+  "entrypoints": {
+    "server": [
+      "dev.hyperion.worldgenprobe.WorldgenProbeInitializer"
+    ]
+  },
+  "mixins": [
+    "hyperion-worldgen-probe.mixins.json"
+  ],
+  "depends": {
+    "fabricloader": ">=0.15.1",
+    "minecraft": ["1.21", "1.21.1"],
+    "hyperion": "*"
+  }
+}

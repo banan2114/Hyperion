@@ -1,0 +1,605 @@
+name: Worldgen validation
+
+on:
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: Run the optional fine-grained worldgen profile after A/B validation
+        required: false
+        default: false
+        type: boolean
+      profile_only:
+        description: Skip A/B validation and run only the fine-grained profile
+        required: false
+        default: false
+        type: boolean
+      reverse_ab:
+        description: Run the optimized or approximation arm before the off arm
+        required: false
+        default: false
+        type: boolean
+      approximation_ab:
+        description: Run only the opt-in noise-grid approximation A/B
+        required: false
+        default: false
+        type: boolean
+      seed:
+        description: Reproducible world seed for A/B; use different values for independent measurements
+        required: false
+        default: "123456789"
+        type: string
+  push:
+    branches:
+      - main
+      - 'arena/**'
+
+jobs:
+  worldgen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10'
+
+      - name: Run seeded baseline, material-off, and optimized probes
+        if: github.event_name != 'workflow_dispatch' || inputs.approximation_ab == true || inputs.profile_only == false
+        run: |
+          set +e
+          mkdir -p artifact/worldgen
+          probe_seed="${{ inputs.seed }}"
+          if [ -z "$probe_seed" ]; then
+            probe_seed=123456789
+          fi
+          if ! [[ "$probe_seed" =~ ^-?[0-9]+$ ]]; then
+            echo "Worldgen probe seed must be a signed decimal integer"
+            exit 1
+          fi
+          run_arm() {
+            arm="$1"
+            shift
+            run_dir="build/run/worldgen-probe-${arm}"
+            mkdir -p "$run_dir/config"
+            printf 'eula=true\n' > "$run_dir/eula.txt"
+            cat > "$run_dir/server.properties" <<PROPERTIES
+          level-name=world
+          level-seed=${probe_seed}
+          online-mode=false
+          spawn-protection=0
+          sync-chunk-writes=false
+          enable-query=false
+          enable-rcon=false
+          PROPERTIES
+            printf 'mixin.chunk.no_locking=true\nmixin.util.block_tracking=true\n' > "$run_dir/config/lithium.properties"
+            timeout --signal=INT --kill-after=30s 360s \
+              gradle runServer -PworldgenProbe -PworldgenProbeArm="$arm" -PworldgenProbeSeed="$probe_seed" "$@" \
+              --no-daemon --console=plain > "/tmp/hyperion-worldgen-${arm}.log" 2>&1
+            status=$?
+            tail -250 "/tmp/hyperion-worldgen-${arm}.log"
+            echo "Worldgen probe ${arm} Gradle exit status: ${status}"
+            if ! grep -q '^status=PASS$' "$run_dir/worldgen-probe-report.txt" 2>/dev/null; then
+              if [ -f "$run_dir/worldgen-probe-report.txt" ]; then
+                while IFS= read -r line; do
+                  line=$(printf '%s' "$line" | tr '\\r\\n' '  ' | sed 's/%/%25/g')
+                  printf '::error::%s\\n' "$line"
+                done < "$run_dir/worldgen-probe-report.txt"
+              fi
+              grep -E -m 80 'error:|FAILURE:|What went wrong|Exception|AssertionError|ERROR|Could not|failed|Failed|WorldgenProbe|worldgen-probe|status=' "/tmp/hyperion-worldgen-${arm}.log" | while IFS= read -r line; do
+                line=$(printf '%s' "$line" | tr '\\r\\n' '  ' | sed 's/%/%25/g')
+                printf '::error::%s\\n' "$line"
+              done
+            fi
+            if [ -f "$run_dir/worldgen-probe-report.txt" ]; then
+              cp "$run_dir/worldgen-probe-report.txt" "artifact/worldgen/${arm}.txt"
+              cat "artifact/worldgen/${arm}.txt"
+            fi
+            cp "/tmp/hyperion-worldgen-${arm}.log" "artifact/worldgen/${arm}.log"
+            if ! grep -q '^status=PASS$' "artifact/worldgen/${arm}.txt" 2>/dev/null; then
+              echo "Worldgen probe ${arm} did not pass"
+              return 1
+            fi
+            if grep -Eq 'InvalidMixinException|Mixin apply failed|Failed to apply mixin|Write access detected to @Final field|Exception in thread "Server thread"|NoClassDefFoundError|ClassNotFoundException' "/tmp/hyperion-worldgen-${arm}.log"; then
+              echo "Worldgen probe ${arm} reported a runtime or mixin failure"
+              return 1
+            fi
+            if [ "$status" -ne 0 ]; then
+              return "$status"
+            fi
+            return 0
+          }
+
+          if [ "${{ inputs.approximation_ab }}" = "true" ]; then
+            if [ "${{ inputs.reverse_ab }}" = "true" ]; then
+              run_arm approximation_on -PworldgenProbeApproximateNoiseGrid
+              approximation_on_status=$?
+              run_arm approximation_off -PworldgenProbeApproximateNoiseGrid -PworldgenProbeNoNoiseGridApproximation
+              approximation_off_status=$?
+            else
+              run_arm approximation_off -PworldgenProbeApproximateNoiseGrid -PworldgenProbeNoNoiseGridApproximation
+              approximation_off_status=$?
+              run_arm approximation_on -PworldgenProbeApproximateNoiseGrid
+              approximation_on_status=$?
+            fi
+            if [ "$approximation_off_status" -ne 0 ] || [ "$approximation_on_status" -ne 0 ]; then
+              echo "Noise-grid approximation A/B failed: off=${approximation_off_status}, on=${approximation_on_status}"
+              exit 1
+            fi
+            exit 0
+          fi
+          run_arm baseline -PworldgenProbeBaseline
+          baseline_status=$?
+          run_arm material_off -PworldgenProbeNoMaterial
+          material_off_status=$?
+          if [ "${{ inputs.reverse_ab }}" = "true" ]; then
+            run_arm optimized
+            optimized_status=$?
+            run_arm interpolation_off -PworldgenProbeNoInterpolation
+            interpolation_off_status=$?
+          else
+            run_arm interpolation_off -PworldgenProbeNoInterpolation
+            interpolation_off_status=$?
+            run_arm optimized
+            optimized_status=$?
+          fi
+          if [ "$baseline_status" -ne 0 ] || [ "$material_off_status" -ne 0 ] || [ "$interpolation_off_status" -ne 0 ] || [ "$optimized_status" -ne 0 ]; then
+            echo "Worldgen A/B failed: baseline=${baseline_status}, material_off=${material_off_status}, interpolation_off=${interpolation_off_status}, optimized=${optimized_status}"
+            exit 1
+          fi
+
+      - name: Compare generated worlds and record raw timings
+        if: github.event_name != 'workflow_dispatch' || (inputs.profile_only == false && inputs.approximation_ab == false)
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import base64
+          import json
+          import statistics
+
+          def load(arm):
+              lines = Path(f"artifact/worldgen/{arm}.txt").read_text().splitlines()
+              assert "status=PASS" in lines, arm
+              values = dict(line.split("=", 1) for line in lines if "=" in line and not line.startswith("chunk."))
+              chunks = {}
+              for line in lines:
+                  if not line.startswith("chunk."):
+                      continue
+                  key, rest = line.split("=", 1)
+                  fields = rest.split(",")
+                  assert len(fields) >= 6, line
+                  named = dict(field.split("=", 1) for field in fields[1:])
+                  chunks[key] = {
+                      "coord": fields[0],
+                      "blocks": named["blocks"],
+                      "biomes": named["biomes"],
+                      "request_nanos": named["request_nanos"],
+                      "biome_generation_nanos": named["biome_generation_nanos"],
+                      "noise_generation_nanos": named["noise_generation_nanos"],
+                      "generation_nanos": named["generation_nanos"],
+                      "status": named["status"],
+                      "tracking": named["tracking"],
+                      "expected_tracking": named["expected_tracking"],
+                      "counters": named["counters"],
+                      "expected_counters": named["expected_counters"],
+                      "expected_recalc_counters": named["expected_recalc_counters"],
+                  }
+              assert chunks, arm
+              assert int(values["counter_checks"]) > 0, arm
+              assert int(values["lithium_checks"]) > 0, arm
+              assert int(values["tracking_sections"]) > 0, arm
+              assert values["pre_recalc_counter_mismatches"] == "0", arm
+              assert values["timing_scope"] == "doCreateBiomes+doFill", arm
+              assert int(values["generation_time_sum_nanos"]) == sum(int(chunk["generation_nanos"]) for chunk in chunks.values()), arm
+              assert int(values["biome_generation_time_sum_nanos"]) == sum(int(chunk["biome_generation_nanos"]) for chunk in chunks.values()), arm
+              assert int(values["noise_generation_time_sum_nanos"]) == sum(int(chunk["noise_generation_nanos"]) for chunk in chunks.values()), arm
+              expected_noisium = "true" if arm == "baseline" else "false"
+              assert values["noisium_loaded"] == expected_noisium, (arm, values["noisium_loaded"])
+              assert values["baseline"] == expected_noisium, (arm, values["baseline"])
+              return values, chunks
+
+          baseline_values, baseline = load("baseline")
+          optimized_values, optimized = load("optimized")
+          assert baseline.keys() == optimized.keys(), "chunk sets differ"
+          for key in baseline:
+              assert baseline[key]["coord"] == optimized[key]["coord"], key
+              assert baseline[key]["blocks"] == optimized[key]["blocks"], f"block mismatch: {key}"
+              assert baseline[key]["biomes"] == optimized[key]["biomes"], f"biome mismatch: {key}"
+              assert baseline[key]["status"] == "NOISE", f"not a NOISE-only sample: {key}"
+              assert optimized[key]["status"] == "NOISE", f"not a NOISE-only sample: {key}"
+              for arm_chunks in (baseline, optimized):
+                  assert int(arm_chunks[key]["generation_nanos"]) > 0, f"missing generation timing: {key}"
+                  assert int(arm_chunks[key]["biome_generation_nanos"]) + int(arm_chunks[key]["noise_generation_nanos"]) == int(arm_chunks[key]["generation_nanos"]), key
+              assert baseline[key]["tracking"] == optimized[key]["tracking"], f"tracking mismatch: {key}"
+              assert baseline[key]["expected_tracking"] == optimized[key]["expected_tracking"], f"expected tracking mismatch: {key}"
+              assert baseline[key]["counters"] == optimized[key]["counters"], f"counter mismatch: {key}"
+              assert baseline[key]["expected_counters"] == optimized[key]["expected_counters"], f"expected counter mismatch: {key}"
+              assert baseline[key]["expected_recalc_counters"] == optimized[key]["expected_recalc_counters"], f"expected recalc counter mismatch: {key}"
+
+          lines = [
+              "PARITY=PASS",
+              f"chunks_compared={len(baseline)}",
+              "timing_comparison=GENERATION_ONLY_CORE_METHODS",
+              "request_timing_comparison=DESCRIPTIVE_ONLY",
+              f"baseline_generation_time_sum_nanos={baseline_values['generation_time_sum_nanos']}",
+              f"optimized_generation_time_sum_nanos={optimized_values['generation_time_sum_nanos']}",
+              f"baseline_biome_generation_time_sum_nanos={baseline_values['biome_generation_time_sum_nanos']}",
+              f"optimized_biome_generation_time_sum_nanos={optimized_values['biome_generation_time_sum_nanos']}",
+              f"baseline_noise_generation_time_sum_nanos={baseline_values['noise_generation_time_sum_nanos']}",
+              f"optimized_noise_generation_time_sum_nanos={optimized_values['noise_generation_time_sum_nanos']}",
+              f"baseline_chunk_request_nanos_sum={baseline_values['chunk_request_nanos_sum']}",
+              f"optimized_chunk_request_nanos_sum={optimized_values['chunk_request_nanos_sum']}",
+          ]
+          baseline_times = [int(chunk["generation_nanos"]) for chunk in baseline.values()]
+          optimized_times = [int(chunk["generation_nanos"]) for chunk in optimized.values()]
+          paired_ratios = [optimized / baseline for baseline, optimized in zip(baseline_times, optimized_times)]
+          lines.extend([
+              f"baseline_median_chunk_nanos={statistics.median(baseline_times):.3f}",
+              f"optimized_median_chunk_nanos={statistics.median(optimized_times):.3f}",
+              f"paired_median_optimized_over_baseline={statistics.median(paired_ratios):.6f}",
+          ])
+          Path("artifact/worldgen/parity.txt").write_text("\n".join(lines) + "\n")
+          print("\n".join(lines))
+          evidence = {"parity": lines, "arms": {}}
+          for arm, values, chunks in (("baseline", baseline_values, baseline), ("optimized", optimized_values, optimized)):
+              evidence["arms"][arm] = {
+                  "timings": {key: values[key] for key in (
+                      "warmup_request_nanos", "chunk_request_wall_nanos", "chunk_request_nanos_sum",
+                      "generation_time_sum_nanos", "biome_generation_time_sum_nanos",
+                      "noise_generation_time_sum_nanos", "pre_recalc_counter_mismatches",
+                      "pre_recalc_tracking_mismatches")},
+                  "chunk_nanos": {key: chunk["generation_nanos"] for key, chunk in chunks.items()},
+              }
+          encoded = base64.b64encode(json.dumps(evidence, sort_keys=True).encode()).decode()
+          print("::notice::WORLDGEN_RESULTS_B64:" + encoded)
+          PY
+
+      - name: Compare material fast path on/off
+        if: github.event_name != 'workflow_dispatch' || (inputs.profile_only == false && inputs.approximation_ab == false)
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import base64
+          import json
+          import statistics
+
+          def load(arm):
+              lines = Path(f"artifact/worldgen/{arm}.txt").read_text().splitlines()
+              assert "status=PASS" in lines, arm
+              values = dict(line.split("=", 1) for line in lines if "=" in line and not line.startswith("chunk."))
+              chunks = {}
+              for line in lines:
+                  if not line.startswith("chunk."):
+                      continue
+                  key, rest = line.split("=", 1)
+                  fields = rest.split(",")
+                  named = dict(field.split("=", 1) for field in fields[1:])
+                  chunks[key] = {
+                      "blocks": named["blocks"],
+                      "biomes": named["biomes"],
+                      "generation_nanos": named["generation_nanos"],
+                      "tracking": named["tracking"],
+                      "expected_tracking": named["expected_tracking"],
+                      "counters": named["counters"],
+                      "expected_counters": named["expected_counters"],
+                      "expected_recalc_counters": named["expected_recalc_counters"],
+                  }
+              assert chunks, arm
+              assert int(values["counter_checks"]) > 0, arm
+              assert int(values["lithium_checks"]) > 0, arm
+              assert int(values["tracking_sections"]) > 0, arm
+              assert values["pre_recalc_counter_mismatches"] == "0", arm
+              assert values["pre_recalc_tracking_mismatches"] == "0", arm
+              assert values["timing_scope"] == "doCreateBiomes+doFill", arm
+              assert values["baseline"] == "false", arm
+              assert values["noisium_loaded"] == "false", arm
+              return values, chunks
+
+          off_values, off = load("material_off")
+          optimized_values, optimized = load("optimized")
+          for key in ("traversal_indexed_nanos", "traversal_iterator_nanos",
+                      "traversal_indexed_over_iterator"):
+              if key in optimized_values:
+                  print("::notice::WORLDGEN_" + key.upper() + "=" + optimized_values[key])
+          assert off.keys() == optimized.keys(), "chunk sets differ"
+          for key in off:
+              for field in ("blocks", "biomes", "tracking", "expected_tracking",
+                            "counters", "expected_counters", "expected_recalc_counters"):
+                  assert off[key][field] == optimized[key][field], (key, field)
+              assert int(off[key]["generation_nanos"]) > 0, key
+              assert int(optimized[key]["generation_nanos"]) > 0, key
+
+          marker = "HYPERION_WORLDGEN_MATERIAL_FAST_PATH_DISABLED"
+          assert marker in Path("artifact/worldgen/material_off.log").read_text(), "off arm did not disable mixin"
+          assert marker not in Path("artifact/worldgen/optimized.log").read_text(), "optimized arm disabled mixin"
+
+          off_times = [int(off[key]["generation_nanos"]) for key in off]
+          optimized_times = [int(optimized[key]["generation_nanos"]) for key in optimized]
+          paired = [optimized_time / off_time for off_time, optimized_time in zip(off_times, optimized_times)]
+          off_total = sum(off_times)
+          optimized_total = sum(optimized_times)
+          assert int(off_values["generation_time_sum_nanos"]) == off_total
+          assert int(optimized_values["generation_time_sum_nanos"]) == optimized_total
+          lines = [
+              "MATERIAL_FAST_PATH_PARITY=PASS",
+              f"chunks_compared={len(off)}",
+              "timing_comparison=GENERATION_ONLY_CORE_METHODS",
+              "request_timing_comparison=DESCRIPTIVE_ONLY",
+              f"material_off_generation_time_sum_nanos={off_total}",
+              f"optimized_generation_time_sum_nanos={optimized_total}",
+              f"total_optimized_over_material_off={optimized_total / off_total:.9f}",
+              f"paired_mean_optimized_over_material_off={statistics.mean(paired):.9f}",
+              f"paired_median_optimized_over_material_off={statistics.median(paired):.9f}",
+              f"paired_wins={sum(value < 1 for value in paired)}",
+              f"paired_losses={sum(value > 1 for value in paired)}",
+          ]
+          Path("artifact/worldgen/material-ab.txt").write_text("\n".join(lines) + "\n")
+          print("\n".join(lines))
+          timing_keys = ("generation_time_sum_nanos", "biome_generation_time_sum_nanos",
+                         "noise_generation_time_sum_nanos", "pre_recalc_counter_mismatches",
+                         "pre_recalc_tracking_mismatches")
+          evidence = {
+              "parity": lines,
+              "arms": {
+                  "material_off": {"timings": {key: off_values[key] for key in timing_keys}},
+                  "optimized": {"timings": {key: optimized_values[key] for key in timing_keys}},
+              },
+              "paired": {
+                  "mean": statistics.mean(paired),
+                  "median": statistics.median(paired),
+                  "wins": sum(value < 1 for value in paired),
+                  "losses": sum(value > 1 for value in paired),
+              },
+          }
+          encoded = base64.b64encode(json.dumps(evidence, sort_keys=True).encode()).decode()
+          print("::notice::WORLDGEN_MATERIAL_AB_B64:" + encoded)
+          PY
+
+      - name: Compare indexed interpolation callbacks
+        if: github.event_name != 'workflow_dispatch' || (inputs.profile_only == false && inputs.approximation_ab == false)
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import base64
+          import json
+          import statistics
+
+          def load(arm):
+              lines = Path(f"artifact/worldgen/{arm}.txt").read_text().splitlines()
+              assert "status=PASS" in lines, arm
+              values = dict(line.split("=", 1) for line in lines if "=" in line and not line.startswith("chunk."))
+              chunks = {}
+              for line in lines:
+                  if not line.startswith("chunk."):
+                      continue
+                  key, rest = line.split("=", 1)
+                  fields = rest.split(",")
+                  named = dict(field.split("=", 1) for field in fields[1:])
+                  chunks[key] = {
+                      "blocks": named["blocks"],
+                      "biomes": named["biomes"],
+                      "generation_nanos": named["generation_nanos"],
+                      "tracking": named["tracking"],
+                      "expected_tracking": named["expected_tracking"],
+                      "counters": named["counters"],
+                      "expected_counters": named["expected_counters"],
+                      "expected_recalc_counters": named["expected_recalc_counters"],
+                  }
+              assert chunks, arm
+              assert values["pre_recalc_counter_mismatches"] == "0", arm
+              assert values["pre_recalc_tracking_mismatches"] == "0", arm
+              return values, chunks
+
+          off_values, off = load("interpolation_off")
+          optimized_values, optimized = load("optimized")
+          assert off.keys() == optimized.keys(), "chunk sets differ"
+          for key in sorted(optimized):
+              for field in ("blocks", "biomes", "tracking", "expected_tracking",
+                            "counters", "expected_counters", "expected_recalc_counters"):
+                  assert off[key][field] == optimized[key][field], (key, field)
+              assert int(off[key]["generation_nanos"]) > 0, key
+              assert int(optimized[key]["generation_nanos"]) > 0, key
+
+          off_log = Path("artifact/worldgen/interpolation_off.log").read_text()
+          optimized_log = Path("artifact/worldgen/optimized.log").read_text()
+          assert "HYPERION_WORLDGEN_INTERPOLATION_FAST_PATH_DISABLED" in off_log, "off arm did not disable interpolation mixin"
+          assert "HYPERION_WORLDGEN_INTERPOLATION_FAST_PATH_ENABLED" in optimized_log, "optimized arm did not enable interpolation mixin"
+          assert "HYPERION_WORLDGEN_INTERPOLATION_FAST_PATH_DISABLED" not in optimized_log
+
+          off_times = [int(off[key]["generation_nanos"]) for key in off]
+          optimized_times = [int(optimized[key]["generation_nanos"]) for key in optimized]
+          paired = [optimized_time / off_time for off_time, optimized_time in zip(off_times, optimized_times)]
+          off_total = sum(off_times)
+          optimized_total = sum(optimized_times)
+          assert int(off_values["generation_time_sum_nanos"]) == off_total
+          assert int(optimized_values["generation_time_sum_nanos"]) == optimized_total
+          lines = [
+              "INTERPOLATION_FAST_PATH_PARITY=PASS",
+              f"chunks_compared={len(optimized)}",
+              "timing_comparison=GENERATION_ONLY_CORE_METHODS",
+              "request_timing_comparison=DESCRIPTIVE_ONLY",
+              f"interpolation_off_generation_time_sum_nanos={off_total}",
+              f"optimized_generation_time_sum_nanos={optimized_total}",
+              f"total_optimized_over_interpolation_off={optimized_total / off_total:.9f}",
+              f"paired_mean_optimized_over_interpolation_off={statistics.mean(paired):.9f}",
+              f"paired_median_optimized_over_interpolation_off={statistics.median(paired):.9f}",
+              f"paired_wins={sum(value < 1 for value in paired)}",
+              f"paired_losses={sum(value > 1 for value in paired)}",
+          ]
+          Path("artifact/worldgen/interpolation-ab.txt").write_text("\n".join(lines) + "\n")
+          print("\n".join(lines))
+          evidence = {
+              "parity": lines,
+              "arms": {
+                  "interpolation_off": {"timings": {key: off_values[key] for key in (
+                      "generation_time_sum_nanos", "biome_generation_time_sum_nanos",
+                      "noise_generation_time_sum_nanos")}},
+                  "optimized": {"timings": {key: optimized_values[key] for key in (
+                      "generation_time_sum_nanos", "biome_generation_time_sum_nanos",
+                      "noise_generation_time_sum_nanos")}},
+              },
+              "paired": {
+                  "mean": statistics.mean(paired),
+                  "median": statistics.median(paired),
+                  "wins": sum(value < 1 for value in paired),
+                  "losses": sum(value > 1 for value in paired),
+              },
+          }
+          encoded = base64.b64encode(json.dumps(evidence, sort_keys=True).encode()).decode()
+          print("::notice::WORLDGEN_INTERPOLATION_AB_B64:" + encoded)
+          PY
+
+      - name: Compare noise-grid approximation quality and timings
+        if: github.event_name == 'workflow_dispatch' && inputs.approximation_ab == true
+        run: python3 .github/scripts/worldgen_approximation_ab.py artifact/worldgen
+
+      - name: Run optional worldgen profile
+        if: github.event_name == 'workflow_dispatch' && inputs.profile == true && inputs.approximation_ab == false
+        run: |
+          set -e
+          mkdir -p artifact/worldgen
+          run_dir="build/run/worldgen-probe-profile"
+          mkdir -p "$run_dir/config"
+          printf 'eula=true\n' > "$run_dir/eula.txt"
+          cat > "$run_dir/server.properties" <<'PROPERTIES'
+          level-name=world
+          level-seed=123456789
+          online-mode=false
+          spawn-protection=0
+          sync-chunk-writes=false
+          enable-query=false
+          enable-rcon=false
+          PROPERTIES
+          printf 'mixin.chunk.no_locking=true\nmixin.util.block_tracking=true\n' > "$run_dir/config/lithium.properties"
+          rm -f "$run_dir/worldgen.jfr" "$run_dir/worldgen-jfr-events.json" "$run_dir/worldgen-jfr-report.txt"
+          set +e
+          timeout --signal=INT --kill-after=10s 240s \
+            gradle runServer -PworldgenProbe -PworldgenProfile -PworldgenProfileJfr -PworldgenProbeArm=profile \
+            --no-daemon --console=plain > /tmp/hyperion-worldgen-profile.log 2>&1
+          status=$?
+          set -e
+          jfr_status=0
+          if [ -f "$run_dir/worldgen.jfr" ]; then
+            set +e
+            jfr print --json --events jdk.ExecutionSample --stack-depth 128 \
+              "$run_dir/worldgen.jfr" > "$run_dir/worldgen-jfr-events.json" \
+              2> /tmp/hyperion-worldgen-jfr-print.log
+            jfr_status=$?
+            if [ "$jfr_status" -eq 0 ]; then
+              python3 .github/scripts/worldgen_jfr_report.py \
+                "$run_dir/worldgen-jfr-events.json" "$run_dir/worldgen-jfr-report.txt"
+              jfr_status=$?
+            fi
+            set -e
+          else
+            jfr_status=1
+            echo "JFR recording was not created" > /tmp/hyperion-worldgen-jfr-print.log
+          fi
+          if [ "$jfr_status" -ne 0 ]; then
+            echo "::error::Could not create the JFR worldgen report (status ${jfr_status})"
+            cat /tmp/hyperion-worldgen-jfr-print.log
+          fi
+          tail -80 /tmp/hyperion-worldgen-profile.log
+          grep -E -m 40 'MixinTransformerError|MixinApplyError|InvalidInjectionException|InvalidMixinException|Mixin apply|Failed to apply mixin|NoClassDefFoundError|ClassNotFoundException|Exception in thread|HYPERION_WORLDGEN_PROBE FAIL|AssertionError|IllegalStateException|Unbalanced profile timing|Could not write the worldgen profile report|error:|FAILED|What went wrong|Caused by:|Could not|failed|Failed' /tmp/hyperion-worldgen-profile.log | while IFS= read -r line; do
+            line=$(printf '%s' "$line" | cut -c1-700 | tr '\\r\\n' '  ' | sed 's/%/%25/g')
+            printf '::error::%s\\n' "$line"
+          done
+          cp /tmp/hyperion-worldgen-profile.log artifact/worldgen/profile.log
+          if [ -f "$run_dir/worldgen-probe-report.txt" ]; then
+            cp "$run_dir/worldgen-probe-report.txt" artifact/worldgen/profile.txt
+            cat "$run_dir/worldgen-probe-report.txt"
+          fi
+          if [ -f "$run_dir/worldgen-profile-report.txt" ]; then
+            cp "$run_dir/worldgen-profile-report.txt" artifact/worldgen/profile-report.txt
+            cat "$run_dir/worldgen-profile-report.txt"
+          fi
+          if [ -f "$run_dir/worldgen-jfr-report.txt" ]; then
+            cp "$run_dir/worldgen-jfr-report.txt" artifact/worldgen/profile-jfr.txt
+            cat "$run_dir/worldgen-jfr-report.txt"
+            python3 - <<'PY'
+          from pathlib import Path
+          import base64
+
+          payload = base64.b64encode(Path("artifact/worldgen/profile-jfr.txt").read_bytes()).decode()
+          for index, offset in enumerate(range(0, len(payload), 3000)):
+              print(f"::notice::WORLDGEN_JFR_B64_{index}:{payload[offset:offset + 3000]}")
+          PY
+          fi
+          python3 - <<'PY'
+          from pathlib import Path
+          import base64
+          profile = Path("artifact/worldgen/profile-report.txt")
+          if profile.is_file():
+              payload = profile.read_bytes()
+              print("::notice::WORLDGEN_PROFILE_B64:" + base64.b64encode(payload).decode())
+          PY
+          if [ "$status" -ne 0 ]; then
+            printf '::error::Worldgen profile Gradle exit status: %s\\n' "$status"
+            exit "$status"
+          fi
+          python3 - <<'PY'
+          from pathlib import Path
+          import base64
+          import re
+          import sys
+
+          run_dir = Path("build/run/worldgen-probe-profile")
+          probe = run_dir / "worldgen-probe-report.txt"
+          profile = run_dir / "worldgen-profile-report.txt"
+          errors = []
+          if not probe.is_file():
+              errors.append("missing worldgen probe report")
+          elif "status=PASS" not in probe.read_text():
+              errors.append("worldgen probe did not pass")
+          if not profile.is_file():
+              errors.append("missing worldgen profile report")
+          else:
+              text = profile.read_text()
+              if "status=RECORDED" not in text:
+                  errors.append("worldgen profile was not recorded")
+              for phase in ("INTERPOLATED_STATE", "MATERIAL_RULE_CALCULATE", "WORLDGEN_WRITE"):
+                  if not re.search(r"(?m)^phase\." + phase + r"\.calls=[1-9]", text):
+                      errors.append("missing calls for " + phase)
+          jfr_report = run_dir / "worldgen-jfr-report.txt"
+          if not jfr_report.is_file():
+              errors.append("missing JFR worldgen report")
+          else:
+              text = jfr_report.read_text()
+              if "status=RECORDED" not in text:
+                  errors.append("JFR worldgen report was not recorded")
+              for key in ("samples_total", "samples_with_worldgen_stack", "density_function_samples"):
+                  match = re.search(r"(?m)^" + key + r"=(\d+)$", text)
+                  if match is None or int(match.group(1)) <= 0:
+                      errors.append("missing JFR samples for " + key)
+          if errors:
+              for error in errors:
+                  print("::error::" + error)
+              payload = Path("/tmp/hyperion-worldgen-profile.log").read_bytes()[-2200:]
+              print("::notice::WORLDGEN_PROFILE_LOG_B64:" + base64.b64encode(payload).decode())
+              sys.exit(1)
+          PY
+          if [ "$jfr_status" -ne 0 ]; then
+            exit "$jfr_status"
+          fi
+
+      - name: Upload worldgen validation evidence
+        if: always()
+        run: |
+          tar -cf artifact/worldgen-validation.tar -C artifact worldgen
+          find artifact/worldgen -maxdepth 1 -type f -printf '%f %s bytes\n'
+
+      - name: Publish worldgen validation artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: hyperion-worldgen-validation
+          path: artifact/worldgen-validation.tar
+          if-no-files-found: error

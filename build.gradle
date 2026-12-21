@@ -94,6 +94,22 @@ def runtimeSmokeSourceSet = sourceSets.create("runtimeSmoke") {
     runtimeClasspath += sourceSets.main.runtimeClasspath + sourceSets.main.output
 }
 
+// Dedicated-server worldgen validation is also test-only. Each arm gets a
+// separate run directory so same-seed reports can be compared directly.
+def worldgenProbeSourceSet = sourceSets.create("worldgenProbe") {
+    compileClasspath += sourceSets.main.compileClasspath + sourceSets.main.output
+    runtimeClasspath += sourceSets.main.runtimeClasspath + sourceSets.main.output
+}
+// Optional fine-grained profiling is a separate test-only mod and source set.
+def worldgenProfileSourceSet = sourceSets.create("worldgenProfile") {
+    compileClasspath += sourceSets.main.compileClasspath + sourceSets.main.output
+    runtimeClasspath += sourceSets.main.runtimeClasspath + sourceSets.main.output
+}
+// A resource-only dummy mod activates Hyperion's existing Noisium compatibility
+// path for the baseline arm. It contains no worldgen code and is never packaged.
+def worldgenProbeBaselineSourceSet = sourceSets.create("worldgenProbeBaseline")
+def worldgenProbeArm = project.findProperty("worldgenProbeArm") ?: "optimized"
+
 loom {
     runs {
         named("client") {
@@ -102,7 +118,9 @@ loom {
             }
         }
         named("server") {
-            runDir("build/run/dedicated-server")
+            runDir(project.hasProperty("worldgenProbe")
+                    ? "build/run/worldgen-probe-${worldgenProbeArm}"
+                    : "build/run/dedicated-server")
         }
     }
 }
@@ -121,15 +139,52 @@ tasks.matching { it.name == "runClient" }.configureEach {
 // The dedicated-server smoke run deliberately excludes the client-only
 // Sodium artifact so the optional-dependency path is exercised for real.
 tasks.matching { it.name == "runServer" }.configureEach {
-    if (project.hasProperty("runtimeSmoke")) {
+    if (project.hasProperty("runtimeSmoke") || project.hasProperty("worldgenProbe")) {
         args "nogui"
-        jvmArgs "-Dhyperion.runtime.smoke=true"
         classpath = classpath.filter { file ->
             !file.name.toLowerCase().contains("sodium")
         }
     }
+    if (project.hasProperty("runtimeSmoke")) {
+        jvmArgs "-Dhyperion.runtime.smoke=true"
+    }
     if (project.hasProperty("worldgenNoNoiseGridApproximation")) {
         jvmArgs "-Dhyperion.worldgen.disableNoiseGridApproximation=true"
+    }
+    if (project.hasProperty("worldgenProbe")) {
+        dependsOn worldgenProbeSourceSet.classesTaskName
+        classpath worldgenProbeSourceSet.output
+        jvmArgs "-Dhyperion.worldgen.probe=true",
+                "-Dhyperion.worldgen.probe.arm=${worldgenProbeArm}"
+        if (project.hasProperty("worldgenProbeSeed")) {
+            jvmArgs "-Dhyperion.worldgen.probe.seed=${worldgenProbeSeed}"
+        }
+        if (project.hasProperty("worldgenProbeNoMaterial")) {
+            jvmArgs "-Dhyperion.worldgen.probe.disableMaterialFastPath=true"
+        }
+        if (project.hasProperty("worldgenProbeNoInterpolation")) {
+            jvmArgs "-Dhyperion.worldgen.probe.disableInterpolationFastPath=true"
+        }
+        if (project.hasProperty("worldgenProbeApproximateNoiseGrid")) {
+            jvmArgs "-Dhyperion.worldgen.approximateNoiseGrid=true"
+        }
+        if (project.hasProperty("worldgenProbeNoNoiseGridApproximation")) {
+            jvmArgs "-Dhyperion.worldgen.probe.disableNoiseGridApproximation=true"
+        }
+        if (project.hasProperty("worldgenProbeBaseline")) {
+            dependsOn worldgenProbeBaselineSourceSet.classesTaskName
+            classpath worldgenProbeBaselineSourceSet.output
+        }
+        if (project.hasProperty("worldgenProfile")) {
+            dependsOn worldgenProfileSourceSet.classesTaskName
+            classpath worldgenProfileSourceSet.output
+            jvmArgs "-Dhyperion.worldgen.profile=true"
+            if (project.hasProperty("worldgenProfileJfr")) {
+                // Test-only CPU sampling with full stacks; production runs never enable JFR.
+                def jfrFile = file("build/run/worldgen-probe-profile/worldgen.jfr")
+                jvmArgs "-XX:StartFlightRecording=filename=${jfrFile.absolutePath},settings=profile,dumponexit=true"
+            }
+        }
     }
 }
 
