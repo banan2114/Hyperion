@@ -6,7 +6,9 @@
   "server": [
     "WorldgenProfileServerMixin",
     "WorldgenProfileNoiseMixin",
-    "WorldgenProfileMaterialMixin"
+    "WorldgenProfileMaterialMixin",
+    "WorldgenProfileMaterialCalculatorMixin",
+    "WorldgenProfileWriterMixin"
   ],
   "injectors": {
     "defaultRequire": 1

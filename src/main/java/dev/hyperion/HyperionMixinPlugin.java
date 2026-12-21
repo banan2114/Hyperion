@@ -57,6 +57,14 @@ public class HyperionMixinPlugin implements IMixinConfigPlugin {
             return !FabricLoader.getInstance().isModLoaded("fastquit");
         }
         if (mixinClassName.startsWith("dev.hyperion.worldgen.mixin.")) {
+            // Probe-only switch for isolated material fast-path A/B; never set in production.
+            if (mixinClassName.endsWith("MaterialRuleListMixin")
+                    && Boolean.getBoolean("hyperion.worldgen.probe")
+                    && Boolean.getBoolean("hyperion.worldgen.probe.disableMaterialFastPath")) {
+                org.slf4j.LoggerFactory.getLogger(HyperionMixinPlugin.class)
+                        .info("HYPERION_WORLDGEN_MATERIAL_FAST_PATH_DISABLED");
+                return false;
+            }
             if (mixinClassName.endsWith("NoiseSettingsApproximationMixin")) {
                 boolean probe = Boolean.getBoolean("hyperion.worldgen.probe");
                 boolean disabled = Boolean.getBoolean("hyperion.worldgen.disableNoiseGridApproximation")
@@ -79,9 +87,21 @@ public class HyperionMixinPlugin implements IMixinConfigPlugin {
             if (FabricLoader.getInstance().isModLoaded("noisium")) {
                 return false;
             }
+            if (mixinClassName.endsWith("NoiseChunkInterpolationMixin")) {
+                boolean probe = Boolean.getBoolean("hyperion.worldgen.probe");
+                if (probe && Boolean.getBoolean("hyperion.worldgen.probe.disableInterpolationFastPath")) {
+                    org.slf4j.LoggerFactory.getLogger(HyperionMixinPlugin.class)
+                            .info("HYPERION_WORLDGEN_INTERPOLATION_FAST_PATH_DISABLED");
+                    return false;
+                }
+                if (probe) {
+                    org.slf4j.LoggerFactory.getLogger(HyperionMixinPlugin.class)
+                            .info("HYPERION_WORLDGEN_INTERPOLATION_FAST_PATH_ENABLED");
+                }
+            }
             // Lithium is part of this mod, not an optional external mod. Use
-            // the counter-recalculating variant deterministically; the original
-            // Noisium variant would bypass Lithium's block-tracking hooks.
+            // the variant which preserves both vanilla counters and Lithium's
+            // block-tracking hooks deterministically.
             if (mixinClassName.contains("Lithium")) {
                 return true;
             }
