@@ -76,3 +76,12 @@ These measurements must be validated on the user's NVIDIA hardware and driver.
 CI, Xvfb, and Mesa software OpenGL runs are not substitutes for that hardware
 validation. Keep the generated CSV and comparison report with any claimed FPS
 result.
+
+## FSR 1.0 render-scale A/B
+
+For the opt-in prototype in `docs/UPSCALING.md`, first run native resolution
+with FSR1 disabled (or at 100%), then run FSR1 enabled at the chosen reduced
+scale. Keep the world and all other graphics settings identical. Record native
+and reduced resolutions, GPU/driver, and raw whole-frame intervals. Do not infer
+FPS from the FSR shader alone or from worldgen/core timings; the upscaler needs
+its own hardware A/B run.

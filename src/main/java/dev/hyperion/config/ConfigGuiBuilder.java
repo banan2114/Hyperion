@@ -174,6 +174,28 @@ public class ConfigGuiBuilder {
                 .build());
         groups.add(OptionGroup.createBuilder()
                 .add(OptionImpl.createBuilder(boolean.class, store)
+                        .setName(Component.translatable("hyperion.options.fsr1_enabled.name"))
+                        .setTooltip(Component.translatable("hyperion.options.fsr1_enabled.tooltip"))
+                        .setControl(TickBoxControl::new)
+                        .setImpact(OptionImpact.HIGH)
+                        .setEnabled(() -> Hyperion.IS_ENABLED)
+                        .setBinding((opts, value) -> opts.fsr1_enabled = value, opts -> opts.fsr1_enabled)
+                        .setFlags()
+                        .build()
+                ).add(OptionImpl.createBuilder(int.class, store)
+                        .setName(Component.translatable("hyperion.options.fsr1_render_scale.name"))
+                        .setTooltip(Component.translatable("hyperion.options.fsr1_render_scale.tooltip"))
+                        .setControl(option -> new SliderControl(option, 50, 100, 5,
+                                value -> Component.literal(value + "%")))
+                        .setImpact(OptionImpact.HIGH)
+                        .setEnabled(() -> Hyperion.IS_ENABLED && Hyperion.config.fsr1_enabled)
+                        .setBinding((opts, value) -> opts.fsr1_render_scale_percent = value,
+                                opts -> opts.fsr1_render_scale_percent)
+                        .setFlags()
+                        .build()
+                ).build());
+        groups.add(OptionGroup.createBuilder()
+                .add(OptionImpl.createBuilder(boolean.class, store)
                         .setName(Component.literal("Frame Boost (все оптимизации)"))
                         .setTooltip(Component.literal("Бюджет частиц, отсечение дальних сущностей и блок-сущностей, троттлинг анимаций, отключение теней. Работает на любом GPU."))
                         .setControl(TickBoxControl::new)

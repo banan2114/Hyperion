@@ -32,5 +32,9 @@
   "hyperion.options.async_bfs.name" : "Enable async bfs",
   "hyperion.options.async_bfs.tooltip" : "Enables asynchronous bfs chunk section loading, greatly reduces the frame time when moving, more noticeable with higher render distances",
   "hyperion.options.render_fog.name": "Render Fog",
-  "hyperion.options.render_fog.tooltip": "Should fog be rendered"
+  "hyperion.options.render_fog.tooltip": "Should fog be rendered",
+  "hyperion.options.fsr1_enabled.name": "FSR 1.0 upscaling (prototype)",
+  "hyperion.options.fsr1_enabled.tooltip": "Opt-in spatial EASU upscaling with a reduced internal world resolution. HUD stays native. This is not temporal upscaling or frame generation; Iris and post-processing paths currently fall back to native rendering.",
+  "hyperion.options.fsr1_render_scale.name": "FSR 1.0 internal render scale",
+  "hyperion.options.fsr1_render_scale.tooltip": "Percentage of the window resolution used for the world render target. 100% bypasses upscaling."
 }

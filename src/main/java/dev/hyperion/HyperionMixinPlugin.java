@@ -23,6 +23,7 @@ public class HyperionMixinPlugin implements IMixinConfigPlugin {
 
     private static final String FAST_MAP_MIXIN = "dev.hyperion.mem.mixin.fastmap.FastMapStateHolderMixin";
     private static final String LEVEL_STORAGE_ACCESS_MIXIN = "dev.hyperion.exit.mixin.LevelStorageAccessMixin";
+    private static boolean irisFastUiWarningLogged;
 
     @Override
     public void onLoad(String mixinPackage) {
@@ -56,12 +57,51 @@ public class HyperionMixinPlugin implements IMixinConfigPlugin {
             return !FabricLoader.getInstance().isModLoaded("fastquit");
         }
         if (mixinClassName.startsWith("dev.hyperion.worldgen.mixin.")) {
+            // Probe-only switch for isolated material fast-path A/B; never set in production.
+            if (mixinClassName.endsWith("MaterialRuleListMixin")
+                    && Boolean.getBoolean("hyperion.worldgen.probe")
+                    && Boolean.getBoolean("hyperion.worldgen.probe.disableMaterialFastPath")) {
+                org.slf4j.LoggerFactory.getLogger(HyperionMixinPlugin.class)
+                        .info("HYPERION_WORLDGEN_MATERIAL_FAST_PATH_DISABLED");
+                return false;
+            }
+            if (mixinClassName.endsWith("NoiseSettingsApproximationMixin")) {
+                boolean probe = Boolean.getBoolean("hyperion.worldgen.probe");
+                boolean disabled = Boolean.getBoolean("hyperion.worldgen.disableNoiseGridApproximation")
+                        || (probe && Boolean.getBoolean("hyperion.worldgen.probe.disableNoiseGridApproximation"));
+                // Probe arms remain isolated: only the explicit approximation arm opts in.
+                // Normal server/client runs use the approximation unless explicitly disabled.
+                boolean enabled = !disabled && (!probe || Boolean.getBoolean("hyperion.worldgen.approximateNoiseGrid"));
+                if (!enabled) {
+                    if (probe) {
+                        org.slf4j.LoggerFactory.getLogger(HyperionMixinPlugin.class)
+                                .info("HYPERION_WORLDGEN_NOISE_GRID_APPROXIMATION_DISABLED");
+                    }
+                    return false;
+                }
+                if (probe) {
+                    org.slf4j.LoggerFactory.getLogger(HyperionMixinPlugin.class)
+                            .info("HYPERION_WORLDGEN_NOISE_GRID_APPROXIMATION_ENABLED");
+                }
+            }
             if (FabricLoader.getInstance().isModLoaded("noisium")) {
                 return false;
             }
+            if (mixinClassName.endsWith("NoiseChunkInterpolationMixin")) {
+                boolean probe = Boolean.getBoolean("hyperion.worldgen.probe");
+                if (probe && Boolean.getBoolean("hyperion.worldgen.probe.disableInterpolationFastPath")) {
+                    org.slf4j.LoggerFactory.getLogger(HyperionMixinPlugin.class)
+                            .info("HYPERION_WORLDGEN_INTERPOLATION_FAST_PATH_DISABLED");
+                    return false;
+                }
+                if (probe) {
+                    org.slf4j.LoggerFactory.getLogger(HyperionMixinPlugin.class)
+                            .info("HYPERION_WORLDGEN_INTERPOLATION_FAST_PATH_ENABLED");
+                }
+            }
             // Lithium is part of this mod, not an optional external mod. Use
-            // the counter-recalculating variant deterministically; the original
-            // Noisium variant would bypass Lithium's block-tracking hooks.
+            // the variant which preserves both vanilla counters and Lithium's
+            // block-tracking hooks deterministically.
             if (mixinClassName.contains("Lithium")) {
                 return true;
             }
@@ -74,15 +114,21 @@ public class HyperionMixinPlugin implements IMixinConfigPlugin {
             return !FabricLoader.getInstance().isModLoaded("ksyxis");
         }
         if (mixinClassName.startsWith("dev.hyperion.ui.")) {
-            if (!FabricLoader.getInstance().isModLoaded("sodium")) {
-                return false;
-            }
-            // Порт ImmediatelyFast: отключаем при установленном оригинале
-            if (FabricLoader.getInstance().isModLoaded("immediatelyfast")) {
-                return false;
-            }
+            final var loader = FabricLoader.getInstance();
+            final boolean sodiumLoaded = loader.isModLoaded("sodium");
+            final boolean irisLoaded = loader.isModLoaded("iris");
+            final boolean immediatelyFastLoaded = loader.isModLoaded("immediatelyfast");
             final var config = Hyperion.config;
-            if (config == null || !config.fast_ui) {
+            final boolean fastUiEnabled = config != null && config.fast_ui;
+            if (!dev.hyperion.ui.FastUiCompatibility.shouldApply(
+                    sodiumLoaded, irisLoaded, immediatelyFastLoaded, fastUiEnabled)) {
+                if (sodiumLoaded && irisLoaded && !immediatelyFastLoaded && fastUiEnabled
+                        && !irisFastUiWarningLogged) {
+                    Hyperion.LOGGER.warn("Iris detected: disabling Hyperion FastUI to avoid known Iris compatibility failures "
+                            + "(ShadowRenderer mixin injection and ImmediateState field type). "
+                            + "Sodium+Iris rendering remains enabled; FastUI can be re-enabled by removing Iris.");
+                    irisFastUiWarningLogged = true;
+                }
                 return false;
             }
             if (mixinClassName.contains(".hud.") && !config.fast_ui_hud_batching) {

@@ -51,21 +51,40 @@ public class Shader extends GlObject {
             int program = GL20C.glCreateProgram();
             int[] shaders = new int[sources.size()];
             int shaderIndex = 0;
-            for (var entry : sources.entrySet()) {
-                shaders[shaderIndex++] = createShader(entry.getKey(), entry.getValue());
-            }
+            try {
+                for (var entry : sources.entrySet()) {
+                    shaders[shaderIndex++] = createShader(entry.getKey(), entry.getValue());
+                }
 
-            for (int i : shaders) {
-                GL20C.glAttachShader(program, i);
+                for (int i : shaders) {
+                    GL20C.glAttachShader(program, i);
+                }
+                GL20C.glLinkProgram(program);
+                for (int i = 0; i < shaders.length; i++) {
+                    GL20C.glDetachShader(program, shaders[i]);
+                    GL20C.glDeleteShader(shaders[i]);
+                    shaders[i] = 0;
+                }
+                printProgramLinkLog(program);
+                verifyProgramLinked(program);
+                return new Shader(program);
+            } catch (RuntimeException | Error e) {
+                for (int shader : shaders) {
+                    if (shader != 0) {
+                        try {
+                            GL20C.glDeleteShader(shader);
+                        } catch (RuntimeException | Error cleanupError) {
+                            e.addSuppressed(cleanupError);
+                        }
+                    }
+                }
+                try {
+                    GL20C.glDeleteProgram(program);
+                } catch (RuntimeException | Error cleanupError) {
+                    e.addSuppressed(cleanupError);
+                }
+                throw e;
             }
-            GL20C.glLinkProgram(program);
-            for (int i : shaders) {
-                GL20C.glDetachShader(program, i);
-                GL20C.glDeleteShader(i);
-            }
-            printProgramLinkLog(program);
-            verifyProgramLinked(program);
-            return new Shader(program);
         }
 
 

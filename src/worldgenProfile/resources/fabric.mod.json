@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "hyperion-worldgen-profile",
+  "version": "1.0.0",
+  "name": "Hyperion dedicated-server worldgen profiler (test only)",
+  "description": "Optional inclusive hot-path timings for worldgen validation. Never packaged in the production mod.",
+  "license": "LGPL-3.0",
+  "environment": "server",
+  "mixins": [
+    "hyperion-worldgen-profile.mixins.json"
+  ],
+  "depends": {
+    "fabricloader": ">=0.15.1",
+    "minecraft": ["1.21", "1.21.1"],
+    "hyperion": "*"
+  }
+}

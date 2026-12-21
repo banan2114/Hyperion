@@ -1,6 +1,7 @@
 package dev.hyperion.worldgen.mixin;
 
-import dev.hyperion.worldgen.BlockCounterUtils;
+import com.google.common.collect.Sets;
+import dev.hyperion.worldgen.WorldgenBlockStateWriter;
 import net.minecraft.world.level.StructureManager;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.ChunkAccess;
@@ -14,6 +15,8 @@ import org.spongepowered.asm.mixin.Overwrite;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Redirect;
+
+import java.util.Set;
 
 @Mixin(NoiseBasedChunkGenerator.class)
 public abstract class NoiseBasedChunkGeneratorMixin {
@@ -31,59 +34,30 @@ public abstract class NoiseBasedChunkGeneratorMixin {
             )
     )
     private BlockState hyperion$directPaletteWrite(LevelChunkSection section, int x, int y, int z, BlockState state, boolean useLocked) {
-        // Запись напрямую в палитру (без детектора потоков) + те же
-        // счётчики, что обновляла бы ванильная setBlockState (см. Noisium)
-        BlockState old = section.getStates().getAndSetUnchecked(x, y, z, state);
-        if (old == state) {
-            return old;
-        }
-
-        boolean oldNonEmpty = !old.isAir();
-        boolean newNonEmpty = !state.isAir();
-        boolean oldTicking = oldNonEmpty && old.isRandomlyTicking();
-        boolean newTicking = newNonEmpty && state.isRandomlyTicking();
-        boolean oldFluid = !old.getFluidState().isEmpty();
-        boolean newFluid = !state.getFluidState().isEmpty();
-        if (oldNonEmpty == newNonEmpty && oldTicking == newTicking && oldFluid == newFluid) {
-            return old;
-        }
-
-        LevelChunkSectionCountsAccessor counts = (LevelChunkSectionCountsAccessor) section;
-        int nonEmpty = counts.hyperion$getNonEmptyBlockCount();
-        int ticking = counts.hyperion$getTickingBlockCount();
-        int fluid = counts.hyperion$getTickingFluidCount();
-        int newNonEmptyCount = BlockCounterUtils.update(nonEmpty, oldNonEmpty, newNonEmpty);
-        int newTickingCount = BlockCounterUtils.update(ticking, oldTicking, newTicking);
-        int newFluidCount = BlockCounterUtils.update(fluid, oldFluid, newFluid);
-        if (newNonEmptyCount != nonEmpty) {
-            counts.hyperion$setNonEmptyBlockCount((short) newNonEmptyCount);
-        }
-        if (newTickingCount != ticking) {
-            counts.hyperion$setTickingBlockCount((short) newTickingCount);
-        }
-        if (newFluidCount != fluid) {
-            counts.hyperion$setTickingFluidCount((short) newFluidCount);
-        }
-
-        return old;
+        // The recovered 1.21.1 doFill bytecode passes false at its only matching call.
+        return WorldgenBlockStateWriter.setBlockStateUnchecked(section, x, y, z, state);
     }
 
+    // Intermediary name for Mojang's lambda$fillFromNoise$11 in 1.21.1.
+    // Fabric's runtime namespace requires this name when no refMap is loaded.
     @Overwrite
     private ChunkAccess method_38332(ChunkAccess chunk, int heightFloorDiv, NoiseSettings settings, int minY,
                                      Blender blender, StructureManager structureManager, RandomState randomState, int minYFloorDiv) {
         int startingChunkSectionIndex = chunk.getSectionIndex(heightFloorDiv * settings.getCellHeight() - 1 + minY);
         int minimumChunkSectionIndex = chunk.getSectionIndex(minY);
-        LevelChunkSection[] sections = chunk.getSections();
+        Set<LevelChunkSection> sections = Sets.newHashSet();
         for (int i = startingChunkSectionIndex; i >= minimumChunkSectionIndex; --i) {
-            sections[i].acquire();
+            LevelChunkSection section = chunk.getSection(i);
+            section.acquire();
+            sections.add(section);
         }
 
         ChunkAccess chunkWithNoise;
         try {
             chunkWithNoise = this.doFill(blender, structureManager, randomState, chunk, minYFloorDiv, heightFloorDiv);
         } finally {
-            for (int i = startingChunkSectionIndex; i >= minimumChunkSectionIndex; --i) {
-                sections[i].release();
+            for (LevelChunkSection section : sections) {
+                section.release();
             }
         }
         return chunkWithNoise;
