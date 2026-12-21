@@ -200,8 +200,8 @@ public final class Fsr2Pass implements AutoCloseable {
         if (buffer == 0) {
             throw new IllegalStateException("FSR2 uniform buffer creation returned object 0");
         }
-        GL15C.glBindBuffer(GL15C.GL_UNIFORM_BUFFER, buffer);
-        GL15C.glBufferData(GL15C.GL_UNIFORM_BUFFER, size, GL15C.GL_DYNAMIC_DRAW);
+        GL15C.glBindBuffer(GL30C.GL_UNIFORM_BUFFER, buffer);
+        GL15C.glBufferData(GL30C.GL_UNIFORM_BUFFER, size, GL15C.GL_DYNAMIC_DRAW);
         return buffer;
     }
 
@@ -214,7 +214,7 @@ public final class Fsr2Pass implements AutoCloseable {
         reconstructedPrevDepth = createTexture(FMT_R32UI, width, height, 1);
         // Upstream steady state: the lock pass rewrites this to 0x3f800000
         // (float 1.0 bits) every frame; pre-fill so frame zero matches.
-        clearTexture(reconstructedPrevDepth, GL11.GL_RED_INTEGER, GL11.GL_UNSIGNED_INT,
+        clearTexture(reconstructedPrevDepth, GL30C.GL_RED_INTEGER, GL11.GL_UNSIGNED_INT,
                 IntBuffer.wrap(new int[] {0x3f800000}));
         dilatedMotionVectors1 = createTexture(FMT_RG16F, width, height, 1);
         dilatedMotionVectors2 = createTexture(FMT_RG16F, width, height, 1);
@@ -276,7 +276,7 @@ public final class Fsr2Pass implements AutoCloseable {
     private static void uploadFloats(int texture, int width, int height, float[] data) {
         GL11.glBindTexture(GL11.GL_TEXTURE_2D, texture);
         GL11.glTexSubImage2D(GL11.GL_TEXTURE_2D, 0, 0, 0, width, height,
-                GL11.GL_RG, GL11.GL_FLOAT, FloatBuffer.wrap(data));
+                GL30C.GL_RG, GL11.GL_FLOAT, FloatBuffer.wrap(data));
     }
 
     private static void clearTexture(int texture, int format, int type, java.nio.Buffer data) {
@@ -372,17 +372,17 @@ public final class Fsr2Pass implements AutoCloseable {
 
         // Upstream clear jobs (first execution / accumulation reset).
         if (firstExecution) {
-            clearFloatTexture(lockStatus1, GL11.GL_RG, 0.0f, 0.0f, 0.0f, 0.0f);
-            clearFloatTexture(lockStatus2, GL11.GL_RG, 0.0f, 0.0f, 0.0f, 0.0f);
+            clearFloatTexture(lockStatus1, GL30C.GL_RG, 0.0f, 0.0f, 0.0f, 0.0f);
+            clearFloatTexture(lockStatus2, GL30C.GL_RG, 0.0f, 0.0f, 0.0f, 0.0f);
             clearFloatTexture(preparedInputColor, GL11.GL_RGBA, 0.0f, 0.0f, 0.0f, 0.0f);
         }
         if (resetAccumulation) {
-            clearFloatTexture(lockSrv, GL11.GL_RG, 0.0f, 0.0f, 0.0f, 0.0f);
+            clearFloatTexture(lockSrv, GL30C.GL_RG, 0.0f, 0.0f, 0.0f, 0.0f);
             clearFloatTexture(upscaledSrv, GL11.GL_RGBA, 0.0f, 0.0f, 0.0f, 0.0f);
             clearFloatTexture(sceneLuminance, GL11.GL_RED, 0.0f);
-            clearFloatTexture(autoExposure, GL11.GL_RG, -1.0f, 1.0e8f, 0.0f, 0.0f);
+            clearFloatTexture(autoExposure, GL30C.GL_RG, -1.0f, 1.0e8f, 0.0f, 0.0f);
         }
-        clearTexture(spdAtomic, GL11.GL_RED_INTEGER, GL11.GL_UNSIGNED_INT,
+        clearTexture(spdAtomic, GL30C.GL_RED_INTEGER, GL11.GL_UNSIGNED_INT,
                 IntBuffer.wrap(new int[] {0}));
 
         updateFsr2Constants(renderWidth, renderHeight, displayWidth, displayHeight,
@@ -521,7 +521,7 @@ public final class Fsr2Pass implements AutoCloseable {
     }
 
     private static void bindUniform(int binding, int buffer) {
-        GL30C.glBindBufferBase(GL15C.GL_UNIFORM_BUFFER, binding, buffer);
+        GL30C.glBindBufferBase(GL30C.GL_UNIFORM_BUFFER, binding, buffer);
     }
 
     private static void dispatch(Shader program, int groupsX, int groupsY) {
@@ -665,9 +665,9 @@ public final class Fsr2Pass implements AutoCloseable {
     }
 
     private static void uploadUniform(int bufferObject, ByteBuffer data) {
-        GL15C.glBindBuffer(GL15C.GL_UNIFORM_BUFFER, bufferObject);
+        GL15C.glBindBuffer(GL30C.GL_UNIFORM_BUFFER, bufferObject);
         data.rewind();
-        GL15C.glBufferSubData(GL15C.GL_UNIFORM_BUFFER, 0, data);
+        GL15C.glBufferSubData(GL30C.GL_UNIFORM_BUFFER, 0, data);
     }
 
     private static ByteBuffer directByteBuffer(int capacity) {
@@ -879,10 +879,10 @@ public final class Fsr2Pass implements AutoCloseable {
                     GL42C.glBindImageTexture(i, 0, 0, false, 0,
                             GL42C.GL_READ_WRITE, 0);
                 }
-                GL30C.glBindBufferBase(GL15C.GL_UNIFORM_BUFFER, i, uboBindings[i]);
+                GL30C.glBindBufferBase(GL30C.GL_UNIFORM_BUFFER, i, uboBindings[i]);
             }
             GlStateManager._activeTexture(activeTexture);
-            GL15C.glBindBuffer(GL15C.GL_UNIFORM_BUFFER, uniformBuffer);
+            GL15C.glBindBuffer(GL30C.GL_UNIFORM_BUFFER, uniformBuffer);
             GlStateManager._glUseProgram(program);
             GL30C.glBindVertexArray(vertexArray);
             GlStateManager._viewport(viewport[0], viewport[1], viewport[2], viewport[3]);
