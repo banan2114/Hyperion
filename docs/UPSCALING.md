@@ -72,6 +72,15 @@ upscaler does engage and helps once the reduced resolution is low enough for
 the scene to be fragment-bound. Raw comparison (enabled arm includes FSR1 at 75%):
 `benchmark-20261221-231100-020-comparison.txt` from the paired run.
 
+Second hardware report (2026-12-21, same machine, manual FPS readings,
+1.6.5 versus 1.6.6): without FSR1 ~440 FPS on 1.6.5 and ~460 FPS on 1.6.6;
+FSR1 at 75% measured ~450 FPS (1.6.5, +2%) and ~475 FPS (1.6.6, +3%);
+FSR1 at 50% measured ~515 FPS (1.6.5, +17%) and ~570 FPS (1.6.6, +24%).
+The renderer path did not change between 1.6.5 and 1.6.6, so the +4.5%
+baseline shift is most likely scene variance between sessions; the
+within-version FSR1 gains are the trustworthy comparison. Pattern matches
+the first report: negligible gain at 75%, clear gain at 50%.
+
 ## Source and license
 
 The bundled `ffx_a.h` and `ffx_fsr1.h` files are from AMD's FidelityFX FSR 1.0
