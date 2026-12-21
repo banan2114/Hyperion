@@ -63,9 +63,9 @@ public abstract class MaterialRuleListMixin {
             return;
         }
 
-        int qx = context.x() >> 1;
-        int qy = context.y();
-        int qz = context.z() >> 1;
+        int qx = context.blockX() >> 1;
+        int qy = context.blockY();
+        int qz = context.blockZ() >> 1;
         int identity = System.identityHashCode(this.materialRuleList);
         int size = rules.size();
         MaterialCache cache = MATERIAL_CACHE.get();
