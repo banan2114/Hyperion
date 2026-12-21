@@ -57,6 +57,25 @@ public class HyperionMixinPlugin implements IMixinConfigPlugin {
             return !FabricLoader.getInstance().isModLoaded("fastquit");
         }
         if (mixinClassName.startsWith("dev.hyperion.worldgen.mixin.")) {
+            if (mixinClassName.endsWith("NoiseSettingsApproximationMixin")) {
+                boolean probe = Boolean.getBoolean("hyperion.worldgen.probe");
+                boolean disabled = Boolean.getBoolean("hyperion.worldgen.disableNoiseGridApproximation")
+                        || (probe && Boolean.getBoolean("hyperion.worldgen.probe.disableNoiseGridApproximation"));
+                // Probe arms remain isolated: only the explicit approximation arm opts in.
+                // Normal server/client runs use the approximation unless explicitly disabled.
+                boolean enabled = !disabled && (!probe || Boolean.getBoolean("hyperion.worldgen.approximateNoiseGrid"));
+                if (!enabled) {
+                    if (probe) {
+                        org.slf4j.LoggerFactory.getLogger(HyperionMixinPlugin.class)
+                                .info("HYPERION_WORLDGEN_NOISE_GRID_APPROXIMATION_DISABLED");
+                    }
+                    return false;
+                }
+                if (probe) {
+                    org.slf4j.LoggerFactory.getLogger(HyperionMixinPlugin.class)
+                            .info("HYPERION_WORLDGEN_NOISE_GRID_APPROXIMATION_ENABLED");
+                }
+            }
             if (FabricLoader.getInstance().isModLoaded("noisium")) {
                 return false;
             }

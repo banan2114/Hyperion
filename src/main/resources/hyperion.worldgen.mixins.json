@@ -6,6 +6,7 @@
   "mixins": [
     "LevelChunkSectionCountsAccessor",
     "LevelChunkSectionMixin",
+    "NoiseSettingsApproximationMixin",
     "NoiseBasedChunkGeneratorMixin",
     "LithiumNoiseBasedChunkGeneratorMixin"
   ],
