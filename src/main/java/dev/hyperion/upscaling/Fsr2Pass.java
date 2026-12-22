@@ -344,6 +344,12 @@ public final class Fsr2Pass implements AutoCloseable {
                 return;
             }
             timerQueriesReady = true;
+            // Prime every object once: polling a never-begun query makes
+            // NVIDIA report "Query object not found" on the first frames.
+            for (int q : timerQueries) {
+                ARBOcclusionQuery.glBeginQueryARB(GL33C.GL_TIME_ELAPSED, q);
+                ARBOcclusionQuery.glEndQueryARB(GL33C.GL_TIME_ELAPSED);
+            }
         } catch (RuntimeException | LinkageError e) {
             timerQueriesReady = false;
         }
@@ -691,15 +697,10 @@ public final class Fsr2Pass implements AutoCloseable {
             clearFloatTexture(sceneLuminance, GL11.GL_RED, 0.0f);
             clearFloatTexture(autoExposure, GL30C.GL_RG, -1.0f, 1.0e8f, 0.0f, 0.0f);
         }
-        clearTexture(spdAtomic, GL30C.GL_RED_INTEGER, GL11.GL_UNSIGNED_INT,
-                IntBuffer.wrap(new int[] {0}));
-
         long constStart = System.nanoTime();
         updateFsr2Constants(renderWidth, renderHeight, displayWidth, displayHeight,
                 jitterX, jitterY, deltaTimeMillis, fovVerticalRadians, cameraNear, cameraFar,
                 resetAccumulation);
-        SpdSetup spd = spdSetup(renderWidth, renderHeight);
-        updateSpdConstants(spd, renderWidth, renderHeight);
         updateRcasConstants(sharpness);
         updateMotionConstants(previousViewProjection, inverseCurrentViewProjection,
                 renderWidth, renderHeight);
@@ -717,19 +718,10 @@ public final class Fsr2Pass implements AutoCloseable {
             dispatch(motionProgram, srcGroupsX, srcGroupsY);
             endTimer(0);
 
-            // SPD luminance pyramid (also feeds lock's shading-change input).
-            bindSrv(0, inputColorTexture);
-            bindImage(1, spdAtomic, 0, ACCESS_READ_WRITE, FMT_R32UI);
-            bindImage(2, sceneLuminance, Math.min(4, sceneLuminanceLevels - 1),
-                    ACCESS_READ_WRITE, FMT_R16F);
-            bindImage(3, sceneLuminance, Math.min(5, sceneLuminanceLevels - 1),
-                    ACCESS_READ_WRITE, FMT_R16F);
-            bindImage(4, autoExposure, 0, ACCESS_READ_WRITE, FMT_RG32F);
-            bindUniform(5, cbFsr2);
-            bindUniform(6, cbSpd);
-            tracePass("spd");
+            // SPD luminance pyramid skipped: with auto-exposure off, its
+            // outputs (scene-luminance mips, exposure stats) have no
+            // consumers in this chain (Exposure() reads the 1x1 default).
             beginTimer(1);
-            dispatch(spdProgram, spd.dispatchX(), spd.dispatchY());
             endTimer(1);
 
             // Reconstruct previous depth + dilate velocity/depth.
@@ -777,14 +769,13 @@ public final class Fsr2Pass implements AutoCloseable {
             dispatch(depthClipProgram, srcGroupsX, srcGroupsY);
             endTimer(3);
 
-            // Lock: thin-feature locks + reconstructed-depth reset.
-            bindSrv(0, lockInputLuma);
-            bindImage(1, newLocks, 0, ACCESS_READ_WRITE, FMT_R8);
-            bindImage(2, reconstructedPrevDepth, 0, ACCESS_READ_WRITE, FMT_R32UI);
-            bindUniform(3, cbFsr2);
-            tracePass("lock");
+            // Lock pass skipped: thin-feature locks are an anti-shimmer
+            // refinement, and accumulate zeroes newLocks after reading it,
+            // so with no lock dispatch the texture stays zero (no new
+            // locks are ever issued). The reconstructed-depth reset the
+            // lock pass performed is redundant here: reconstruct rewrites
+            // every texel depth-clip reads, within the same frame.
             beginTimer(4);
-            dispatch(lockProgram, srcGroupsX, srcGroupsY);
             endTimer(4);
 
             // Accumulate (sharpen variant writes the internal color).

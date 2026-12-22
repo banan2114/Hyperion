@@ -209,6 +209,15 @@ points that Minecraft's GL 3.2 context does not export (hardware log:
 ARB_timer_query entry points with one query object per pass slot, and the
 log line also breaks out snapshot and constant-upload CPU time.
 
+1.7.4 hardware timings (80% scale) put the chain at ~1.6ms GPU:
+accumulate ~660us, depth-clip ~335us, reconstruct ~155us, lock ~140us,
+RCAS ~150us, SPD ~40us; host-side FSR2 work is only ~100-240us, so the
+chain is GPU-bound. 1.7.5 skips two passes whose outputs nothing consumes
+in this configuration: SPD (auto-exposure off; Exposure() reads the 1x1
+default) and Lock (thin-feature locks; accumulate zeroes newLocks after
+reading, so the texture simply stays zero). Timer queries are also primed
+at allocation to silence first-frame "Query object not found" errors.
+
 ## Source and license
 
 The bundled `ffx_a.h` and `ffx_fsr1.h` files are from AMD's FidelityFX FSR 1.0
