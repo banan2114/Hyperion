@@ -137,6 +137,10 @@ public final class Fsr2Pass implements AutoCloseable {
     private int cbFrameIndex;
     private float previousFramePreExposure;
     private float jitterPhaseCountState;
+    // Previous dispatch's jitter (pixels), for the motion-vector jitter
+    // cancellation term (prev - cur) / renderSize — upstream ffx_fsr2.cpp.
+    private float previousJitterX;
+    private float previousJitterY;
 
     private final ByteBuffer fsr2Constants = directByteBuffer(128);
     private final ByteBuffer spdConstants = directByteBuffer(32);
@@ -170,6 +174,8 @@ public final class Fsr2Pass implements AutoCloseable {
             firstFrameChecked = false;
             previousFramePreExposure = 0.0f;
             jitterPhaseCountState = 0.0f;
+            previousJitterX = 0.0f;
+            previousJitterY = 0.0f;
         } finally {
             snapshot.restore();
         }
@@ -775,7 +781,14 @@ public final class Fsr2Pass implements AutoCloseable {
         buffer.putFloat(1.0f / renderWidth).putFloat(1.0f / renderHeight);
         buffer.putFloat(renderWidth / (float) displayWidth);
         buffer.putFloat(renderHeight / (float) displayHeight);
-        buffer.putFloat(0.0f).putFloat(0.0f); // motion vector jitter cancellation (disabled)
+        // Motion-vector jitter cancellation (upstream ffx_fsr2.cpp):
+        // (prevJitter - curJitter) / mvTargetSize; mvTargetSize is the render
+        // size because motion vectors are low-resolution. The callbacks
+        // subtract this from the loaded (jittered-space) MV.
+        buffer.putFloat((previousJitterX - jitterX) / renderWidth);
+        buffer.putFloat((previousJitterY - jitterY) / renderHeight);
+        previousJitterX = jitterX;
+        previousJitterY = jitterY;
         buffer.putFloat(1.0f); // preExposure (LDR pipeline, no auto exposure)
         buffer.putFloat(previousFramePreExposure);
         previousFramePreExposure = 1.0f;

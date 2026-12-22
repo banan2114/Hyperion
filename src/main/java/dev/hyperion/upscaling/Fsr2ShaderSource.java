@@ -43,11 +43,13 @@ public final class Fsr2ShaderSource {
 
     public static String reconstruct() {
         return assemble("ffx_fsr2_reconstruct_previous_depth_pass.glsl",
-                Map.of("FFX_FSR2_OPTION_LOW_RESOLUTION_MOTION_VECTORS", "1"));
+                Map.of("FFX_FSR2_OPTION_LOW_RESOLUTION_MOTION_VECTORS", "1",
+                        "FFX_FSR2_OPTION_JITTERED_MOTION_VECTORS", "1"));
     }
 
     public static String depthClip() {
-        return assemble("ffx_fsr2_depth_clip_pass.glsl", Map.of());
+        return assemble("ffx_fsr2_depth_clip_pass.glsl",
+                Map.of("FFX_FSR2_OPTION_JITTERED_MOTION_VECTORS", "1"));
     }
 
     public static String lock() {
@@ -60,6 +62,7 @@ public final class Fsr2ShaderSource {
         // color that RCAS then converts into the final output.
         return assemble("ffx_fsr2_accumulate_pass.glsl",
                 Map.of("FFX_FSR2_OPTION_LOW_RESOLUTION_MOTION_VECTORS", "1",
+                        "FFX_FSR2_OPTION_JITTERED_MOTION_VECTORS", "1",
                         "FFX_FSR2_OPTION_APPLY_SHARPENING", "1"));
     }
 
@@ -90,8 +93,11 @@ public final class Fsr2ShaderSource {
      * view-projection and reprojected with the previous frame's
      * view-projection; the difference (in pixels) is the motion vector FSR2
      * expects. Both matrices are the actually rendered (jittered) ones, so the
-     * vectors describe true displacement between the jittered images, matching
-     * FSR2 with jitter cancellation disabled. Displacement is stored in
+     * vectors describe true displacement between the jittered images. FSR2
+     * expects unjittered-space vectors, so the passes are compiled with
+     * FFX_FSR2_OPTION_JITTERED_MOTION_VECTORS and the host packs the upstream
+     * cancellation term (prevJitter - curJitter) / renderSize, which the
+     * callbacks subtract from the loaded MV. Displacement is stored in
      * texel-index space (row 0 = GL texel row 0), which is the space the
      * FSR2 wrappers sample in; no component is negated.
      * Object motion (entities, the held item) is not represented, which is the

@@ -175,6 +175,18 @@ indexed queries (no active-texture switching during capture), and the
 per-frame jitter offset no longer allocates an array. The 1.6.21-1.6.25
 diagnostic/fix sequence above is released as 1.7.0.
 
+1.7.1 fixes a strong image shake seen on hardware: our motion vectors are
+generated from the jittered view-projection matrices, so they contain the
+previous-minus-current jitter offset on every pixel, but the upstream
+motion-vector jitter cancellation term was packed as zero with the shader
+option disabled, so history was sampled at a jitter-dithered offset each
+frame. The reconstruct/depth-clip/accumulate passes now compile with
+`FFX_FSR2_OPTION_JITTERED_MOTION_VECTORS=1` and the host packs
+`(previousJitter - currentJitter) / renderSize` per upstream ffx_fsr2.cpp
+(verified by CPU simulation: the MV error drops from up to ~0.5px to zero).
+FSR2 is still slower than native on the test hardware (427 vs ~622 fps);
+per-pass GPU profiling is next.
+
 ## Source and license
 
 The bundled `ffx_a.h` and `ffx_fsr1.h` files are from AMD's FidelityFX FSR 1.0
