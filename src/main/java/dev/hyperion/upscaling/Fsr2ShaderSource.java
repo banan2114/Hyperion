@@ -99,7 +99,7 @@ public final class Fsr2ShaderSource {
      */
     public static String motionReprojectionCompute() {
         return """
-                #version 450
+                #version 430
                 layout(local_size_x = 8, local_size_y = 8) in;
                 layout(binding = 0) uniform sampler2D depthSource;
                 layout(rg32f, binding = 1) uniform writeonly image2D motionOut;
@@ -144,6 +144,13 @@ public final class Fsr2ShaderSource {
     private static final Pattern LEFTOVER_INCLUDE = Pattern.compile("(?m)^\\s*#\\s*include\\b");
 
     private static String postprocess(String text) {
+        // Minecraft runs a 3.2 core context; upstream declares GLSL 450,
+        // which desktop drivers accept only through leniency paths (the
+        // 1.6.13-1.6.15 native crashes and the later heap corruption all
+        // sit on this path). Everything FSR2 uses - compute dispatch,
+        // image load/store/atomics, bitfield ops - is core in GLSL 430,
+        // so assemble at 430 instead.
+        text = VERSION_450.matcher(text).replaceFirst("#version 430");
         // The upstream resource table stores dilated depth as R32F and the
         // prepared input color as RGBA16F, while the GLSL image declarations
         // say r16f/rgba16. Desktop GL requires the layout qualifier to match
@@ -250,6 +257,9 @@ public final class Fsr2ShaderSource {
 
     private static final Pattern SET_QUALIFIER =
             Pattern.compile("layout\\s*\\(([^()]*?)set\\s*=\\s*\\d+\\s*,\\s*");
+
+    private static final Pattern VERSION_450 =
+            Pattern.compile("(?m)^#version 450\\b");
 
     private static final Pattern UPSCALED_OUTPUT_DECLARATION =
             Pattern.compile("(FSR2_BIND_UAV_UPSCALED_OUTPUT)\\s*\\)(\\s*writeonly)");

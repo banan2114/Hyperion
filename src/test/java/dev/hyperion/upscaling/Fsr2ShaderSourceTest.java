@@ -36,7 +36,7 @@ class Fsr2ShaderSourceTest {
     void assembledPassesAvoidRejectedConstructs() {
         for (Supplier<String> pass : PASSES) {
             String source = pass.get();
-            assertTrue(source.contains("#version 450"), "missing #version 450");
+            assertTrue(source.contains("#version 430"), "missing #version 430");
             assertFalse(source.contains("#include"), "unresolved include remains");
             assertFalse(source.contains("GL_EXT_samplerless_texture_functions"),
                     "NVIDIA rejects enabling GL_EXT_samplerless_texture_functions");

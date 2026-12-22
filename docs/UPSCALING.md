@@ -149,7 +149,17 @@ with `SPD_NO_WAVE_OPERATIONS` (shared-memory reduction, no subgroup
 extension anywhere in the assembled shaders), fetches shader/program info
 logs into slack-padded buffers instead of exact-size allocations, adds
 slack to the snapshot query buffers, and removes the 1.6.21 diagnostic
-staging.
+staging. The 1.6.22 hardware run still died about a second after the first
+frame with the same Service Thread fatal (this time as an access violation
+while walking the table), so the subgroup shuffles were not the corruptor.
+Offline follow-up ruled out a JDK resize race (3.2M parallel interns plus
+160K parallel class definitions on the exact Temurin 21.0.13.1 build
+survive cleanly) and a full re-audit found no host-side overflow in the
+mod's native writes. 1.6.23 therefore also assembles every pass at GLSL
+430 instead of upstream's 450, removing the remaining off-spec shader
+compile path under Minecraft's OpenGL 3.2 context (compute dispatch,
+image load/store/atomics and bitfield operations are all core in 430; all
+six passes revalidated with glslang).
 
 ## Source and license
 
