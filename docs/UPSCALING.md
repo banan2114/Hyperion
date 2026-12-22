@@ -128,7 +128,13 @@ the vector queries. The 1.6.19 hardware run then worked end-to-end (FSR2
 engaged, no crash) but the output only covered the left quarter of the screen:
 the RCAS dispatch used `ceilDiv(w, 64) x h` while the shader remaps each
 workgroup onto a 16x16 tile, so only the leftmost 640 of 2560 columns were
-ever written. Fixed to a 16x16 tile dispatch in 1.6.20.
+ever written. Fixed to a 16x16 tile dispatch in 1.6.20. The 1.6.20 run then
+completed the whole first frame cleanly (all passes traced, no GL errors) yet
+died about a second later with the same Service Thread `ConcurrentHashTable`
+fatal, so the corruption is injected during the early frames and detected
+asynchronously. 1.6.21 is a diagnostic build: pass groups enable one stage
+per frame and each stage ends with a forced StringTable resize check
+(intern flood), so a single launch localizes the corrupting pass.
 
 ## Source and license
 

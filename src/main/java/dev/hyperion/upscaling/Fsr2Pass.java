@@ -119,6 +119,7 @@ public final class Fsr2Pass implements AutoCloseable {
     private int upscaledOutput;
     private boolean texturesReady;
     private boolean firstFrameChecked;
+    private int debugStage;
     private int allocatedWidth;
     private int allocatedHeight;
 
@@ -160,6 +161,7 @@ public final class Fsr2Pass implements AutoCloseable {
             resourceFrame = 0;
             cbFrameIndex = 0;
             firstFrameChecked = false;
+            debugStage = 0;
             previousFramePreExposure = 0.0f;
             jitterPhaseCountState = 0.0f;
         } finally {
@@ -276,6 +278,25 @@ public final class Fsr2Pass implements AutoCloseable {
             Hyperion.LOGGER.info("[Hyperion FSR2] first frame: {}", stage);
             drainGlErrors("first FSR2 frame at " + stage);
         }
+    }
+
+    // --- Diagnostic staging (1.6.21) ---
+    // Pass groups enable progressively, one frame per stage, and each
+    // stage ends with a forced StringTable resize check (intern flood).
+    // The JVM fatal for heap corruption fires on resize, so the last
+    // logged stage pinpoints where the corruption enters.
+
+    private boolean stageEnabled(int stage) {
+        return debugStage >= stage;
+    }
+
+    private static void forceStringTableResizeCheck(String stage) {
+        Hyperion.LOGGER.info("[Hyperion FSR2] {}: forcing StringTable resize check", stage);
+        String prefix = "hyperion-fsr2-stagecheck-" + stage + "-";
+        for (int i = 0; i < 65536; i++) {
+            (prefix + i).intern();
+        }
+        Hyperion.LOGGER.info("[Hyperion FSR2] {}: survived resize check", stage);
     }
 
     private static int createSampler(int filter) {
@@ -496,6 +517,10 @@ public final class Fsr2Pass implements AutoCloseable {
             }
         } finally {
             snapshot.restore();
+            if (debugStage <= 3) {
+                forceStringTableResizeCheck("stage " + debugStage + " frame done");
+                debugStage++;
+            }
         }
     }
 
@@ -552,13 +577,16 @@ public final class Fsr2Pass implements AutoCloseable {
             bindSamplers();
 
             // Motion vectors (this port's camera reprojection).
+            if (stageEnabled(1)) {
             bindSrv(0, inputDepthTexture);
             bindImage(1, motionVectors, 0, ACCESS_WRITE_ONLY, FMT_RG32F);
             bindUniform(2, cbMotion);
             tracePass("motion");
             dispatch(motionProgram, srcGroupsX, srcGroupsY);
+            }
 
             // SPD luminance pyramid (also feeds lock's shading-change input).
+            if (stageEnabled(1)) {
             bindSrv(0, inputColorTexture);
             bindImage(1, spdAtomic, 0, ACCESS_READ_WRITE, FMT_R32UI);
             bindImage(2, sceneLuminance, Math.min(4, sceneLuminanceLevels - 1),
@@ -570,8 +598,10 @@ public final class Fsr2Pass implements AutoCloseable {
             bindUniform(6, cbSpd);
             tracePass("spd");
             dispatch(spdProgram, spd.dispatchX(), spd.dispatchY());
+            }
 
             // Reconstruct previous depth + dilate velocity/depth.
+            if (stageEnabled(2)) {
             bindSrv(0, motionVectors);
             bindSrv(1, inputDepthTexture);
             bindSrv(2, inputColorTexture);
@@ -589,8 +619,10 @@ public final class Fsr2Pass implements AutoCloseable {
             bindUniform(5, cbFsr2);
             tracePass("reconstruct");
             dispatch(reconstructProgram, srcGroupsX, srcGroupsY);
+            }
 
             // Depth clip: dilated reactive masks + prepared input color.
+            if (stageEnabled(2)) {
             bindSrv(0, reconstructedPrevDepth);
             bindSrv(1, dilatedMv);
             bindSrv(2, dilatedDepth);
@@ -611,16 +643,20 @@ public final class Fsr2Pass implements AutoCloseable {
             bindUniform(2, cbFsr2);
             tracePass("depthclip");
             dispatch(depthClipProgram, srcGroupsX, srcGroupsY);
+            }
 
             // Lock: thin-feature locks + reconstructed-depth reset.
+            if (stageEnabled(2)) {
             bindSrv(0, lockInputLuma);
             bindImage(1, newLocks, 0, ACCESS_READ_WRITE, FMT_R8);
             bindImage(2, reconstructedPrevDepth, 0, ACCESS_READ_WRITE, FMT_R32UI);
             bindUniform(3, cbFsr2);
             tracePass("lock");
             dispatch(lockProgram, srcGroupsX, srcGroupsY);
+            }
 
             // Accumulate (sharpen variant writes the internal color).
+            if (stageEnabled(3)) {
             bindSrv(0, defaultExposure);
             bindSrv(1, dilatedReactiveMasks);
             bindSrv(2, dilatedMv);
@@ -646,8 +682,10 @@ public final class Fsr2Pass implements AutoCloseable {
             bindUniform(5, cbFsr2);
             tracePass("accumulate");
             dispatch(accumulateProgram, dstGroupsX, dstGroupsY);
+            }
 
             // RCAS into the output texture, then copy to the bound target.
+            if (stageEnabled(3)) {
             bindSrv(0, defaultExposure);
             bindSrv(1, upscaledUav);
             bindImage(2, upscaledOutput, 0, ACCESS_WRITE_ONLY, FMT_RGBA16F);
@@ -659,6 +697,7 @@ public final class Fsr2Pass implements AutoCloseable {
             // tiles on both axes - NOT ceilDiv(w, 64) x h, which only
             // covered the left quarter of the output.
             dispatch(rcasProgram, ceilDiv(displayWidth, 16), ceilDiv(displayHeight, 16));
+            }
 
             tracePass("copy");
             copyOutput(displayWidth, displayHeight);
