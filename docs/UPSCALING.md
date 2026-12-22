@@ -218,6 +218,24 @@ default) and Lock (thin-feature locks; accumulate zeroes newLocks after
 reading, so the texture simply stays zero). Timer queries are also primed
 at allocation to silence first-frame "Query object not found" errors.
 
+1.7.6 attacks the hot paths the 1.7.4 timings identified, without waiting
+for another hardware round. In accumulate (~660us): history reprojection
+now uses the approximate Lanczos polynomial instead of the reference
+sin-based weights (20 transcendental evaluations per pixel), and the
+whole lock-status machine is compiled out - with the lock pass skipped
+no locks are ever issued, and the shading-change input it consumed came
+from the skipped SPD pyramid anyway. In depth-clip (~335us): the 3x3
+reactive-mask similarity loop is dead when both masks are bound to 1x1
+zero textures, the depth-separation scale/exponent are hoisted out of
+the sample loop with exact multiply-cubes for the common exponent 3,
+motion divergence uses squared lengths instead of per-tap sqrt/divides,
+and the 9-tap depth-divergence scan is skipped whenever the temporal
+motion difference is already zero. Reconstruct no longer computes the
+lock-input luma whose only consumer was the lock pass. The simple
+passes move from 8x8 to 16x16 workgroups (16x8 for accumulate; none use
+shared memory). Host-side, the per-frame GL snapshot skips pixel-store
+state the frame path never touches and caches the context unit limits.
+
 ## Source and license
 
 The bundled `ffx_a.h` and `ffx_fsr1.h` files are from AMD's FidelityFX FSR 1.0

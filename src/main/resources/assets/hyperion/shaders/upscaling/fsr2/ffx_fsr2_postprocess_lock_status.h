@@ -67,6 +67,17 @@ void UpdateLockStatus(AccumulationPassCommonParams params,
     FFX_PARAMETER_OUT FfxFloat32 fLockContributionThisFrame,
     FFX_PARAMETER_OUT FfxFloat32 fLuminanceDiff) {
 
+#if HYPERION_FSR2_NO_LOCKS
+    // No-locks configuration: the lock pass never runs, so no new locks
+    // are ever issued and the lock status stays at its initialized zero.
+    // The shading-change input comes from the SPD luminance pyramid,
+    // which the host also skips, so it would be a constant here anyway:
+    // luminance diff and lock contribution are identically zero and the
+    // reactive factor is left untouched.
+    fLuminanceDiff = 0.0f;
+    fLockContributionThisFrame = 0.0f;
+    return;
+#else
     const FfxFloat32 fShadingChangeLuma = GetShadingChangeLuma(params.iPxHrPos, params.fHrUv);
 
     //init temporal shading change factor, init to -1 or so in reproject to know if "true new"?
@@ -101,6 +112,7 @@ void UpdateLockStatus(AccumulationPassCommonParams params,
     const FfxFloat32 fShadingChangeContribution = ffxSaturate(MinDividedByMax(fLockStatus[LOCK_TEMPORAL_LUMA], fShadingChangeLuma));
 
     fLockContributionThisFrame = ffxSaturate(ffxSaturate(fLifetimeContribution * 4.0f) * fShadingChangeContribution);
+#endif
 }
 
 #endif //!defined( FFX_FSR2_POSTPROCESS_LOCK_STATUS_H )

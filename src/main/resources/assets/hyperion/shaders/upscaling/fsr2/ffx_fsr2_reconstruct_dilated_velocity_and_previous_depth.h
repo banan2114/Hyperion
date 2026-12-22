@@ -137,8 +137,14 @@ void ReconstructAndDilate(FfxInt32x2 iPxLrPos)
 
     ReconstructPrevDepth(iPxLrPos, fDilatedDepth, fDilatedMotionVector, RenderSize());
 
+#if HYPERION_FSR2_SKIP_LOCK_LUMA
+    // The lock-input luma's only consumer is the lock pass, which the host
+    // skips (no locks are ever issued in this configuration), so computing
+    // the perceived luma and its fractional pow per pixel is wasted work.
+#else
     FfxFloat32 fLockInputLuma = ComputeLockInputLuma(iPxLrPos);
     StoreLockInputLuma(iPxLrPos, fLockInputLuma);
+#endif
 }
 
 

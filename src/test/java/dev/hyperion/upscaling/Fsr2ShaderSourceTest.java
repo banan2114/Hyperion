@@ -84,6 +84,51 @@ class Fsr2ShaderSourceTest {
     }
 
     @Test
+    void hotPathOptimizationsAreCompiledIn() {
+        // History reprojection uses the approximate Lanczos polynomial
+        // (type 2) instead of the reference sin-based form, and the
+        // define is emitted for the GLSL compiler (the Java preprocessor
+        // alone does not emit tracked defines).
+        String accumulate = Fsr2ShaderSource.accumulate();
+        assertTrue(accumulate.contains("#define FFX_FSR2_OPTION_REPROJECT_USE_LANCZOS_TYPE 2"),
+                "reproject Lanczos type define missing from accumulate output");
+        assertTrue(accumulate.contains("#define FFX_FSR2_THREAD_GROUP_WIDTH 16"),
+                "accumulate workgroup width define missing");
+        assertTrue(accumulate.contains("#define FFX_FSR2_THREAD_GROUP_HEIGHT 8"),
+                "accumulate workgroup height define missing");
+        // No-locks fast path: lock reprojection, finalization and the
+        // per-pixel new-locks zeroing are compiled out (the lock pass
+        // never runs, so no locks exist to process).
+        assertFalse(accumulate.contains("lockState = ReprojectHistoryLockStatus"),
+                "lock reprojection should be compiled out");
+        assertFalse(accumulate.contains("FinalizeLockStatus(params, fLockStatus"),
+                "lock finalization should be compiled out");
+        assertFalse(accumulate.contains("StoreNewLocks(iPxHrPos, 0)"),
+                "per-pixel new-locks store should be compiled out");
+        assertFalse(accumulate.contains("GetShadingChangeLuma(params.iPxHrPos"),
+                "shading-change luma should be compiled out");
+
+        // Depth-clip: the 3x3 reactive-mask similarity loop is dead with
+        // zero mask textures bound, and workgroups are 16x16.
+        String depthClip = Fsr2ShaderSource.depthClip();
+        assertTrue(depthClip.contains("#define FFX_FSR2_THREAD_GROUP_WIDTH 16"),
+                "depthclip workgroup width define missing");
+        assertFalse(depthClip.contains("fColorSamples[9]"),
+                "reactive-mask similarity loop should be compiled out");
+
+        // Reconstruct: lock-input luma feeds only the skipped lock pass.
+        String reconstruct = Fsr2ShaderSource.reconstruct();
+        assertTrue(reconstruct.contains("#define FFX_FSR2_THREAD_GROUP_WIDTH 16"),
+                "reconstruct workgroup width define missing");
+        assertFalse(reconstruct.contains("ComputeLockInputLuma(iPxLrPos)"),
+                "lock-input luma compute should be compiled out");
+
+        String motion = Fsr2ShaderSource.motionReprojectionCompute();
+        assertTrue(motion.contains("local_size_x = 16"),
+                "motion pass should dispatch 16x16 workgroups");
+    }
+
+    @Test
     void motionReprojectionShaderUsesCombinedSampler() {
         String source = Fsr2ShaderSource.motionReprojectionCompute();
         assertTrue(source.contains("uniform sampler2D depthSource"));

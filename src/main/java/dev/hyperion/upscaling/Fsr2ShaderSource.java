@@ -42,14 +42,26 @@ public final class Fsr2ShaderSource {
     }
 
     public static String reconstruct() {
+        // 16x16 workgroups (no shared memory or barriers in this pass);
+        // HYPERION_FSR2_SKIP_LOCK_LUMA drops the lock-input-luma compute,
+        // whose only consumer is the (skipped) lock pass.
         return assemble("ffx_fsr2_reconstruct_previous_depth_pass.glsl",
                 Map.of("FFX_FSR2_OPTION_LOW_RESOLUTION_MOTION_VECTORS", "1",
-                        "FFX_FSR2_OPTION_JITTERED_MOTION_VECTORS", "1"));
+                        "FFX_FSR2_OPTION_JITTERED_MOTION_VECTORS", "1",
+                        "FFX_FSR2_THREAD_GROUP_WIDTH", "16",
+                        "FFX_FSR2_THREAD_GROUP_HEIGHT", "16",
+                        "HYPERION_FSR2_SKIP_LOCK_LUMA", "1"));
     }
 
     public static String depthClip() {
+        // HYPERION_FSR2_ZERO_REACTIVE_MASKS: the host binds 1x1 zero
+        // textures for both masks, so the 3x3 similarity loop in
+        // PreProcessReactiveMasks is provably dead.
         return assemble("ffx_fsr2_depth_clip_pass.glsl",
-                Map.of("FFX_FSR2_OPTION_JITTERED_MOTION_VECTORS", "1"));
+                Map.of("FFX_FSR2_OPTION_JITTERED_MOTION_VECTORS", "1",
+                        "FFX_FSR2_THREAD_GROUP_WIDTH", "16",
+                        "FFX_FSR2_THREAD_GROUP_HEIGHT", "16",
+                        "HYPERION_FSR2_ZERO_REACTIVE_MASKS", "1"));
     }
 
     public static String lock() {
@@ -60,10 +72,22 @@ public final class Fsr2ShaderSource {
         // Motion vectors are generated at render resolution and consumed in
         // dilated form; the sharpen variant writes the internal upscaled
         // color that RCAS then converts into the final output.
+        // Hot-path choices: approximate Lanczos for history reprojection
+        // (the reference form evaluates two sin() per weight, 20 weights
+        // per pixel; the approximate form used by the upsampler is a
+        // polynomial and keeps the same deringing clamp), 16x8 workgroups
+        // (register-heavy pass, no shared memory), and the no-locks fast
+        // path: the lock pass never runs, so no new locks are ever issued
+        // and the lock-status/shading-change machinery is dead - with SPD
+        // also skipped its mip input would be stale besides.
         return assemble("ffx_fsr2_accumulate_pass.glsl",
                 Map.of("FFX_FSR2_OPTION_LOW_RESOLUTION_MOTION_VECTORS", "1",
                         "FFX_FSR2_OPTION_JITTERED_MOTION_VECTORS", "1",
-                        "FFX_FSR2_OPTION_APPLY_SHARPENING", "1"));
+                        "FFX_FSR2_OPTION_APPLY_SHARPENING", "1",
+                        "FFX_FSR2_OPTION_REPROJECT_USE_LANCZOS_TYPE", "2",
+                        "FFX_FSR2_THREAD_GROUP_WIDTH", "16",
+                        "FFX_FSR2_THREAD_GROUP_HEIGHT", "8",
+                        "HYPERION_FSR2_NO_LOCKS", "1"));
     }
 
     public static String rcas() {
@@ -106,7 +130,7 @@ public final class Fsr2ShaderSource {
     public static String motionReprojectionCompute() {
         return """
                 #version 430
-                layout(local_size_x = 8, local_size_y = 8) in;
+                layout(local_size_x = 16, local_size_y = 16) in;
                 layout(binding = 0) uniform sampler2D depthSource;
                 layout(rg32f, binding = 1) uniform writeonly image2D motionOut;
                 layout(std140, binding = 2) uniform motionBlock {
@@ -144,7 +168,47 @@ public final class Fsr2ShaderSource {
         if (LEFTOVER_INCLUDE.matcher(text).find()) {
             throw new IllegalStateException("Unresolved include in FSR2 shader " + entryFile);
         }
-        return text;
+        return injectDefines(text, extraDefines);
+    }
+
+    /**
+     * Emits the preprocessor-tracked extra defines as GLSL-visible
+     * {@code #define} directives. The Java preprocessor only evaluates
+     * {@code #if} conditions; code lines that reference a define inside a
+     * macro expansion (thread-group sizes in FFX_FSR2_NUM_THREADS, the
+     * Lanczos type selector fed to FFX_FSR2_GET_LANCZOS_SAMPLER1D) are
+     * passed through verbatim, so the GLSL compiler needs the definition
+     * too. Directives go right after the {@code #version} line and any
+     * hoisted {@code #extension} lines, before first use.
+     */
+    private static String injectDefines(String text, Map<String, String> defines) {
+        if (defines.isEmpty()) {
+            return text;
+        }
+        StringBuilder injection = new StringBuilder();
+        for (Map.Entry<String, String> define : defines.entrySet()) {
+            injection.append("#define ").append(define.getKey()).append(' ')
+                    .append(define.getValue()).append('\n');
+        }
+        String[] lines = text.split("\n", -1);
+        StringBuilder out = new StringBuilder(text.length() + injection.length());
+        boolean versionSeen = false;
+        boolean injected = false;
+        for (String line : lines) {
+            String trimmed = line.strip();
+            if (versionSeen && !injected && !trimmed.startsWith("#extension")) {
+                out.append(injection);
+                injected = true;
+            }
+            out.append(line).append('\n');
+            if (!versionSeen && trimmed.startsWith("#version")) {
+                versionSeen = true;
+            }
+        }
+        if (!injected) {
+            out.append(injection);
+        }
+        return out.toString();
     }
 
     private static final Pattern LEFTOVER_INCLUDE = Pattern.compile("(?m)^\\s*#\\s*include\\b");
