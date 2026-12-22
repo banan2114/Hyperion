@@ -61,6 +61,8 @@ public final class Fsr2Pass implements AutoCloseable {
     private static final int UNPACK_SKIP_ROWS = 0x0CF3;
     private static final int UNPACK_SKIP_IMAGES = 0x806D;
     private static final int UNPACK_IMAGE_HEIGHT = 0x806E;
+    private static final int UNPACK_LSB_FIRST = 0x0CF1;
+    private static final int UNPACK_SWAP_BYTES = 0x0CF0;
     private static final int ACCESS_READ_WRITE = 0x88BA;
     private static final int ACCESS_WRITE_ONLY = 0x88B9;
     private static final int SAVED_UNITS = 24;
@@ -113,6 +115,7 @@ public final class Fsr2Pass implements AutoCloseable {
     private int motionVectors;
     private int upscaledOutput;
     private boolean texturesReady;
+    private boolean firstFrameChecked;
     private int allocatedWidth;
     private int allocatedHeight;
 
@@ -147,11 +150,13 @@ public final class Fsr2Pass implements AutoCloseable {
             allocatedWidth = displayWidth;
             allocatedHeight = displayHeight;
             createTextures(displayWidth, displayHeight);
+            drainGlErrors("FSR2 texture creation");
             texturesReady = true;
             firstExecution = true;
             pendingReset = true;
             resourceFrame = 0;
             cbFrameIndex = 0;
+            firstFrameChecked = false;
             previousFramePreExposure = 0.0f;
             jitterPhaseCountState = 0.0f;
         } finally {
@@ -160,6 +165,17 @@ public final class Fsr2Pass implements AutoCloseable {
     }
 
     private void compilePrograms() {
+        try {
+            compileProgramsInner();
+        } catch (RuntimeException e) {
+            // Do not leak partially created programs/samplers/buffers
+            // when a later compile or link step fails.
+            deleteCompiledPrograms();
+            throw e;
+        }
+    }
+
+    private void compileProgramsInner() {
         spdProgram = compileCompute(Fsr2ShaderSource.spd());
         reconstructProgram = compileCompute(Fsr2ShaderSource.reconstruct());
         depthClipProgram = compileCompute(Fsr2ShaderSource.depthClip());
@@ -196,6 +212,55 @@ public final class Fsr2Pass implements AutoCloseable {
             throw new IllegalStateException("FSR2 compute program creation returned object 0");
         }
         return shader;
+    }
+
+    private void deleteCompiledPrograms() {
+        if (spdProgram != null) spdProgram.delete();
+        if (reconstructProgram != null) reconstructProgram.delete();
+        if (depthClipProgram != null) depthClipProgram.delete();
+        if (lockProgram != null) lockProgram.delete();
+        if (accumulateProgram != null) accumulateProgram.delete();
+        if (rcasProgram != null) rcasProgram.delete();
+        if (motionProgram != null) motionProgram.delete();
+        if (copyProgram != null) copyProgram.delete();
+        spdProgram = reconstructProgram = depthClipProgram = lockProgram = null;
+        accumulateProgram = rcasProgram = motionProgram = copyProgram = null;
+        copyInputLocation = -1;
+        if (copyVertexArray != 0) {
+            GL30C.glDeleteVertexArrays(copyVertexArray);
+            copyVertexArray = 0;
+        }
+        if (pointSampler != 0) {
+            GL33C.glDeleteSamplers(pointSampler);
+            pointSampler = 0;
+        }
+        if (linearSampler != 0) {
+            GL33C.glDeleteSamplers(linearSampler);
+            linearSampler = 0;
+        }
+        if (cbFsr2 != 0) GL15C.glDeleteBuffers(cbFsr2);
+        if (cbSpd != 0) GL15C.glDeleteBuffers(cbSpd);
+        if (cbRcas != 0) GL15C.glDeleteBuffers(cbRcas);
+        if (cbMotion != 0) GL15C.glDeleteBuffers(cbMotion);
+        cbFsr2 = cbSpd = cbRcas = cbMotion = 0;
+        programsReady = false;
+    }
+
+    /** Drains and logs pending GL errors (once per initialize / first frame). */
+    private static void drainGlErrors(String context) {
+        int error;
+        int count = 0;
+        while ((error = GL11C.glGetError()) != GL11C.GL_NO_ERROR) {
+            if (count < 8) {
+                System.err.println("[Hyperion FSR2] GL error 0x" + Integer.toHexString(error)
+                        + " during " + context);
+            }
+            count++;
+        }
+        if (count > 8) {
+            System.err.println("[Hyperion FSR2] ... and " + (count - 8)
+                    + " more GL errors during " + context);
+        }
     }
 
     private static int createSampler(int filter) {
@@ -294,6 +359,8 @@ public final class Fsr2Pass implements AutoCloseable {
         GL11.glPixelStorei(UNPACK_SKIP_ROWS, 0);
         GL11.glPixelStorei(UNPACK_SKIP_IMAGES, 0);
         GL11.glPixelStorei(UNPACK_IMAGE_HEIGHT, 0);
+        GL11.glPixelStorei(UNPACK_LSB_FIRST, 0);
+        GL11.glPixelStorei(UNPACK_SWAP_BYTES, 0);
     }
 
     private static void uploadShorts(int texture, int width, int height, short[] data) {
@@ -408,6 +475,10 @@ public final class Fsr2Pass implements AutoCloseable {
                     displayWidth, displayHeight, jitterX, jitterY, deltaTimeMillis, sharpness,
                     fovVerticalRadians, cameraNear, cameraFar,
                     previousViewProjection, inverseCurrentViewProjection, reset);
+            if (!firstFrameChecked) {
+                firstFrameChecked = true;
+                drainGlErrors("first FSR2 frame");
+            }
         } finally {
             snapshot.restore();
         }
@@ -498,7 +569,7 @@ public final class Fsr2Pass implements AutoCloseable {
             bindImage(3, preparedInputColor, 0, ACCESS_WRITE_ONLY, FMT_RGBA16F);
             bindImage(4, lumaUav, 0, ACCESS_READ_WRITE, FMT_RGBA8);
             bindImage(6, lockInputLuma, 0, ACCESS_WRITE_ONLY, FMT_R16F);
-            bindUniform(12, cbFsr2);
+            bindUniform(5, cbFsr2);
             dispatch(reconstructProgram, srcGroupsX, srcGroupsY);
 
             // Depth clip: dilated reactive masks + prepared input color.
@@ -519,7 +590,7 @@ public final class Fsr2Pass implements AutoCloseable {
             bindSrv(10, defaultExposure);
             bindImage(0, dilatedReactiveMasks, 0, ACCESS_WRITE_ONLY, FMT_RG8);
             bindImage(1, preparedInputColor, 0, ACCESS_WRITE_ONLY, FMT_RGBA16F);
-            bindUniform(14, cbFsr2);
+            bindUniform(2, cbFsr2);
             dispatch(depthClipProgram, srcGroupsX, srcGroupsY);
 
             // Lock: thin-feature locks + reconstructed-depth reset.
@@ -552,7 +623,7 @@ public final class Fsr2Pass implements AutoCloseable {
             bindImage(2, upscaledOutput, 0, ACCESS_WRITE_ONLY, FMT_RGBA16F);
             bindImage(3, newLocks, 0, ACCESS_READ_WRITE, FMT_R8);
             bindImage(4, lumaUav, 0, ACCESS_READ_WRITE, FMT_RGBA8);
-            bindUniform(18, cbFsr2);
+            bindUniform(5, cbFsr2);
             dispatch(accumulateProgram, dstGroupsX, dstGroupsY);
 
             // RCAS into the output texture, then copy to the bound target.
@@ -930,6 +1001,8 @@ public final class Fsr2Pass implements AutoCloseable {
         private int unpackSkipRows;
         private int unpackSkipImages;
         private int unpackImageHeight;
+        private int unpackLsbFirst;
+        private int unpackSwapBytes;
 
         static GlSnapshot capture() {
             GlSnapshot snapshot = new GlSnapshot();
@@ -950,6 +1023,8 @@ public final class Fsr2Pass implements AutoCloseable {
             snapshot.unpackSkipRows = GL11C.glGetInteger(UNPACK_SKIP_ROWS);
             snapshot.unpackSkipImages = GL11C.glGetInteger(UNPACK_SKIP_IMAGES);
             snapshot.unpackImageHeight = GL11C.glGetInteger(UNPACK_IMAGE_HEIGHT);
+            snapshot.unpackLsbFirst = GL11C.glGetInteger(UNPACK_LSB_FIRST);
+            snapshot.unpackSwapBytes = GL11C.glGetInteger(UNPACK_SWAP_BYTES);
             // Image units are capped by GL_MAX_IMAGE_UNITS (16 on common
             // desktop drivers); querying beyond it only produces
             // GL_INVALID_VALUE spam (and a garbage "saved" binding).
@@ -1018,6 +1093,8 @@ public final class Fsr2Pass implements AutoCloseable {
             GL11.glPixelStorei(UNPACK_SKIP_ROWS, unpackSkipRows);
             GL11.glPixelStorei(UNPACK_SKIP_IMAGES, unpackSkipImages);
             GL11.glPixelStorei(UNPACK_IMAGE_HEIGHT, unpackImageHeight);
+            GL11.glPixelStorei(UNPACK_LSB_FIRST, unpackLsbFirst);
+            GL11.glPixelStorei(UNPACK_SWAP_BYTES, unpackSwapBytes);
         }
 
         private static void restoreEnabled(int capability, boolean enabled) {

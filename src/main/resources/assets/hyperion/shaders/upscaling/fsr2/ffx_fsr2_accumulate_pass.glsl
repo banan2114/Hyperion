@@ -51,7 +51,7 @@
 #define FSR2_BIND_UAV_NEW_LOCKS                              3
 #define FSR2_BIND_UAV_LUMA_HISTORY                           4
 
-#define FSR2_BIND_CB_FSR2                                    18
+#define FSR2_BIND_CB_FSR2                                    5
 
 #include "ffx_fsr2_callbacks_glsl.h"
 #include "ffx_fsr2_common.h"

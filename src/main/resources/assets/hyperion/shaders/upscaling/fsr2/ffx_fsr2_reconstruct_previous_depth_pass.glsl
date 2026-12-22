@@ -41,7 +41,7 @@
 #define FSR2_BIND_UAV_LUMA_INSTABILITY                      5
 #define FSR2_BIND_UAV_LOCK_INPUT_LUMA                       6
 
-#define FSR2_BIND_CB_FSR2                                   12
+#define FSR2_BIND_CB_FSR2                                   5
 
 #include "ffx_fsr2_callbacks_glsl.h"
 #include "ffx_fsr2_common.h"

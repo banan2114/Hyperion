@@ -41,7 +41,7 @@
 #define FSR2_BIND_UAV_DILATED_REACTIVE_MASKS                0
 #define FSR2_BIND_UAV_PREPARED_INPUT_COLOR                  1
 
-#define FSR2_BIND_CB_FSR2                                   14
+#define FSR2_BIND_CB_FSR2                                   2
 
 #include "ffx_fsr2_callbacks_glsl.h"
 #include "ffx_fsr2_common.h"
