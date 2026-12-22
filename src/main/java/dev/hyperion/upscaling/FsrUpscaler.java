@@ -515,16 +515,18 @@ public final class FsrUpscaler {
 
     /**
      * Applies the current frame's FSR2 subpixel jitter to a projection matrix:
-     * a clip-space offset of 2*jitter/renderSize (Y negated, since OpenGL NDC
-     * is Y-up while FSR2 pixel space is Y-down). Returns the input unchanged
-     * while FSR2 is inactive.
+     * a clip-space offset of 2*jitter/renderSize. FSR2 works in texel-index
+     * space (row 0 = GL texel row 0), where positive jitter shifts content
+     * toward higher texel rows, which is positive NDC Y in OpenGL, so neither
+     * component is negated. Returns the input unchanged while FSR2 is
+     * inactive.
      */
     public Matrix4fc hyperion$jitterProjection(Matrix4fc projection) {
         if (!fsr2Active || fsr2RenderWidth <= 0 || fsr2RenderHeight <= 0) {
             return projection;
         }
         float tx = 2.0f * fsr2JitterX / fsr2RenderWidth;
-        float ty = -2.0f * fsr2JitterY / fsr2RenderHeight;
+        float ty = 2.0f * fsr2JitterY / fsr2RenderHeight;
         return new Matrix4f().translate(tx, ty, 0.0f).mul(projection);
     }
 

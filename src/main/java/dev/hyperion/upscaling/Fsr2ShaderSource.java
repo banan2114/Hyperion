@@ -85,9 +85,9 @@ public final class Fsr2ShaderSource {
      * view-projection; the difference (in pixels) is the motion vector FSR2
      * expects. Both matrices are the actually rendered (jittered) ones, so the
      * vectors describe true displacement between the jittered images, matching
-     * FSR2 with jitter cancellation disabled. The stored Y component is
-     * negated: this pass writes OpenGL rows (Y up from the bottom) while the
-     * FSR2 wrappers flip workgroup rows and expect Y-down displacement.
+     * FSR2 with jitter cancellation disabled. Displacement is stored in
+     * texel-index space (row 0 = GL texel row 0), which is the space the
+     * FSR2 wrappers sample in; no component is negated.
      * Object motion (entities, the held item) is not represented, which is the
      * documented prototype limitation of this FSR2 integration.
      */
@@ -118,8 +118,8 @@ public final class Fsr2ShaderSource {
                     if (prevClip.w <= 0.0 || !all(isfinite(motion))) {
                         motion = vec2(0.0);
                     }
-                    // Convert GL Y-up displacement to FSR2 Y-down displacement.
-                    imageStore(motionOut, ivec2(pos), vec4(motion.x, -motion.y, 0.0, 0.0));
+                    // Texel-index displacement (see above): stored as-is.
+                    imageStore(motionOut, ivec2(pos), vec4(motion, 0.0, 0.0));
                 }
                 """;
     }
