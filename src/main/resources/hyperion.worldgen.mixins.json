@@ -4,6 +4,10 @@
   "compatibilityLevel": "JAVA_17",
   "plugin": "dev.hyperion.HyperionMixinPlugin",
   "mixins": [
+    "ClimateFindValueCacheMixin",
+    "ClimateSamplerCacheMixin",
+    "DensityShiftACacheMixin",
+    "DensityShiftBCacheMixin",
     "LevelChunkSectionCountsAccessor",
     "LevelChunkSectionMixin",
     "MaterialRuleListMixin",

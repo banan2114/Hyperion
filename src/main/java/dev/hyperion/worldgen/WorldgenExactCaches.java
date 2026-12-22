@@ -1,0 +1,201 @@
+package dev.hyperion.worldgen;
+
+/**
+ * Exact-parity memoization for pure vanilla worldgen functions that the
+ * 1.21.1 generation loops re-evaluate at identical inputs many times:
+ *
+ * <ul>
+ *   <li>ShiftA/ShiftB offset noise depends only on (x, z) (resp. (z, x)),
+ *       yet vanilla recomputes it for every block/quart in the column.</li>
+ *   <li>Climate.Sampler.sample is a pure function of the sampler instance
+ *       and the quart coordinates, but the surface system re-samples the
+ *       same quart for every block in its 4x4x4 volume.</li>
+ *   <li>Climate.ParameterList.findValue is a pure function of the list
+ *       instance and the six TargetPoint values; the same TargetPoint is
+ *       searched again for every block of a quart.</li>
+ * </ul>
+ *
+ * <p>Every cache is thread-local, direct-mapped and keyed by reference
+ * identity of the owning vanilla object plus the full input, so a hit
+ * returns exactly what the vanilla call would have returned for that
+ * invocation; a collision only evicts. Null/NaN results are never trusted
+ * as hits (they simply recompute), so degenerate vanilla outputs stay
+ * correct. Entries keep their owning object reachable only until the slot
+ * is overwritten, bounding retained memory per generation thread.</p>
+ */
+public final class WorldgenExactCaches {
+    private WorldgenExactCaches() {
+    }
+
+    // ------------------------------------------------------------------
+    // ShiftA / ShiftB two-dimensional offset noise.
+    // Kind 0 = ShiftA (keyed by blockX/blockZ), 1 = ShiftB (same keying,
+    // distinguished by kind so the two noises never share an entry).
+    // ------------------------------------------------------------------
+
+    private static final int SHIFT_CACHE_SIZE = 16384;
+    private static final int SHIFT_CACHE_MASK = SHIFT_CACHE_SIZE - 1;
+    private static final ThreadLocal<ShiftCache> SHIFT_CACHE = ThreadLocal.withInitial(ShiftCache::new);
+
+    private static final class ShiftCache {
+        final Object[] owners = new Object[SHIFT_CACHE_SIZE];
+        final int[] xs = new int[SHIFT_CACHE_SIZE];
+        final int[] zs = new int[SHIFT_CACHE_SIZE];
+        final byte[] kinds = new byte[SHIFT_CACHE_SIZE];
+        final double[] values = new double[SHIFT_CACHE_SIZE];
+        final boolean[] present = new boolean[SHIFT_CACHE_SIZE];
+    }
+
+    /** Returns the cached shift value, or NaN on a miss. */
+    public static double getShift(Object owner, int kind, int x, int z) {
+        ShiftCache cache = SHIFT_CACHE.get();
+        int slot = shiftSlot(owner, kind, x, z);
+        if (cache.present[slot] && cache.kinds[slot] == kind && cache.owners[slot] == owner
+                && cache.xs[slot] == x && cache.zs[slot] == z) {
+            return cache.values[slot];
+        }
+        return Double.NaN;
+    }
+
+    public static void putShift(Object owner, int kind, int x, int z, double value) {
+        if (Double.isNaN(value)) {
+            return;
+        }
+        ShiftCache cache = SHIFT_CACHE.get();
+        int slot = shiftSlot(owner, kind, x, z);
+        cache.present[slot] = true;
+        cache.kinds[slot] = (byte) kind;
+        cache.owners[slot] = owner;
+        cache.xs[slot] = x;
+        cache.zs[slot] = z;
+        cache.values[slot] = value;
+    }
+
+    private static int shiftSlot(Object owner, int kind, int x, int z) {
+        int hash = System.identityHashCode(owner) * 1442695041;
+        hash ^= x * 374761393;
+        hash ^= z * 668265263;
+        hash ^= kind * 1274126177;
+        return hash & SHIFT_CACHE_MASK;
+    }
+
+    // ------------------------------------------------------------------
+    // Climate.Sampler.sample(quartX, quartY, quartZ) -> TargetPoint.
+    // The value type is kept as Object so this helper stays free of
+    // Minecraft types; the mixin casts back.
+    // ------------------------------------------------------------------
+
+    private static final int SAMPLE_CACHE_SIZE = 8192;
+    private static final int SAMPLE_CACHE_MASK = SAMPLE_CACHE_SIZE - 1;
+    private static final ThreadLocal<SampleCache> SAMPLE_CACHE = ThreadLocal.withInitial(SampleCache::new);
+
+    private static final class SampleCache {
+        final Object[] owners = new Object[SAMPLE_CACHE_SIZE];
+        final int[] xs = new int[SAMPLE_CACHE_SIZE];
+        final int[] ys = new int[SAMPLE_CACHE_SIZE];
+        final int[] zs = new int[SAMPLE_CACHE_SIZE];
+        final Object[] values = new Object[SAMPLE_CACHE_SIZE];
+        final boolean[] present = new boolean[SAMPLE_CACHE_SIZE];
+    }
+
+    /** Returns the cached TargetPoint, or null on a miss. */
+    public static Object getSample(Object owner, int x, int y, int z) {
+        SampleCache cache = SAMPLE_CACHE.get();
+        int slot = sampleSlot(owner, x, y, z);
+        if (cache.present[slot] && cache.owners[slot] == owner
+                && cache.xs[slot] == x && cache.ys[slot] == y && cache.zs[slot] == z) {
+            return cache.values[slot];
+        }
+        return null;
+    }
+
+    public static void putSample(Object owner, int x, int y, int z, Object value) {
+        if (value == null) {
+            return;
+        }
+        SampleCache cache = SAMPLE_CACHE.get();
+        int slot = sampleSlot(owner, x, y, z);
+        cache.present[slot] = true;
+        cache.owners[slot] = owner;
+        cache.xs[slot] = x;
+        cache.ys[slot] = y;
+        cache.zs[slot] = z;
+        cache.values[slot] = value;
+    }
+
+    private static int sampleSlot(Object owner, int x, int y, int z) {
+        int hash = System.identityHashCode(owner) * 1442695041;
+        hash ^= x * 374761393;
+        hash ^= y * 668265263;
+        hash ^= z * 1274126177;
+        return hash & SAMPLE_CACHE_MASK;
+    }
+
+    // ------------------------------------------------------------------
+    // Climate.ParameterList.findValue(TargetPoint) -> biome holder.
+    // Keyed by the list instance plus all six quantized TargetPoint
+    // values, so a hit is the identical nearest-biome answer vanilla
+    // computes for that exact point and list.
+    // ------------------------------------------------------------------
+
+    private static final int BIOME_CACHE_SIZE = 8192;
+    private static final int BIOME_CACHE_MASK = BIOME_CACHE_SIZE - 1;
+    private static final ThreadLocal<BiomeCache> BIOME_CACHE = ThreadLocal.withInitial(BiomeCache::new);
+
+    private static final class BiomeCache {
+        final Object[] owners = new Object[BIOME_CACHE_SIZE];
+        final long[] temperature = new long[BIOME_CACHE_SIZE];
+        final long[] humidity = new long[BIOME_CACHE_SIZE];
+        final long[] continentalness = new long[BIOME_CACHE_SIZE];
+        final long[] erosion = new long[BIOME_CACHE_SIZE];
+        final long[] depth = new long[BIOME_CACHE_SIZE];
+        final long[] weirdness = new long[BIOME_CACHE_SIZE];
+        final Object[] values = new Object[BIOME_CACHE_SIZE];
+        final boolean[] present = new boolean[BIOME_CACHE_SIZE];
+    }
+
+    /** Returns the cached biome value, or null on a miss. */
+    public static Object getBiome(Object owner, long temperature, long humidity, long continentalness,
+                                  long erosion, long depth, long weirdness) {
+        BiomeCache cache = BIOME_CACHE.get();
+        int slot = biomeSlot(owner, temperature, humidity, continentalness, erosion, depth, weirdness);
+        if (cache.present[slot] && cache.owners[slot] == owner
+                && cache.temperature[slot] == temperature && cache.humidity[slot] == humidity
+                && cache.continentalness[slot] == continentalness && cache.erosion[slot] == erosion
+                && cache.depth[slot] == depth && cache.weirdness[slot] == weirdness) {
+            return cache.values[slot];
+        }
+        return null;
+    }
+
+    public static void putBiome(Object owner, long temperature, long humidity, long continentalness,
+                                long erosion, long depth, long weirdness, Object value) {
+        if (value == null) {
+            return;
+        }
+        BiomeCache cache = BIOME_CACHE.get();
+        int slot = biomeSlot(owner, temperature, humidity, continentalness, erosion, depth, weirdness);
+        cache.present[slot] = true;
+        cache.owners[slot] = owner;
+        cache.temperature[slot] = temperature;
+        cache.humidity[slot] = humidity;
+        cache.continentalness[slot] = continentalness;
+        cache.erosion[slot] = erosion;
+        cache.depth[slot] = depth;
+        cache.weirdness[slot] = weirdness;
+        cache.values[slot] = value;
+    }
+
+    private static int biomeSlot(Object owner, long temperature, long humidity, long continentalness,
+                                 long erosion, long depth, long weirdness) {
+        long hash = System.identityHashCode(owner) * 1442695041L;
+        hash ^= temperature * 374761393L;
+        hash ^= humidity * 668265263L;
+        hash ^= continentalness * 1274126177L;
+        hash ^= erosion * 2246822519L;
+        hash ^= depth * 3266489917L;
+        hash ^= weirdness * 668265263L * 31L;
+        hash ^= hash >>> 32;
+        return (int) hash & BIOME_CACHE_MASK;
+    }
+}

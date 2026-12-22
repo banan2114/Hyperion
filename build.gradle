@@ -168,6 +168,12 @@ tasks.matching { it.name == "runServer" }.configureEach {
         if (project.hasProperty("worldgenProbeNoInterpolation")) {
             jvmArgs "-Dhyperion.worldgen.probe.disableInterpolationFastPath=true"
         }
+        if (project.hasProperty("worldgenProbeNoClimateCache")) {
+            jvmArgs "-Dhyperion.worldgen.probe.disableClimateCache=true"
+        }
+        if (project.hasProperty("worldgenProbeNoShiftCache")) {
+            jvmArgs "-Dhyperion.worldgen.probe.disableShiftNoiseCache=true"
+        }
         if (project.hasProperty("worldgenProbeApproximateNoiseGrid")) {
             jvmArgs "-Dhyperion.worldgen.approximateNoiseGrid=true"
         }

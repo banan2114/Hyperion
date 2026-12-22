@@ -24,6 +24,8 @@ public class HyperionMixinPlugin implements IMixinConfigPlugin {
     private static final String FAST_MAP_MIXIN = "dev.hyperion.mem.mixin.fastmap.FastMapStateHolderMixin";
     private static final String LEVEL_STORAGE_ACCESS_MIXIN = "dev.hyperion.exit.mixin.LevelStorageAccessMixin";
     private static boolean irisFastUiWarningLogged;
+    private static boolean climateCacheDisabledLogged;
+    private static boolean shiftNoiseCacheDisabledLogged;
 
     @Override
     public void onLoad(String mixinPackage) {
@@ -57,6 +59,29 @@ public class HyperionMixinPlugin implements IMixinConfigPlugin {
             return !FabricLoader.getInstance().isModLoaded("fastquit");
         }
         if (mixinClassName.startsWith("dev.hyperion.worldgen.mixin.")) {
+            // Probe-only switches for isolated exact-cache A/B; never set in production.
+            if ((mixinClassName.endsWith("ClimateFindValueCacheMixin")
+                    || mixinClassName.endsWith("ClimateSamplerCacheMixin"))
+                    && Boolean.getBoolean("hyperion.worldgen.probe")
+                    && Boolean.getBoolean("hyperion.worldgen.probe.disableClimateCache")) {
+                if (!climateCacheDisabledLogged) {
+                    climateCacheDisabledLogged = true;
+                    org.slf4j.LoggerFactory.getLogger(HyperionMixinPlugin.class)
+                            .info("HYPERION_WORLDGEN_CLIMATE_CACHE_DISABLED");
+                }
+                return false;
+            }
+            if ((mixinClassName.endsWith("DensityShiftACacheMixin")
+                    || mixinClassName.endsWith("DensityShiftBCacheMixin"))
+                    && Boolean.getBoolean("hyperion.worldgen.probe")
+                    && Boolean.getBoolean("hyperion.worldgen.probe.disableShiftNoiseCache")) {
+                if (!shiftNoiseCacheDisabledLogged) {
+                    shiftNoiseCacheDisabledLogged = true;
+                    org.slf4j.LoggerFactory.getLogger(HyperionMixinPlugin.class)
+                            .info("HYPERION_WORLDGEN_SHIFT_NOISE_CACHE_DISABLED");
+                }
+                return false;
+            }
             // Probe-only switch for isolated material fast-path A/B; never set in production.
             if (mixinClassName.endsWith("MaterialRuleListMixin")
                     && Boolean.getBoolean("hyperion.worldgen.probe")
