@@ -36,6 +36,10 @@ public final class FsrUpscaler {
     // so reprojection works on points relative to the current camera.
     private boolean fsr2Active;
     private boolean fsr2Failed;
+    private boolean fsr2EngageLogged;
+    private boolean fsr1EngageLogged;
+    private String upscaleFailedSignature;
+    private long lastUpscaleFailureMillis;
     private boolean fsr2MatrixWarned;
     private boolean hasPreviousViewProjection;
     private boolean matricesCaptured;
@@ -82,6 +86,23 @@ public final class FsrUpscaler {
         if (active || !renderWorld || minecraft.noRender || minecraft.level == null
                 || !minecraft.isGameLoadFinished()) {
             return false;
+        }
+        if ((failed || fsr2Failed) && upscaleFailedSignature != null
+                && !upscaleConfigSignature().equals(upscaleFailedSignature)
+                && System.currentTimeMillis() - lastUpscaleFailureMillis >= 2000) {
+            // The user changed upscaling settings after a failure; retry from
+            // scratch instead of staying latched off until the game restarts.
+            failed = false;
+            fsr2Failed = false;
+            fsr2EngageLogged = false;
+            fsr1EngageLogged = false;
+            Hyperion.LOGGER.info("Retrying upscaling after a configuration change");
+        }
+        if (!Hyperion.config.fsr2_enabled) {
+            fsr2EngageLogged = false;
+        }
+        if (!Hyperion.config.fsr1_enabled) {
+            fsr1EngageLogged = false;
         }
         // FSR2 (when enabled and not latched failed) takes precedence; FSR1 is
         // the fallback. A 100% scale in the selected mode means native.
@@ -149,6 +170,7 @@ public final class FsrUpscaler {
                 fsr2Pass.initialize(nativeWidth, nativeHeight);
             } catch (RuntimeException e) {
                 fsr2Failed = true;
+                markFailureSignature();
                 Hyperion.LOGGER.warn("FSR2 prototype disabled after shader initialization failed; "
                         + "using the FSR1/native path", e);
                 return false;
@@ -158,6 +180,7 @@ public final class FsrUpscaler {
                 pass.initialize();
             } catch (RuntimeException e) {
                 failed = true;
+                markFailureSignature();
                 Hyperion.LOGGER.warn("FSR1 prototype disabled after shader initialization failed", e);
                 return false;
             }
@@ -217,6 +240,15 @@ public final class FsrUpscaler {
             target.clear(Minecraft.ON_OSX);
             target.bindWrite(true);
             lastUnavailableReason = null;
+            if (useFsr2 && !fsr2EngageLogged) {
+                fsr2EngageLogged = true;
+                Hyperion.LOGGER.info("FSR2 temporal upscaling active at {}% scale ({}x{} -> {}x{})",
+                        scalePercent, nativeWidth, nativeHeight, newScaledWidth, newScaledHeight);
+            } else if (useFsr1 && !fsr1EngageLogged) {
+                fsr1EngageLogged = true;
+                Hyperion.LOGGER.info("FSR1 upscaling active at {}% scale ({}x{} -> {}x{})",
+                        scalePercent, nativeWidth, nativeHeight, newScaledWidth, newScaledHeight);
+            }
             return true;
         } catch (RuntimeException e) {
             // The second state write can fail after the first one succeeded.
@@ -275,6 +307,7 @@ public final class FsrUpscaler {
                 }
             }
             failed = true;
+            markFailureSignature();
             Hyperion.LOGGER.warn("FSR1 prototype disabled after render-target initialization failed", e);
             return false;
         }
@@ -356,6 +389,7 @@ public final class FsrUpscaler {
             if (fsr2Active) {
                 fsr2Failed = true;
             }
+            markFailureSignature();
             Hyperion.LOGGER.warn("Upscale pass failed; restoring the native target", e);
         } finally {
             fsr2Active = false;
@@ -605,6 +639,9 @@ public final class FsrUpscaler {
         // beginFrame re-evaluates every precondition from scratch.
         failed = false;
         fsr2Failed = false;
+        fsr2EngageLogged = false;
+        fsr1EngageLogged = false;
+        upscaleFailedSignature = null;
         fsr2Active = false;
         hasPreviousViewProjection = false;
         matricesCaptured = false;
@@ -641,9 +678,19 @@ public final class FsrUpscaler {
         }
     }
 
+    private void markFailureSignature() {
+        upscaleFailedSignature = upscaleConfigSignature();
+        lastUpscaleFailureMillis = System.currentTimeMillis();
+    }
+
+    private static String upscaleConfigSignature() {
+        return Hyperion.config.fsr1_enabled + ":" + Hyperion.config.fsr1_render_scale_percent
+                + ":" + Hyperion.config.fsr2_enabled + ":" + Hyperion.config.fsr2_render_scale_percent;
+    }
+
     private boolean reject(String reason) {
         if (!reason.equals(lastUnavailableReason)) {
-            Hyperion.LOGGER.info("FSR1 prototype is using the native path: {}", reason);
+            Hyperion.LOGGER.info("Upscaling is using the native path: {}", reason);
             lastUnavailableReason = reason;
         }
         return false;
