@@ -175,17 +175,26 @@ public final class Fsr2ShaderSource {
         if (extensions.isEmpty()) {
             return text;
         }
-        String source = body.toString();
-        int versionEnd = source.indexOf('\n');
-        if (versionEnd < 0 || !source.substring(0, versionEnd).strip().startsWith("#version")) {
+        String[] lines = body.toString().split("\n", -1);
+        int versionIndex = -1;
+        for (int i = 0; i < lines.length; i++) {
+            if (lines[i].strip().startsWith("#version")) {
+                versionIndex = i;
+                break;
+            }
+        }
+        if (versionIndex < 0) {
             return text;
         }
-        StringBuilder out = new StringBuilder(source.length() + 64);
-        out.append(source, 0, versionEnd + 1);
-        for (String extension : extensions) {
-            out.append(extension).append('\n');
+        StringBuilder out = new StringBuilder(text.length() + 64);
+        for (int i = 0; i < lines.length; i++) {
+            out.append(lines[i]).append('\n');
+            if (i == versionIndex) {
+                for (String extension : extensions) {
+                    out.append(extension).append('\n');
+                }
+            }
         }
-        out.append(source.substring(versionEnd + 1));
         return out.toString();
     }
 
@@ -277,6 +286,10 @@ public final class Fsr2ShaderSource {
                     case "define" -> {
                         if (isActive(stack)) {
                             define(rest);
+                            // The GLSL compiler expands macros itself; emitting
+                            // the directive keeps it in sync with the tracking
+                            // above (code lines are never expanded here).
+                            out.append(rawLine).append('\n');
                         }
                     }
                     case "undef" -> {
@@ -284,6 +297,7 @@ public final class Fsr2ShaderSource {
                             String name = firstToken(rest);
                             objectDefines.remove(name);
                             functionDefines.remove(name);
+                            out.append(rawLine).append('\n');
                         }
                     }
                     case "include" -> {
