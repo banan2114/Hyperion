@@ -172,7 +172,8 @@ scratch buffer for FOV extraction instead of allocating per frame. 1.6.25
 adds the remaining allocation/switch trims on the same path: the snapshot
 instance is reused across frames, texture/sampler bindings are read with
 indexed queries (no active-texture switching during capture), and the
-per-frame jitter offset no longer allocates an array.
+per-frame jitter offset no longer allocates an array. The 1.6.21-1.6.25
+diagnostic/fix sequence above is released as 1.7.0.
 
 ## Source and license
 
