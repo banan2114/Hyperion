@@ -5,6 +5,7 @@ import org.lwjgl.opengl.GL20C;
 import org.lwjgl.system.MemoryUtil;
 
 import java.nio.ByteBuffer;
+import java.nio.IntBuffer;
 import java.util.EnumMap;
 import java.util.Map;
 
@@ -110,7 +111,7 @@ public class Shader extends GlObject {
             }
             ByteBuffer buffer = MemoryUtil.memAlloc(length + 64);
             try {
-                GL20C.glGetShaderInfoLog(shader, null, buffer);
+                GL20C.glGetShaderInfoLog(shader, (IntBuffer) null, buffer);
                 return MemoryUtil.memASCII(buffer);
             } finally {
                 MemoryUtil.memFree(buffer);
@@ -124,7 +125,7 @@ public class Shader extends GlObject {
             }
             ByteBuffer buffer = MemoryUtil.memAlloc(length + 64);
             try {
-                GL20C.glGetProgramInfoLog(program, null, buffer);
+                GL20C.glGetProgramInfoLog(program, (IntBuffer) null, buffer);
                 return MemoryUtil.memASCII(buffer);
             } finally {
                 MemoryUtil.memFree(buffer);
