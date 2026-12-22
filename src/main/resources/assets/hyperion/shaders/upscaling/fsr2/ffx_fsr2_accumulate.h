@@ -249,13 +249,7 @@ void Accumulate(FfxInt32x2 iPxHrPos)
     LockState lockState = { FFX_FALSE , FFX_FALSE };
     if (params.bIsExistingSample && !params.bIsResetFrame) {
         ReprojectHistoryColor(params, fHistoryColor, fTemporalReactiveFactor, bInMotionLastFrame);
-#if HYPERION_FSR2_NO_LOCKS
-        // Lock status is never reprojected: with the lock pass skipped no
-        // new locks exist, lockState stays false/false and fLockStatus
-        // stays at its initialized zero (see UpdateLockStatus).
-#else
         lockState = ReprojectHistoryLockStatus(params, fLockStatus);
-#endif
     }
 
     FfxFloat32 fThisFrameReactiveFactor = ffxMax(params.fDilatedReactiveFactor, fTemporalReactiveFactor);
@@ -284,12 +278,7 @@ void Accumulate(FfxInt32x2 iPxHrPos)
 
     fHistoryColor = UnprepareRgb(fHistoryColor, Exposure());
 
-#if HYPERION_FSR2_NO_LOCKS
-    // Nothing to finalize: the lock status would only be written back to
-    // be reprojected next frame, and reprojecting it is compiled out above.
-#else
     FinalizeLockStatus(params, fLockStatus, fUpsampledColorAndWeight.w);
-#endif
 
     // Get new temporal reactive factor
     fTemporalReactiveFactor = ComputeTemporalReactiveFactor(params, fThisFrameReactiveFactor);
@@ -300,12 +289,7 @@ void Accumulate(FfxInt32x2 iPxHrPos)
 #if FFX_FSR2_OPTION_APPLY_SHARPENING == 0
     WriteUpscaledOutput(iPxHrPos, fHistoryColor);
 #endif
-#if HYPERION_FSR2_NO_LOCKS
-    // The new-locks texture's only reader is the lock-status
-    // reprojection compiled out above, so zeroing it per pixel is dead.
-#else
     StoreNewLocks(iPxHrPos, 0);
-#endif
 }
 
 #endif // FFX_FSR2_ACCUMULATE_H

@@ -209,32 +209,18 @@ points that Minecraft's GL 3.2 context does not export (hardware log:
 ARB_timer_query entry points with one query object per pass slot, and the
 log line also breaks out snapshot and constant-upload CPU time.
 
-1.7.4 hardware timings (80% scale) put the chain at ~1.6ms GPU:
-accumulate ~660us, depth-clip ~335us, reconstruct ~155us, lock ~140us,
-RCAS ~150us, SPD ~40us; host-side FSR2 work is only ~100-240us, so the
-chain is GPU-bound. 1.7.5 skips two passes whose outputs nothing consumes
-in this configuration: SPD (auto-exposure off; Exposure() reads the 1x1
-default) and Lock (thin-feature locks; accumulate zeroes newLocks after
-reading, so the texture simply stays zero). Timer queries are also primed
-at allocation to silence first-frame "Query object not found" errors.
-
-1.7.6 attacks the hot paths the 1.7.4 timings identified, without waiting
-for another hardware round. In accumulate (~660us): history reprojection
-now uses the approximate Lanczos polynomial instead of the reference
-sin-based weights (20 transcendental evaluations per pixel), and the
-whole lock-status machine is compiled out - with the lock pass skipped
-no locks are ever issued, and the shading-change input it consumed came
-from the skipped SPD pyramid anyway. In depth-clip (~335us): the 3x3
-reactive-mask similarity loop is dead when both masks are bound to 1x1
-zero textures, the depth-separation scale/exponent are hoisted out of
-the sample loop with exact multiply-cubes for the common exponent 3,
-motion divergence uses squared lengths instead of per-tap sqrt/divides,
-and the 9-tap depth-divergence scan is skipped whenever the temporal
-motion difference is already zero. Reconstruct no longer computes the
-lock-input luma whose only consumer was the lock pass. The simple
-passes move from 8x8 to 16x16 workgroups (16x8 for accumulate; none use
-shared memory). Host-side, the per-frame GL snapshot skips pixel-store
-state the frame path never touches and caches the context unit limits.
+1.7.5 skipped the SPD and Lock dispatches (their outputs seemed
+unconsumed) and 1.7.6 piled hot-path optimizations on top (approximate
+Lanczos history, a compiled-out lock path in accumulate, leaner
+depth-clip/reconstruct math, 16px workgroups). The 1.7.6 hardware
+run died immediately: the log ends in the same second as the first FSR2
+frame completes, with no Java exception and no GL error - the process
+went away on the GPU side. 1.7.7 therefore reverts both releases
+wholesale and restores the exact 1.7.4 pass chain (SPD and Lock running,
+reference Lanczos, 8x8 workgroups), the last configuration validated on
+hardware over a full session. The optimizations will be reintroduced
+one at a time, each behind its own hardware check, once the failure is
+attributed.
 
 ## Source and license
 

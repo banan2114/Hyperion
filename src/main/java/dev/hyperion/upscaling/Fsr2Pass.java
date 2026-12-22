@@ -344,12 +344,6 @@ public final class Fsr2Pass implements AutoCloseable {
                 return;
             }
             timerQueriesReady = true;
-            // Prime every object once: polling a never-begun query makes
-            // NVIDIA report "Query object not found" on the first frames.
-            for (int q : timerQueries) {
-                ARBOcclusionQuery.glBeginQueryARB(GL33C.GL_TIME_ELAPSED, q);
-                ARBOcclusionQuery.glEndQueryARB(GL33C.GL_TIME_ELAPSED);
-            }
         } catch (RuntimeException | LinkageError e) {
             timerQueriesReady = false;
         }
@@ -636,10 +630,7 @@ public final class Fsr2Pass implements AutoCloseable {
         }
         long cpuStart = System.nanoTime();
         long snapStart = System.nanoTime();
-        // Per-frame capture skips the pixel-store state: the frame path
-        // never uploads texture data (only buffer sub-data and clears),
-        // so those eight getters/setters would be pure overhead.
-        GlSnapshot snapshot = GlSnapshot.capture(false);
+        GlSnapshot snapshot = GlSnapshot.capture();
         snapNanosTotal += System.nanoTime() - snapStart;
         try {
             renderFrame(inputColorTexture, inputDepthTexture, renderWidth, renderHeight,
@@ -683,13 +674,9 @@ public final class Fsr2Pass implements AutoCloseable {
         int lumaSrv = odd ? lumaHistory2 : lumaHistory1;
         int lumaUav = odd ? lumaHistory1 : lumaHistory2;
 
-        // Workgroup sizes must match the shader-side
-        // FFX_FSR2_THREAD_GROUP_WIDTH/HEIGHT defines assembled in
-        // Fsr2ShaderSource (16x16 source passes and motion, 16x8
-        // accumulate; none of them use shared memory or barriers).
-        int srcGroupsX = ceilDiv(renderWidth, 16);
-        int srcGroupsY = ceilDiv(renderHeight, 16);
-        int dstGroupsX = ceilDiv(displayWidth, 16);
+        int srcGroupsX = ceilDiv(renderWidth, 8);
+        int srcGroupsY = ceilDiv(renderHeight, 8);
+        int dstGroupsX = ceilDiv(displayWidth, 8);
         int dstGroupsY = ceilDiv(displayHeight, 8);
 
         // Upstream clear jobs (first execution / accumulation reset).
@@ -704,10 +691,15 @@ public final class Fsr2Pass implements AutoCloseable {
             clearFloatTexture(sceneLuminance, GL11.GL_RED, 0.0f);
             clearFloatTexture(autoExposure, GL30C.GL_RG, -1.0f, 1.0e8f, 0.0f, 0.0f);
         }
+        clearTexture(spdAtomic, GL30C.GL_RED_INTEGER, GL11.GL_UNSIGNED_INT,
+                IntBuffer.wrap(new int[] {0}));
+
         long constStart = System.nanoTime();
         updateFsr2Constants(renderWidth, renderHeight, displayWidth, displayHeight,
                 jitterX, jitterY, deltaTimeMillis, fovVerticalRadians, cameraNear, cameraFar,
                 resetAccumulation);
+        SpdSetup spd = spdSetup(renderWidth, renderHeight);
+        updateSpdConstants(spd, renderWidth, renderHeight);
         updateRcasConstants(sharpness);
         updateMotionConstants(previousViewProjection, inverseCurrentViewProjection,
                 renderWidth, renderHeight);
@@ -725,10 +717,19 @@ public final class Fsr2Pass implements AutoCloseable {
             dispatch(motionProgram, srcGroupsX, srcGroupsY);
             endTimer(0);
 
-            // SPD luminance pyramid skipped: with auto-exposure off, its
-            // outputs (scene-luminance mips, exposure stats) have no
-            // consumers in this chain (Exposure() reads the 1x1 default).
+            // SPD luminance pyramid (also feeds lock's shading-change input).
+            bindSrv(0, inputColorTexture);
+            bindImage(1, spdAtomic, 0, ACCESS_READ_WRITE, FMT_R32UI);
+            bindImage(2, sceneLuminance, Math.min(4, sceneLuminanceLevels - 1),
+                    ACCESS_READ_WRITE, FMT_R16F);
+            bindImage(3, sceneLuminance, Math.min(5, sceneLuminanceLevels - 1),
+                    ACCESS_READ_WRITE, FMT_R16F);
+            bindImage(4, autoExposure, 0, ACCESS_READ_WRITE, FMT_RG32F);
+            bindUniform(5, cbFsr2);
+            bindUniform(6, cbSpd);
+            tracePass("spd");
             beginTimer(1);
+            dispatch(spdProgram, spd.dispatchX(), spd.dispatchY());
             endTimer(1);
 
             // Reconstruct previous depth + dilate velocity/depth.
@@ -776,13 +777,14 @@ public final class Fsr2Pass implements AutoCloseable {
             dispatch(depthClipProgram, srcGroupsX, srcGroupsY);
             endTimer(3);
 
-            // Lock pass skipped: thin-feature locks are an anti-shimmer
-            // refinement, and accumulate zeroes newLocks after reading it,
-            // so with no lock dispatch the texture stays zero (no new
-            // locks are ever issued). The reconstructed-depth reset the
-            // lock pass performed is redundant here: reconstruct rewrites
-            // every texel depth-clip reads, within the same frame.
+            // Lock: thin-feature locks + reconstructed-depth reset.
+            bindSrv(0, lockInputLuma);
+            bindImage(1, newLocks, 0, ACCESS_READ_WRITE, FMT_R8);
+            bindImage(2, reconstructedPrevDepth, 0, ACCESS_READ_WRITE, FMT_R32UI);
+            bindUniform(3, cbFsr2);
+            tracePass("lock");
             beginTimer(4);
+            dispatch(lockProgram, srcGroupsX, srcGroupsY);
             endTimer(4);
 
             // Accumulate (sharpen variant writes the internal color).
@@ -933,16 +935,8 @@ public final class Fsr2Pass implements AutoCloseable {
             cbFrameIndex++;
         }
         buffer.putInt(cbFrameIndex);
-        // deviceToViewDepth factors, inlined (was a float[4] allocation
-        // per frame; the render size only enters through the aspect).
-        float fMin = Math.min(cameraNear, cameraFar);
-        float fMax = Math.max(cameraNear, cameraFar);
-        float fQ = fMax / (fMin - fMax);
-        float aspect = renderWidth / (float) renderHeight;
-        float cotHalfFovY = (float) (Math.cos(fovVerticalRadians / 2.0)
-                / Math.sin(fovVerticalRadians / 2.0));
-        float a = cotHalfFovY / aspect;
-        buffer.putFloat(-fQ).putFloat(fQ * fMin).putFloat(1.0f / a).putFloat(1.0f / cotHalfFovY);
+        putVec4(buffer, deviceToViewDepth(renderWidth, renderHeight,
+                fovVerticalRadians, cameraNear, cameraFar));
         buffer.putFloat(jitterX).putFloat(jitterY);
         buffer.putFloat(1.0f / renderWidth).putFloat(1.0f / renderHeight);
         buffer.putFloat(renderWidth / (float) displayWidth);
@@ -958,9 +952,8 @@ public final class Fsr2Pass implements AutoCloseable {
         buffer.putFloat(1.0f); // preExposure (LDR pipeline, no auto exposure)
         buffer.putFloat(previousFramePreExposure);
         previousFramePreExposure = 1.0f;
-        // tan(atan(tan(fov/2) * aspect)) == tan(fov/2) * aspect for the
-        // fov range an FPS camera produces; saves two transcendentals.
-        float tanHalfFov = (float) Math.tan(fovVerticalRadians / 2.0) * aspect;
+        float aspect = renderWidth / (float) renderHeight;
+        float tanHalfFov = (float) Math.tan(Math.atan(Math.tan(fovVerticalRadians / 2.0) * aspect));
         buffer.putFloat(tanHalfFov);
         int targetPhaseCount = jitterPhaseCount(renderWidth, displayWidth);
         if (resetAccumulation || jitterPhaseCountState == 0.0f) {
@@ -976,6 +969,19 @@ public final class Fsr2Pass implements AutoCloseable {
         buffer.putFloat(1.0f); // dynamicResChangeFactor
         buffer.putFloat(1.0f); // viewSpaceToMetersFactor
         uploadUniform(cbFsr2, buffer);
+    }
+
+    private static float[] deviceToViewDepth(int renderWidth, int renderHeight,
+                                             float fovVerticalRadians, float cameraNear, float cameraFar) {
+        float fMin = Math.min(cameraNear, cameraFar);
+        float fMax = Math.max(cameraNear, cameraFar);
+        float fQ = fMax / (fMin - fMax);
+        float aspect = renderWidth / (float) renderHeight;
+        float cotHalfFovY = (float) (Math.cos(fovVerticalRadians / 2.0)
+                / Math.sin(fovVerticalRadians / 2.0));
+        float a = cotHalfFovY / aspect;
+        float b = cotHalfFovY;
+        return new float[] {-fQ, fQ * fMin, 1.0f / a, 1.0f / b};
     }
 
     private record SpdSetup(int dispatchX, int dispatchY, int numWorkGroups, int mips,
@@ -1030,6 +1036,12 @@ public final class Fsr2Pass implements AutoCloseable {
 
     private static void putIvec2(ByteBuffer buffer, int x, int y) {
         buffer.putInt(x).putInt(y);
+    }
+
+    private static void putVec4(ByteBuffer buffer, float[] values) {
+        for (float value : values) {
+            buffer.putFloat(value);
+        }
     }
 
     private static void putMat4(ByteBuffer buffer, Matrix4fc matrix) {
@@ -1223,7 +1235,6 @@ public final class Fsr2Pass implements AutoCloseable {
         private int unpackImageHeight;
         private int unpackLsbFirst;
         private int unpackSwapBytes;
-        private boolean pixelStoreSaved;
 
         // Render-thread only and never reentrant (capture is not called
         // from inside a captured frame): reuse one instance instead of
@@ -1232,12 +1243,7 @@ public final class Fsr2Pass implements AutoCloseable {
         private static final GlSnapshot INSTANCE = new GlSnapshot();
 
         static GlSnapshot capture() {
-            return capture(true);
-        }
-
-        static GlSnapshot capture(boolean includePixelStore) {
             GlSnapshot snapshot = INSTANCE;
-            snapshot.pixelStoreSaved = includePixelStore;
             snapshot.program = GL11C.glGetInteger(GL20C.GL_CURRENT_PROGRAM);
             snapshot.activeTexture = GL11C.glGetInteger(GL13C.GL_ACTIVE_TEXTURE);
             snapshot.vertexArray = GL11C.glGetInteger(GL30C.GL_VERTEX_ARRAY_BINDING);
@@ -1249,24 +1255,23 @@ public final class Fsr2Pass implements AutoCloseable {
             snapshot.cull = GL11C.glIsEnabled(GL11C.GL_CULL_FACE);
             snapshot.scissor = GL11C.glIsEnabled(GL11C.GL_SCISSOR_TEST);
             snapshot.depthMask = GL11C.glGetBoolean(GL11C.GL_DEPTH_WRITEMASK);
-            if (includePixelStore) {
-                snapshot.unpackAlignment = GL11C.glGetInteger(UNPACK_ALIGNMENT);
-                snapshot.unpackRowLength = GL11C.glGetInteger(UNPACK_ROW_LENGTH);
-                snapshot.unpackSkipPixels = GL11C.glGetInteger(UNPACK_SKIP_PIXELS);
-                snapshot.unpackSkipRows = GL11C.glGetInteger(UNPACK_SKIP_ROWS);
-                snapshot.unpackSkipImages = GL11C.glGetInteger(UNPACK_SKIP_IMAGES);
-                snapshot.unpackImageHeight = GL11C.glGetInteger(UNPACK_IMAGE_HEIGHT);
-                snapshot.unpackLsbFirst = GL11C.glGetInteger(UNPACK_LSB_FIRST);
-                snapshot.unpackSwapBytes = GL11C.glGetInteger(UNPACK_SWAP_BYTES);
-            }
+            snapshot.unpackAlignment = GL11C.glGetInteger(UNPACK_ALIGNMENT);
+            snapshot.unpackRowLength = GL11C.glGetInteger(UNPACK_ROW_LENGTH);
+            snapshot.unpackSkipPixels = GL11C.glGetInteger(UNPACK_SKIP_PIXELS);
+            snapshot.unpackSkipRows = GL11C.glGetInteger(UNPACK_SKIP_ROWS);
+            snapshot.unpackSkipImages = GL11C.glGetInteger(UNPACK_SKIP_IMAGES);
+            snapshot.unpackImageHeight = GL11C.glGetInteger(UNPACK_IMAGE_HEIGHT);
+            snapshot.unpackLsbFirst = GL11C.glGetInteger(UNPACK_LSB_FIRST);
+            snapshot.unpackSwapBytes = GL11C.glGetInteger(UNPACK_SWAP_BYTES);
             // Image units are capped by GL_MAX_IMAGE_UNITS (16 on common
             // desktop drivers); querying beyond it only produces
-            // GL_INVALID_VALUE spam (and a garbage "saved" binding). The
-            // limits are context constants, so cache them after first use
-            // instead of paying three glGetInteger calls every frame.
-            snapshot.imageUnits = Math.min(SAVED_IMAGE_UNITS, maxImageUnits());
-            snapshot.textureUnits = Math.min(SAVED_TEXTURE_UNITS, maxTextureUnits());
-            snapshot.uboUnits = Math.min(SAVED_UBO_UNITS, maxUboUnits());
+            // GL_INVALID_VALUE spam (and a garbage "saved" binding).
+            snapshot.imageUnits = Math.min(SAVED_IMAGE_UNITS,
+                    Math.max(0, GL11C.glGetInteger(MAX_IMAGE_UNITS)));
+            snapshot.textureUnits = Math.min(SAVED_TEXTURE_UNITS,
+                    Math.max(0, GL11C.glGetInteger(MAX_TEXTURE_IMAGE_UNITS)));
+            snapshot.uboUnits = Math.min(SAVED_UBO_UNITS,
+                    Math.max(0, GL11C.glGetInteger(MAX_UNIFORM_BUFFER_BINDINGS)));
             for (int i = 0; i < SAVED_UNITS; i++) {
                 if (i < snapshot.textureUnits) {
                     // Indexed queries: no active-texture switching needed
@@ -1286,31 +1291,6 @@ public final class Fsr2Pass implements AutoCloseable {
             }
             GlStateManager._activeTexture(snapshot.activeTexture);
             return snapshot;
-        }
-
-        private static int cachedMaxImageUnits = -1;
-        private static int cachedMaxTextureUnits = -1;
-        private static int cachedMaxUboUnits = -1;
-
-        private static int maxImageUnits() {
-            if (cachedMaxImageUnits < 0) {
-                cachedMaxImageUnits = Math.max(0, GL11C.glGetInteger(MAX_IMAGE_UNITS));
-            }
-            return cachedMaxImageUnits;
-        }
-
-        private static int maxTextureUnits() {
-            if (cachedMaxTextureUnits < 0) {
-                cachedMaxTextureUnits = Math.max(0, GL11C.glGetInteger(MAX_TEXTURE_IMAGE_UNITS));
-            }
-            return cachedMaxTextureUnits;
-        }
-
-        private static int maxUboUnits() {
-            if (cachedMaxUboUnits < 0) {
-                cachedMaxUboUnits = Math.max(0, GL11C.glGetInteger(MAX_UNIFORM_BUFFER_BINDINGS));
-            }
-            return cachedMaxUboUnits;
         }
 
         private static IntBuffer vectorBuffer;
@@ -1371,16 +1351,14 @@ public final class Fsr2Pass implements AutoCloseable {
             GlStateManager._depthMask(depthMask);
             GlStateManager._colorMask(colorMask[0] != 0, colorMask[1] != 0,
                     colorMask[2] != 0, colorMask[3] != 0);
-            if (pixelStoreSaved) {
-                GL11.glPixelStorei(UNPACK_ALIGNMENT, unpackAlignment);
-                GL11.glPixelStorei(UNPACK_ROW_LENGTH, unpackRowLength);
-                GL11.glPixelStorei(UNPACK_SKIP_PIXELS, unpackSkipPixels);
-                GL11.glPixelStorei(UNPACK_SKIP_ROWS, unpackSkipRows);
-                GL11.glPixelStorei(UNPACK_SKIP_IMAGES, unpackSkipImages);
-                GL11.glPixelStorei(UNPACK_IMAGE_HEIGHT, unpackImageHeight);
-                GL11.glPixelStorei(UNPACK_LSB_FIRST, unpackLsbFirst);
-                GL11.glPixelStorei(UNPACK_SWAP_BYTES, unpackSwapBytes);
-            }
+            GL11.glPixelStorei(UNPACK_ALIGNMENT, unpackAlignment);
+            GL11.glPixelStorei(UNPACK_ROW_LENGTH, unpackRowLength);
+            GL11.glPixelStorei(UNPACK_SKIP_PIXELS, unpackSkipPixels);
+            GL11.glPixelStorei(UNPACK_SKIP_ROWS, unpackSkipRows);
+            GL11.glPixelStorei(UNPACK_SKIP_IMAGES, unpackSkipImages);
+            GL11.glPixelStorei(UNPACK_IMAGE_HEIGHT, unpackImageHeight);
+            GL11.glPixelStorei(UNPACK_LSB_FIRST, unpackLsbFirst);
+            GL11.glPixelStorei(UNPACK_SWAP_BYTES, unpackSwapBytes);
         }
 
         private static void restoreEnabled(int capability, boolean enabled) {

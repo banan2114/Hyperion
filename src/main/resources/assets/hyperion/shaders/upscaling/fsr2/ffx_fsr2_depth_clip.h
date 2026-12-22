@@ -29,19 +29,6 @@ FfxFloat32 ComputeDepthClip(FfxFloat32x2 fUvSample, FfxFloat32 fCurrentDepthSamp
     FfxFloat32 fCurrentDepthViewSpace = GetViewSpaceDepth(fCurrentDepthSample);
     BilinearSamplingData bilinearInfo = GetBilinearSamplingData(fUvSample, RenderSize());
 
-    // Loop-invariant separation scale, hoisted out of the sample loop: the
-    // center view position is (0, 0, Z) and the corner is Z * (-dev2, dev3, 1),
-    // so |Z| cancels in length(corner) / length(center) and the ratio is a
-    // per-frame constant. The exponent is likewise uniform across samples
-    // (exactly 3.0 at/above 1080p), which lets the loop use multiply cubes
-    // instead of the generic pow path.
-    const FfxFloat32x4 fDeviceToViewDepth = DeviceToViewSpaceTransformFactors();
-    const FfxFloat32 Kfov = sqrt(fDeviceToViewDepth[2] * fDeviceToViewDepth[2]
-            + fDeviceToViewDepth[3] * fDeviceToViewDepth[3] + 1.0f);
-    const FfxFloat32 fKsepScale = 1.37e-05f * Kfov * length(FfxFloat32x2(RenderSize()));
-    const FfxFloat32 fResolutionFactor = ffxSaturate(length(FfxFloat32x2(RenderSize())) / length(FfxFloat32x2(1920.0f, 1080.0f)));
-    const FfxFloat32 fPower = ffxLerp(1.0f, 3.0f, fResolutionFactor);
-
     FfxFloat32 fDilatedSum = 0.0f;
     FfxFloat32 fDepth = 0.0f;
     FfxFloat32 fWeightSum = 0.0f;
@@ -67,13 +54,19 @@ FfxFloat32 ComputeDepthClip(FfxFloat32x2 fUvSample, FfxFloat32 fCurrentDepthSamp
                     const FfxFloat32 fPlaneDepth = ffxMax(fPrevDepthSample, fCurrentDepthSample);
 #endif
                     
-                    const FfxFloat32 fDepthThreshold = ffxMax(fCurrentDepthViewSpace, fPrevNearestDepthViewSpace);
-                    const FfxFloat32 fRequiredDepthSeparation = fKsepScale * fDepthThreshold;
+                    const FfxFloat32x3 fCenter = GetViewSpacePosition(FfxInt32x2(RenderSize() * 0.5f), RenderSize(), fPlaneDepth);
+                    const FfxFloat32x3 fCorner = GetViewSpacePosition(FfxInt32x2(0, 0), RenderSize(), fPlaneDepth);
 
-                    const FfxFloat32 fPowBase = ffxSaturate(FfxFloat32(fRequiredDepthSeparation / fDepthDiff));
-                    const FfxFloat32 fPowResult = (fPower == 3.0f) ? fPowBase * fPowBase * fPowBase
-                        : (fPower == 1.0f) ? fPowBase : ffxPow(fPowBase, fPower);
-                    fDepth += fPowResult * fWeight;
+                    const FfxFloat32 fHalfViewportWidth = length(FfxFloat32x2(RenderSize()));
+                    const FfxFloat32 fDepthThreshold = ffxMax(fCurrentDepthViewSpace, fPrevNearestDepthViewSpace);
+
+                    const FfxFloat32 Ksep = 1.37e-05f;
+                    const FfxFloat32 Kfov = length(fCorner) / length(fCenter);
+                    const FfxFloat32 fRequiredDepthSeparation = Ksep * Kfov * fHalfViewportWidth * fDepthThreshold;
+
+                    const FfxFloat32 fResolutionFactor = ffxSaturate(length(FfxFloat32x2(RenderSize())) / length(FfxFloat32x2(1920.0f, 1080.0f)));
+                    const FfxFloat32 fPower = ffxLerp(1.0f, 3.0f, fResolutionFactor);
+                    fDepth += ffxPow(ffxSaturate(FfxFloat32(fRequiredDepthSeparation / fDepthDiff)), fPower) * fWeight;
                     fWeightSum += fWeight;
                 }
             }
@@ -89,12 +82,7 @@ FfxFloat32 ComputeMotionDivergence(FfxInt32x2 iPxPos, FfxInt32x2 iPxInputMotionV
 
     FfxFloat32x2 fMotionVectorNucleus = LoadInputMotionVector(iPxPos);
     FfxFloat32 fNucleusVelocityLr = length(fMotionVectorNucleus * RenderSize());
-    // Squared running maximum velocity: lengths are non-negative, so
-    // max(length)^2 == max(length^2), and dot(a, b) / maxLenSq is the same
-    // value as dot(a / maxLen, b / maxLen) - without a sqrt and two
-    // divisions per tap. The denominator is the running maximum including
-    // the current tap, exactly as in the original formulation.
-    FfxFloat32 fMaxVelocityUvSq = dot(fMotionVectorNucleus, fMotionVectorNucleus);
+    FfxFloat32 fMaxVelocityUv = length(fMotionVectorNucleus);
 
     const FfxFloat32 MotionVectorVelocityEpsilon = 1e-02f;
 
@@ -105,14 +93,16 @@ FfxFloat32 ComputeMotionDivergence(FfxInt32x2 iPxPos, FfxInt32x2 iPxInputMotionV
                 FfxInt32x2 sp = ClampLoad(iPxPos, FfxInt32x2(x, y), iPxInputMotionVectorSize);
 
                 FfxFloat32x2 fMotionVector = LoadInputMotionVector(sp);
+                FfxFloat32 fVelocityUv = length(fMotionVector);
 
-                fMaxVelocityUvSq = ffxMax(dot(fMotionVector, fMotionVector), fMaxVelocityUvSq);
-                minconvergence = ffxMin(minconvergence, dot(fMotionVector, fMotionVectorNucleus) / fMaxVelocityUvSq);
+                fMaxVelocityUv = ffxMax(fVelocityUv, fMaxVelocityUv);
+                fVelocityUv = ffxMax(fVelocityUv, fMaxVelocityUv);
+                minconvergence = ffxMin(minconvergence, dot(fMotionVector / fVelocityUv, fMotionVectorNucleus / fVelocityUv));
             }
         }
     }
 
-    return ffxSaturate(1.0f - minconvergence) * ffxSaturate(sqrt(fMaxVelocityUvSq) / 0.01f);
+    return ffxSaturate(1.0f - minconvergence) * ffxSaturate(fMaxVelocityUv / 0.01f);
 }
 
 FfxFloat32 ComputeDepthDivergence(FfxInt32x2 iPxPos)
@@ -152,28 +142,15 @@ FfxFloat32 ComputeTemporalMotionDivergence(FfxInt32x2 iPxPos)
     FfxFloat32x2 fPrevMotionVector = SamplePreviousDilatedMotionVector(fReprojectedUv);
 
     float fPxDistance = length(fMotionVector * DisplaySize());
-    if (fPxDistance <= 1.0f) {
-        return 0.0f;
-    }
-    // The exponent is the constant 3 and the base is a non-negative
-    // distance ratio, so saturate(cube(t)) == cube(saturate(t)).
-    FfxFloat32 fCubeBase = ffxSaturate(fPxDistance / 20.0f);
-    return ffxLerp(0.0f, 1.0f - ffxSaturate(length(fPrevMotionVector) / length(fMotionVector)), fCubeBase * fCubeBase * fCubeBase);
+    return fPxDistance > 1.0f ? ffxLerp(0.0f, 1.0f - ffxSaturate(length(fPrevMotionVector) / length(fMotionVector)), ffxSaturate(ffxPow(fPxDistance / 20.0f, 3.0f))) : 0;
 }
 
 void PreProcessReactiveMasks(FfxInt32x2 iPxLrPos, FfxFloat32 fMotionDivergence)
 {
-    FfxFloat32x2 fReactiveFactor = FfxFloat32x2(0.0f, fMotionDivergence);
-
-#if HYPERION_FSR2_ZERO_REACTIVE_MASKS
-    // The host binds 1x1 zero textures for both masks, so every mask
-    // sample below is zero, the weighted samples stay zero, and the
-    // factor can never rise above (0, fMotionDivergence). Skip the
-    // 3x3 color-similarity loop entirely in that configuration.
-#else
     // Compensate for bilinear sampling in accumulation pass
 
     FfxFloat32x3 fReferenceColor = LoadInputColor(iPxLrPos).xyz;
+    FfxFloat32x2 fReactiveFactor = FfxFloat32x2(0.0f, fMotionDivergence);
 
     float fMasksSum = 0.0f;
 
@@ -222,8 +199,6 @@ void PreProcessReactiveMasks(FfxInt32x2 iPxLrPos, FfxFloat32 fMotionDivergence)
             fReactiveFactor = ffxMax(fReactiveFactor, FfxFloat32x2(fWeightedReactiveSample, fWeightedTransparencyAndCompositionSample));
         }
     }
-
-#endif
 
     StoreDilatedReactiveMasks(iPxLrPos, fReactiveFactor);
 }
@@ -275,13 +250,7 @@ void DepthClip(FfxInt32x2 iPxPos)
 #endif
 
     FfxFloat32 fMotionDivergence = ComputeMotionDivergence(iSamplePos, RenderSize());
-    // Depth divergence is non-negative, so a zero temporal difference
-    // saturates to zero regardless of it; skip the 9-tap depth scan in
-    // that case (the common case for a still or slow camera).
-    FfxFloat32 fTemporalMotionDifference = ComputeTemporalMotionDivergence(iPxPos);
-    if (fTemporalMotionDifference > 0.0f) {
-        fTemporalMotionDifference = ffxSaturate(fTemporalMotionDifference - ComputeDepthDivergence(iPxPos));
-    }
+    FfxFloat32 fTemporalMotionDifference = ffxSaturate(ComputeTemporalMotionDivergence(iPxPos) - ComputeDepthDivergence(iPxPos));
 
     PreProcessReactiveMasks(iPxPos, ffxMax(fTemporalMotionDifference, fMotionDivergence));
 }
