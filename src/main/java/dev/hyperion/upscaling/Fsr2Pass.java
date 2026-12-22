@@ -4,7 +4,7 @@ import com.mojang.blaze3d.platform.GlStateManager;
 import dev.hyperion.gl.shader.Shader;
 import dev.hyperion.Hyperion;
 import dev.hyperion.gl.shader.ShaderType;
-import org.lwjgl.opengl.ARBTimerQuery;
+import org.lwjgl.opengl.ARBOcclusionQuery;
 import org.lwjgl.opengl.GL;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL11C;
@@ -278,7 +278,7 @@ public final class Fsr2Pass implements AutoCloseable {
         }
         if (cbFsr2 != 0) GL15C.glDeleteBuffers(cbFsr2);
         if (timerQueriesReady && timerQueries != null) {
-            ARBTimerQuery.glDeleteQueriesARB(IntBuffer.wrap(timerQueries));
+            ARBOcclusionQuery.glDeleteQueriesARB(IntBuffer.wrap(timerQueries));
         }
         timerQueries = null;
         timerQueriesReady = false;
@@ -337,7 +337,7 @@ public final class Fsr2Pass implements AutoCloseable {
             // the core 3.3 names (GL33C calls silently yielded no objects,
             // which the 1.7.3 hardware log showed as "Query object not
             // found" spam and zero timings).
-            ARBTimerQuery.glGenQueriesARB(timerScratch);
+            ARBOcclusionQuery.glGenQueriesARB(timerScratch);
             timerScratch.rewind();
             timerScratch.get(timerQueries);
             if (timerQueries[0] == 0) {
@@ -361,10 +361,10 @@ public final class Fsr2Pass implements AutoCloseable {
             for (int s = 0; s < TIMER_SECTIONS; s++) {
                 int query = timerQueries[base + s];
                 timerScratch.position(0);
-                ARBTimerQuery.glGetQueryObjectuivARB(query, GL33C.GL_QUERY_RESULT_AVAILABLE, timerScratch);
+                ARBOcclusionQuery.glGetQueryObjectuivARB(query, GL33C.GL_QUERY_RESULT_AVAILABLE, timerScratch);
                 if (timerScratch.get(0) != 0) {
                     timerScratch.position(0);
-                    ARBTimerQuery.glGetQueryObjectuivARB(query, GL33C.GL_QUERY_RESULT, timerScratch);
+                    ARBOcclusionQuery.glGetQueryObjectuivARB(query, GL33C.GL_QUERY_RESULT, timerScratch);
                     gpuNanos[s] += Integer.toUnsignedLong(timerScratch.get(0));
                     gpuCounts[s]++;
                 }
@@ -379,7 +379,7 @@ public final class Fsr2Pass implements AutoCloseable {
             return;
         }
         try {
-            ARBTimerQuery.glBeginQueryARB(ARBTimerQuery.GL_TIME_ELAPSED_ARB,
+            ARBOcclusionQuery.glBeginQueryARB(GL33C.GL_TIME_ELAPSED,
                     timerQueries[timerSlot * TIMER_SECTIONS + section]);
         } catch (RuntimeException | LinkageError e) {
             timerQueriesReady = false;
@@ -391,7 +391,7 @@ public final class Fsr2Pass implements AutoCloseable {
             return;
         }
         try {
-            ARBTimerQuery.glEndQueryARB(ARBTimerQuery.GL_TIME_ELAPSED_ARB);
+            ARBOcclusionQuery.glEndQueryARB(GL33C.GL_TIME_ELAPSED);
         } catch (RuntimeException | LinkageError e) {
             timerQueriesReady = false;
         }
@@ -1186,7 +1186,7 @@ public final class Fsr2Pass implements AutoCloseable {
         }
         if (cbFsr2 != 0) GL15C.glDeleteBuffers(cbFsr2);
         if (timerQueriesReady && timerQueries != null) {
-            ARBTimerQuery.glDeleteQueriesARB(IntBuffer.wrap(timerQueries));
+            ARBOcclusionQuery.glDeleteQueriesARB(IntBuffer.wrap(timerQueries));
         }
         timerQueries = null;
         timerQueriesReady = false;
