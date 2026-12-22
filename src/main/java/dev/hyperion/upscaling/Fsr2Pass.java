@@ -69,6 +69,14 @@ public final class Fsr2Pass implements AutoCloseable {
     private static final int ACCESS_READ_WRITE = 0x88BA;
     private static final int ACCESS_WRITE_ONLY = 0x88B9;
     private static final int SAVED_UNITS = 24;
+    // Highest texture/sampler, image and UBO units this pass chain ever
+    // binds (accumulate SRV 12, image 6, UBO 6). The snapshot only saves
+    // and restores these ranges: querying every unit the context exposes
+    // costs ~100 synchronous glGet calls per frame, which measurably
+    // tanks the frame rate (1.6.23 hardware: 605 native -> 423 fps FSR2).
+    private static final int SAVED_TEXTURE_UNITS = 13;
+    private static final int SAVED_IMAGE_UNITS = 8;
+    private static final int SAVED_UBO_UNITS = 7;
     private static final int CLAMP_TO_EDGE = 0x812F;
     private static final int UBO_TARGET = 0x8A11; // GL_UNIFORM_BUFFER (GL 3.1)
     private static final int UBO_BINDING = 0x8A28; // GL_UNIFORM_BUFFER_BINDING (GL 3.1)
@@ -694,7 +702,7 @@ public final class Fsr2Pass implements AutoCloseable {
         // incomplete texture returns zero - which would zero out the
         // motion vectors and exposure reads. Default every unit to
         // NEAREST and switch only textureLod units to linear per pass.
-        for (int unit = 0; unit <= 15; unit++) {
+        for (int unit = 0; unit < SAVED_TEXTURE_UNITS; unit++) {
             GL33C.glBindSampler(unit, pointSampler);
         }
     }
@@ -718,10 +726,21 @@ public final class Fsr2Pass implements AutoCloseable {
         GL31C.glBindBufferBase(UBO_TARGET, binding, buffer);
     }
 
+    // Between consecutive compute passes only texture fetches, image
+    // accesses, atomics and storage buffers can observe the previous
+    // dispatch's writes. GL_ALL_BARRIER_BITS additionally drains
+    // command/query/element state the chain never touches and costs
+    // real frame time on this driver.
+    private static final int PASS_BARRIER =
+            GL43C.GL_TEXTURE_FETCH_BARRIER_BIT
+            | GL43C.GL_SHADER_IMAGE_ACCESS_BARRIER_BIT
+            | GL43C.GL_ATOMIC_COUNTER_BARRIER_BIT
+            | GL43C.GL_SHADER_STORAGE_BARRIER_BIT;
+
     private static void dispatch(Shader program, int groupsX, int groupsY) {
         GlStateManager._glUseProgram(program.getId());
         GL43C.glDispatchCompute(groupsX, groupsY, 1);
-        GL43C.glMemoryBarrier(GL43C.GL_ALL_BARRIER_BITS);
+        GL43C.glMemoryBarrier(PASS_BARRIER);
     }
 
     private static int ceilDiv(int value, int divisor) {
@@ -1058,11 +1077,11 @@ public final class Fsr2Pass implements AutoCloseable {
             // Image units are capped by GL_MAX_IMAGE_UNITS (16 on common
             // desktop drivers); querying beyond it only produces
             // GL_INVALID_VALUE spam (and a garbage "saved" binding).
-            snapshot.imageUnits = Math.min(SAVED_UNITS,
+            snapshot.imageUnits = Math.min(SAVED_IMAGE_UNITS,
                     Math.max(0, GL11C.glGetInteger(MAX_IMAGE_UNITS)));
-            snapshot.textureUnits = Math.min(SAVED_UNITS,
+            snapshot.textureUnits = Math.min(SAVED_TEXTURE_UNITS,
                     Math.max(0, GL11C.glGetInteger(MAX_TEXTURE_IMAGE_UNITS)));
-            snapshot.uboUnits = Math.min(SAVED_UNITS,
+            snapshot.uboUnits = Math.min(SAVED_UBO_UNITS,
                     Math.max(0, GL11C.glGetInteger(MAX_UNIFORM_BUFFER_BINDINGS)));
             for (int i = 0; i < SAVED_UNITS; i++) {
                 if (i < snapshot.textureUnits) {

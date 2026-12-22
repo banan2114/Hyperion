@@ -159,7 +159,16 @@ mod's native writes. 1.6.23 therefore also assembles every pass at GLSL
 430 instead of upstream's 450, removing the remaining off-spec shader
 compile path under Minecraft's OpenGL 3.2 context (compute dispatch,
 image load/store/atomics and bitfield operations are all core in 430; all
-six passes revalidated with glslang).
+six passes revalidated with glslang). The 1.6.23 hardware run confirmed
+the crash is gone (FSR2 runs stably), but measured slower than native
+(423 vs 605 fps; FSR1 650) at 75% scale. The overhead was host-side: the
+per-frame state snapshot queried every texture/image/UBO unit the context
+exposes (~100 synchronous glGet round-trips per frame) and every dispatch
+ended with `GL_ALL_BARRIER_BITS`. 1.6.24 trims the snapshot to the units
+the chain actually touches (texture/sampler 0-12, image 0-7, UBO 0-6),
+uses targeted pass barriers (texture fetch + image access + atomics +
+storage), reduces `bindSamplers` to the same texture range, and reuses a
+scratch buffer for FOV extraction instead of allocating per frame.
 
 ## Source and license
 

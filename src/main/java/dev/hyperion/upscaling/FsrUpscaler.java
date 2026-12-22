@@ -474,21 +474,23 @@ public final class FsrUpscaler {
      * projection. Jitter only touches column 3 rows 0/1, so the jittered
      * matrix yields identical values.
      */
+    // Render-thread scratch reused every frame (was memAlloc/memFree per call).
+    private static FloatBuffer fovScratch;
+
     private static float[] extractFovNearFar(Matrix4fc projection) {
-        FloatBuffer buffer = MemoryUtil.memAllocFloat(16);
-        try {
-            projection.getToAddress(MemoryUtil.memAddress(buffer));
-            buffer.rewind();
-            float p11 = buffer.get(5);
-            float p22 = buffer.get(10);
-            float p23 = buffer.get(14);
-            float fovY = 2.0f * (float) Math.atan(1.0 / p11);
-            float near = p23 / (p22 - 1.0f);
-            float far = p23 / (p22 + 1.0f);
-            return new float[] {fovY, near, far};
-        } finally {
-            MemoryUtil.memFree(buffer);
+        if (fovScratch == null) {
+            fovScratch = MemoryUtil.memAllocFloat(16);
         }
+        FloatBuffer buffer = fovScratch;
+        projection.getToAddress(MemoryUtil.memAddress(buffer));
+        buffer.rewind();
+        float p11 = buffer.get(5);
+        float p22 = buffer.get(10);
+        float p23 = buffer.get(14);
+        float fovY = 2.0f * (float) Math.atan(1.0 / p11);
+        float near = p23 / (p22 - 1.0f);
+        float far = p23 / (p22 + 1.0f);
+        return new float[] {fovY, near, far};
     }
 
     /**
