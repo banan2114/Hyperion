@@ -50,6 +50,8 @@ class Fsr2ShaderSourceTest {
             assertFalse(source.contains("s_PointClamp"), "sampler constructor remains");
             assertFalse(source.contains("FfxUInt32 bitfieldInsert(FfxUInt32 src"),
                     "bitfieldInsert overload clash remains");
+            assertFalse(source.contains("FfxUInt32 bitfieldExtract(FfxUInt32 src"),
+                    "bitfieldExtract overload clash remains");
             for (String line : source.split("\n")) {
                 if (line.contains("uniform image2D") || line.contains("uniform uimage2D")) {
                     assertTrue(IMAGE_FORMATS.stream().anyMatch(line::contains),

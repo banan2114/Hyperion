@@ -159,6 +159,16 @@ public final class Fsr2ShaderSource {
         // "too many parameters"), so rename the helper; it has no callers.
         text = text.replace("FfxUInt32 bitfieldInsert(FfxUInt32 src, FfxUInt32 ins, FfxUInt32 mask)",
                 "FfxUInt32 ffxBitfieldInsert(FfxUInt32 src, FfxUInt32 ins, FfxUInt32 mask)");
+        // Same clash for the extract helper: its body calls the builtin
+        // 3-argument bitfieldExtract, which NVIDIA resolves to the helper
+        // itself (C5005 "recursive call") and refuses to link. Rename the
+        // helper and its callers (they pass uint offsets, which do not
+        // implicitly convert to the builtin's int parameters); the helper
+        // body keeps calling the builtin with explicit int casts.
+        text = text.replace("return bitfieldExtract(src, FfxInt32(off), FfxInt32(bits));",
+                "return ffxBuiltinBitfieldExtract(src, FfxInt32(off), FfxInt32(bits));");
+        text = text.replace("bitfieldExtract(", "ffxBitfieldExtract(");
+        text = text.replace("ffxBuiltinBitfieldExtract(", "bitfieldExtract(");
         // Separate texture/sampler types (uniform texture2D + a bare
         // `uniform sampler`) are Vulkan-style GLSL that strict desktop GL
         // compilers reject in this context (NVIDIA failed the declaration

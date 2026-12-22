@@ -43,23 +43,24 @@ public final class Fsr2Pass implements AutoCloseable {
     private static final int FMT_RG8 = 0x822B;
     private static final int FMT_R16F = 0x822D;
     private static final int FMT_R32F = 0x822E;
-    private static final int FMT_RG16F = 0x823F;
+    private static final int FMT_RG16F = 0x822F;
     private static final int FMT_RG32F = 0x8230;
     private static final int FMT_RGBA16F = 0x881A;
     private static final int FMT_RGBA8 = 0x8058;
-    private static final int FMT_R32UI = 0x8234;
+    private static final int FMT_R32UI = 0x8236;
     private static final int FMT_R16_SNORM = 0x8F98;
     private static final int MAX_IMAGE_UNITS = 0x8F38;
     private static final int IMAGE_BINDING_NAME = 0x8F3A;
     private static final int IMAGE_BINDING_LEVEL = 0x8F3B;
     private static final int IMAGE_BINDING_ACCESS = 0x8F3E;
-    private static final int IMAGE_BINDING_FORMAT = 0x8F3F;
+    private static final int IMAGE_BINDING_FORMAT = 0x906E;
+    private static final int SAMPLER_BINDING = 0x8919;
     private static final int ACCESS_READ_WRITE = 0x88BA;
     private static final int ACCESS_WRITE_ONLY = 0x88B9;
     private static final int SAVED_UNITS = 24;
     private static final int CLAMP_TO_EDGE = 0x812F;
-    private static final int UBO_TARGET = 0x8E37; // GL_UNIFORM_BUFFER (GL 3.1)
-    private static final int UBO_BINDING = 0x8E37; // GL_UNIFORM_BUFFER_BINDING (GL 3.1)
+    private static final int UBO_TARGET = 0x8A11; // GL_UNIFORM_BUFFER (GL 3.1)
+    private static final int UBO_BINDING = 0x8A28; // GL_UNIFORM_BUFFER_BINDING (GL 3.1)
     private static final long NO_TEXTURE = 0L;
 
     private Shader spdProgram;
@@ -867,7 +868,7 @@ public final class Fsr2Pass implements AutoCloseable {
             for (int i = 0; i < SAVED_UNITS; i++) {
                 GlStateManager._activeTexture(GL13C.GL_TEXTURE0 + i);
                 snapshot.textureBindings[i] = GL11C.glGetInteger(GL11C.GL_TEXTURE_BINDING_2D);
-                snapshot.samplerBindings[i] = GL11C.glGetInteger(0x8BDD /* GL_SAMPLER_BINDING */);
+                snapshot.samplerBindings[i] = GL11C.glGetInteger(SAMPLER_BINDING);
                 if (i < snapshot.imageUnits) {
                     snapshot.imageBindings[i] = queryIndexed(IMAGE_BINDING_NAME, i);
                     snapshot.imageLevels[i] = queryIndexed(IMAGE_BINDING_LEVEL, i);
