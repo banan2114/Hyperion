@@ -124,7 +124,11 @@ not reach `latest.log` under CurseForge, and the state snapshot walked a fixed
 24 texture/sampler/UBO units regardless of the context limits. 1.6.19 routes
 the drain through the log4j logger, traces every pass boundary of the first
 frame, caps snapshot units by the queried limits, and uses direct buffers for
-the vector queries.
+the vector queries. The 1.6.19 hardware run then worked end-to-end (FSR2
+engaged, no crash) but the output only covered the left quarter of the screen:
+the RCAS dispatch used `ceilDiv(w, 64) x h` while the shader remaps each
+workgroup onto a 16x16 tile, so only the leftmost 640 of 2560 columns were
+ever written. Fixed to a 16x16 tile dispatch in 1.6.20.
 
 ## Source and license
 

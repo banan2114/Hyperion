@@ -654,7 +654,11 @@ public final class Fsr2Pass implements AutoCloseable {
             bindUniform(3, cbFsr2);
             bindUniform(4, cbRcas);
             tracePass("rcas");
-            dispatch(rcasProgram, ceilDiv(displayWidth, 64), displayHeight);
+            // RCAS remaps each 64-thread workgroup onto a 16x16 tile
+            // (ffxRemapForQuad + +-8 offsets), so dispatch is in 16px
+            // tiles on both axes - NOT ceilDiv(w, 64) x h, which only
+            // covered the left quarter of the output.
+            dispatch(rcasProgram, ceilDiv(displayWidth, 16), ceilDiv(displayHeight, 16));
 
             tracePass("copy");
             copyOutput(displayWidth, displayHeight);
