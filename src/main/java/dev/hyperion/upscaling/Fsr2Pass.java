@@ -343,30 +343,47 @@ public final class Fsr2Pass implements AutoCloseable {
         if (!timerQueriesReady) {
             return;
         }
-        int base = timerSlot * TIMER_SECTIONS * 2;
-        for (int s = 0; s < TIMER_SECTIONS; s++) {
-            int endQuery = timerQueries[base + s * 2 + 1];
-            GL33C.glGetQueryObjectuiv(endQuery, GL33C.GL_QUERY_RESULT_AVAILABLE, timerScratch);
-            timerScratch.rewind();
-            if (timerScratch.get() != 0) {
-                GL33C.glGetQueryObjectuiv(endQuery, GL33C.GL_QUERY_RESULT, timerScratch);
-                timerScratch.rewind();
-                gpuNanos[s] += Integer.toUnsignedLong(timerScratch.get());
-                gpuCounts[s]++;
+        // Timing is diagnostic-only: any failure disables it silently
+        // instead of failing the frame (the 1.7.2 scratch-position bug
+        // latched FSR2 off entirely - never again).
+        try {
+            int base = timerSlot * TIMER_SECTIONS * 2;
+            for (int s = 0; s < TIMER_SECTIONS; s++) {
+                int endQuery = timerQueries[base + s * 2 + 1];
+                timerScratch.position(0);
+                GL33C.glGetQueryObjectuiv(endQuery, GL33C.GL_QUERY_RESULT_AVAILABLE, timerScratch);
+                if (timerScratch.get(0) != 0) {
+                    timerScratch.position(0);
+                    GL33C.glGetQueryObjectuiv(endQuery, GL33C.GL_QUERY_RESULT, timerScratch);
+                    gpuNanos[s] += Integer.toUnsignedLong(timerScratch.get(0));
+                    gpuCounts[s]++;
+                }
             }
+        } catch (RuntimeException | LinkageError e) {
+            timerQueriesReady = false;
         }
     }
 
     private void beginTimer(int section) {
-        if (timerQueriesReady) {
+        if (!timerQueriesReady) {
+            return;
+        }
+        try {
             GL33C.glBeginQuery(GL33C.GL_TIME_ELAPSED,
                     timerQueries[(timerSlot * TIMER_SECTIONS + section) * 2]);
+        } catch (RuntimeException | LinkageError e) {
+            timerQueriesReady = false;
         }
     }
 
     private void endTimer(int section) {
-        if (timerQueriesReady) {
+        if (!timerQueriesReady) {
+            return;
+        }
+        try {
             GL33C.glEndQuery(GL33C.GL_TIME_ELAPSED);
+        } catch (RuntimeException | LinkageError e) {
+            timerQueriesReady = false;
         }
     }
 

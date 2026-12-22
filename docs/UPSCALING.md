@@ -199,6 +199,10 @@ render-scale slider; legacy configs are migrated automatically. FSR2 now
 logs per-pass GPU timings every 240 frames ("FSR2 timing avg ...") so the
 remaining slowdown can be attributed pass by pass.
 
+1.7.3 fixes a bug in that instrumentation (scratch buffer position at the
+first poll) which made FSR2 fail on its first frame and latch to the FSR1
+fallback; timing is now fail-safe and can never break a frame.
+
 ## Source and license
 
 The bundled `ffx_a.h` and `ffx_fsr1.h` files are from AMD's FidelityFX FSR 1.0
