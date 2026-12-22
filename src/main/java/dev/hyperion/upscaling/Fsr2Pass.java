@@ -2,6 +2,7 @@ package dev.hyperion.upscaling;
 
 import com.mojang.blaze3d.platform.GlStateManager;
 import dev.hyperion.gl.shader.Shader;
+import dev.hyperion.Hyperion;
 import dev.hyperion.gl.shader.ShaderType;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL11C;
@@ -55,6 +56,8 @@ public final class Fsr2Pass implements AutoCloseable {
     private static final int IMAGE_BINDING_ACCESS = 0x8F3E;
     private static final int IMAGE_BINDING_FORMAT = 0x906E;
     private static final int SAMPLER_BINDING = 0x8919;
+    private static final int MAX_TEXTURE_IMAGE_UNITS = 0x8872;
+    private static final int MAX_UNIFORM_BUFFER_BINDINGS = 0x8A2F;
     private static final int UNPACK_ALIGNMENT = 0x0CF5;
     private static final int UNPACK_ROW_LENGTH = 0x0CF2;
     private static final int UNPACK_SKIP_PIXELS = 0x0CF4;
@@ -252,14 +255,26 @@ public final class Fsr2Pass implements AutoCloseable {
         int count = 0;
         while ((error = GL11C.glGetError()) != GL11C.GL_NO_ERROR) {
             if (count < 8) {
-                System.err.println("[Hyperion FSR2] GL error 0x" + Integer.toHexString(error)
-                        + " during " + context);
+                Hyperion.LOGGER.warn("[Hyperion FSR2] GL error 0x{} during {}",
+                        Integer.toHexString(error), context);
             }
             count++;
         }
         if (count > 8) {
-            System.err.println("[Hyperion FSR2] ... and " + (count - 8)
-                    + " more GL errors during " + context);
+            Hyperion.LOGGER.warn("[Hyperion FSR2] ... and {} more GL errors during {}",
+                    count - 8, context);
+        }
+    }
+
+    /**
+     * First-frame tracing: logs each pass boundary and drains pending GL
+     * errors, so a native fault mid-frame is pinpointed to the exact pass
+     * in latest.log instead of leaving a bare JVM fatal error.
+     */
+    private void tracePass(String stage) {
+        if (firstExecution) {
+            Hyperion.LOGGER.info("[Hyperion FSR2] first frame: {}", stage);
+            drainGlErrors("first FSR2 frame at " + stage);
         }
     }
 
@@ -540,6 +555,7 @@ public final class Fsr2Pass implements AutoCloseable {
             bindSrv(0, inputDepthTexture);
             bindImage(1, motionVectors, 0, ACCESS_WRITE_ONLY, FMT_RG32F);
             bindUniform(2, cbMotion);
+            tracePass("motion");
             dispatch(motionProgram, srcGroupsX, srcGroupsY);
 
             // SPD luminance pyramid (also feeds lock's shading-change input).
@@ -552,6 +568,7 @@ public final class Fsr2Pass implements AutoCloseable {
             bindImage(4, autoExposure, 0, ACCESS_READ_WRITE, FMT_RG32F);
             bindUniform(5, cbFsr2);
             bindUniform(6, cbSpd);
+            tracePass("spd");
             dispatch(spdProgram, spd.dispatchX(), spd.dispatchY());
 
             // Reconstruct previous depth + dilate velocity/depth.
@@ -570,6 +587,7 @@ public final class Fsr2Pass implements AutoCloseable {
             bindImage(4, lumaUav, 0, ACCESS_READ_WRITE, FMT_RGBA8);
             bindImage(6, lockInputLuma, 0, ACCESS_WRITE_ONLY, FMT_R16F);
             bindUniform(5, cbFsr2);
+            tracePass("reconstruct");
             dispatch(reconstructProgram, srcGroupsX, srcGroupsY);
 
             // Depth clip: dilated reactive masks + prepared input color.
@@ -591,6 +609,7 @@ public final class Fsr2Pass implements AutoCloseable {
             bindImage(0, dilatedReactiveMasks, 0, ACCESS_WRITE_ONLY, FMT_RG8);
             bindImage(1, preparedInputColor, 0, ACCESS_WRITE_ONLY, FMT_RGBA16F);
             bindUniform(2, cbFsr2);
+            tracePass("depthclip");
             dispatch(depthClipProgram, srcGroupsX, srcGroupsY);
 
             // Lock: thin-feature locks + reconstructed-depth reset.
@@ -598,6 +617,7 @@ public final class Fsr2Pass implements AutoCloseable {
             bindImage(1, newLocks, 0, ACCESS_READ_WRITE, FMT_R8);
             bindImage(2, reconstructedPrevDepth, 0, ACCESS_READ_WRITE, FMT_R32UI);
             bindUniform(3, cbFsr2);
+            tracePass("lock");
             dispatch(lockProgram, srcGroupsX, srcGroupsY);
 
             // Accumulate (sharpen variant writes the internal color).
@@ -624,6 +644,7 @@ public final class Fsr2Pass implements AutoCloseable {
             bindImage(3, newLocks, 0, ACCESS_READ_WRITE, FMT_R8);
             bindImage(4, lumaUav, 0, ACCESS_READ_WRITE, FMT_RGBA8);
             bindUniform(5, cbFsr2);
+            tracePass("accumulate");
             dispatch(accumulateProgram, dstGroupsX, dstGroupsY);
 
             // RCAS into the output texture, then copy to the bound target.
@@ -632,9 +653,12 @@ public final class Fsr2Pass implements AutoCloseable {
             bindImage(2, upscaledOutput, 0, ACCESS_WRITE_ONLY, FMT_RGBA16F);
             bindUniform(3, cbFsr2);
             bindUniform(4, cbRcas);
+            tracePass("rcas");
             dispatch(rcasProgram, ceilDiv(displayWidth, 64), displayHeight);
 
+            tracePass("copy");
             copyOutput(displayWidth, displayHeight);
+            tracePass("complete");
         }
 
         resourceFrame = (resourceFrame + 1) % 16;
@@ -988,6 +1012,8 @@ public final class Fsr2Pass implements AutoCloseable {
         private final int[] imageFormats = new int[SAVED_UNITS];
         private final int[] uboBindings = new int[SAVED_UNITS];
         private int imageUnits;
+        private int textureUnits;
+        private int uboUnits;
         private final int[] viewport = new int[4];
         private final int[] colorMask = new int[4];
         private boolean blend;
@@ -1010,8 +1036,8 @@ public final class Fsr2Pass implements AutoCloseable {
             snapshot.activeTexture = GL11C.glGetInteger(GL13C.GL_ACTIVE_TEXTURE);
             snapshot.vertexArray = GL11C.glGetInteger(GL30C.GL_VERTEX_ARRAY_BINDING);
             snapshot.uniformBuffer = GL11C.glGetInteger(UBO_BINDING);
-            GL11C.glGetIntegerv(GL11C.GL_VIEWPORT, snapshot.viewport);
-            GL11C.glGetIntegerv(GL11C.GL_COLOR_WRITEMASK, snapshot.colorMask);
+            queryVector(GL11C.GL_VIEWPORT, snapshot.viewport);
+            queryVector(GL11C.GL_COLOR_WRITEMASK, snapshot.colorMask);
             snapshot.blend = GL11C.glIsEnabled(GL11C.GL_BLEND);
             snapshot.depthTest = GL11C.glIsEnabled(GL11C.GL_DEPTH_TEST);
             snapshot.cull = GL11C.glIsEnabled(GL11C.GL_CULL_FACE);
@@ -1030,20 +1056,39 @@ public final class Fsr2Pass implements AutoCloseable {
             // GL_INVALID_VALUE spam (and a garbage "saved" binding).
             snapshot.imageUnits = Math.min(SAVED_UNITS,
                     Math.max(0, GL11C.glGetInteger(MAX_IMAGE_UNITS)));
+            snapshot.textureUnits = Math.min(SAVED_UNITS,
+                    Math.max(0, GL11C.glGetInteger(MAX_TEXTURE_IMAGE_UNITS)));
+            snapshot.uboUnits = Math.min(SAVED_UNITS,
+                    Math.max(0, GL11C.glGetInteger(MAX_UNIFORM_BUFFER_BINDINGS)));
             for (int i = 0; i < SAVED_UNITS; i++) {
-                GlStateManager._activeTexture(GL13C.GL_TEXTURE0 + i);
-                snapshot.textureBindings[i] = GL11C.glGetInteger(GL11C.GL_TEXTURE_BINDING_2D);
-                snapshot.samplerBindings[i] = GL11C.glGetInteger(SAMPLER_BINDING);
+                if (i < snapshot.textureUnits) {
+                    GlStateManager._activeTexture(GL13C.GL_TEXTURE0 + i);
+                    snapshot.textureBindings[i] = GL11C.glGetInteger(GL11C.GL_TEXTURE_BINDING_2D);
+                    snapshot.samplerBindings[i] = GL11C.glGetInteger(SAMPLER_BINDING);
+                }
                 if (i < snapshot.imageUnits) {
                     snapshot.imageBindings[i] = queryIndexed(IMAGE_BINDING_NAME, i);
                     snapshot.imageLevels[i] = queryIndexed(IMAGE_BINDING_LEVEL, i);
                     snapshot.imageAccesses[i] = queryIndexed(IMAGE_BINDING_ACCESS, i);
                     snapshot.imageFormats[i] = queryIndexed(IMAGE_BINDING_FORMAT, i);
                 }
-                snapshot.uboBindings[i] = queryIndexed(UBO_BINDING, i);
+                if (i < snapshot.uboUnits) {
+                    snapshot.uboBindings[i] = queryIndexed(UBO_BINDING, i);
+                }
             }
             GlStateManager._activeTexture(snapshot.activeTexture);
             return snapshot;
+        }
+
+        private static IntBuffer vectorBuffer;
+
+        private static void queryVector(int pname, int[] dest) {
+            if (vectorBuffer == null) {
+                vectorBuffer = MemoryUtil.memAllocInt(4);
+            }
+            vectorBuffer.clear();
+            GL11C.glGetIntegerv(pname, vectorBuffer);
+            vectorBuffer.get(dest);
         }
 
         private static IntBuffer queryBuffer;
@@ -1059,9 +1104,11 @@ public final class Fsr2Pass implements AutoCloseable {
 
         void restore() {
             for (int i = 0; i < SAVED_UNITS; i++) {
-                GlStateManager._activeTexture(GL13C.GL_TEXTURE0 + i);
-                GL11.glBindTexture(GL11.GL_TEXTURE_2D, textureBindings[i]);
-                GL33C.glBindSampler(i, samplerBindings[i]);
+                if (i < textureUnits) {
+                    GlStateManager._activeTexture(GL13C.GL_TEXTURE0 + i);
+                    GL11.glBindTexture(GL11.GL_TEXTURE_2D, textureBindings[i]);
+                    GL33C.glBindSampler(i, samplerBindings[i]);
+                }
                 if (i < imageUnits) {
                     if (imageBindings[i] != 0) {
                         GL42C.glBindImageTexture(i, imageBindings[i], imageLevels[i], false, 0,
@@ -1073,7 +1120,9 @@ public final class Fsr2Pass implements AutoCloseable {
                                 GL42C.GL_READ_WRITE, FMT_RGBA8);
                     }
                 }
-                GL31C.glBindBufferBase(UBO_TARGET, i, uboBindings[i]);
+                if (i < uboUnits) {
+                    GL31C.glBindBufferBase(UBO_TARGET, i, uboBindings[i]);
+                }
             }
             GlStateManager._activeTexture(activeTexture);
             GL15C.glBindBuffer(UBO_TARGET, uniformBuffer);

@@ -115,8 +115,16 @@ creation (`FSR2 temporal upscaling active` was printed, no native crash) and
 then died on the first jittered projection with a mixin
 `CancellationException` — `MixinFsr2ProjectionJitter` called `setReturnValue`
 without `cancellable = true`. An audit of every `setReturnValue` handler in
-the mod found it was the only one missing the attribute; fixed in 1.6.18. The
-compute dispatches themselves still await a clean hardware run.
+the mod found it was the only one missing the attribute; fixed in 1.6.18. The 1.6.18 run then
+reached the dispatches and died about 1.6 s after engaging with a JVM-internal
+fatal error in the Service Thread (`ConcurrentHashTable`: node hash code
+changed, i.e. native heap corruption detected asynchronously), with no GL
+errors visible in the log — the error drain wrote to `System.err`, which does
+not reach `latest.log` under CurseForge, and the state snapshot walked a fixed
+24 texture/sampler/UBO units regardless of the context limits. 1.6.19 routes
+the drain through the log4j logger, traces every pass boundary of the first
+frame, caps snapshot units by the queried limits, and uses direct buffers for
+the vector queries.
 
 ## Source and license
 
