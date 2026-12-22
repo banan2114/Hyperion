@@ -55,6 +55,12 @@ public final class Fsr2Pass implements AutoCloseable {
     private static final int IMAGE_BINDING_ACCESS = 0x8F3E;
     private static final int IMAGE_BINDING_FORMAT = 0x906E;
     private static final int SAMPLER_BINDING = 0x8919;
+    private static final int UNPACK_ALIGNMENT = 0x0CF5;
+    private static final int UNPACK_ROW_LENGTH = 0x0CF2;
+    private static final int UNPACK_SKIP_PIXELS = 0x0CF4;
+    private static final int UNPACK_SKIP_ROWS = 0x0CF3;
+    private static final int UNPACK_SKIP_IMAGES = 0x806D;
+    private static final int UNPACK_IMAGE_HEIGHT = 0x806E;
     private static final int ACCESS_READ_WRITE = 0x88BA;
     private static final int ACCESS_WRITE_ONLY = 0x88B9;
     private static final int SAVED_UNITS = 24;
@@ -275,11 +281,27 @@ public final class Fsr2Pass implements AutoCloseable {
     // strict drivers with an access violation in native code. Always
     // hand these helpers' GL calls direct buffers; copies are freed
     // right after the call.
+    // Pixel-store state is global and leftovers from Minecraft/Sodium
+    // texture uploads (UNPACK_ROW_LENGTH, skips, alignment) make
+    // glTexSubImage2D read with a foreign stride - straight past the
+    // end of our small LUT buffers, which crashed the NVIDIA driver
+    // with an access violation. Pin the state for every upload;
+    // GlSnapshot saves/restores the original values around the frame.
+    private static void resetPixelStore() {
+        GL11.glPixelStorei(UNPACK_ALIGNMENT, 1);
+        GL11.glPixelStorei(UNPACK_ROW_LENGTH, 0);
+        GL11.glPixelStorei(UNPACK_SKIP_PIXELS, 0);
+        GL11.glPixelStorei(UNPACK_SKIP_ROWS, 0);
+        GL11.glPixelStorei(UNPACK_SKIP_IMAGES, 0);
+        GL11.glPixelStorei(UNPACK_IMAGE_HEIGHT, 0);
+    }
+
     private static void uploadShorts(int texture, int width, int height, short[] data) {
         ShortBuffer direct = MemoryUtil.memAllocShort(data.length);
         direct.put(data).flip();
         try {
             GL11.glBindTexture(GL11.GL_TEXTURE_2D, texture);
+            resetPixelStore();
             GL11.glTexSubImage2D(GL11.GL_TEXTURE_2D, 0, 0, 0, width, height,
                     GL11.GL_RED, GL11.GL_SHORT, direct);
         } finally {
@@ -292,6 +314,7 @@ public final class Fsr2Pass implements AutoCloseable {
         direct.put(data).flip();
         try {
             GL11.glBindTexture(GL11.GL_TEXTURE_2D, texture);
+            resetPixelStore();
             GL11.glTexSubImage2D(GL11.GL_TEXTURE_2D, 0, 0, 0, width, height,
                     GL11.GL_RED, GL11.GL_UNSIGNED_BYTE, direct);
         } finally {
@@ -304,6 +327,7 @@ public final class Fsr2Pass implements AutoCloseable {
         direct.put(data).flip();
         try {
             GL11.glBindTexture(GL11.GL_TEXTURE_2D, texture);
+            resetPixelStore();
             GL11.glTexSubImage2D(GL11.GL_TEXTURE_2D, 0, 0, 0, width, height,
                     GL30C.GL_RG, GL11.GL_FLOAT, direct);
         } finally {
@@ -900,6 +924,12 @@ public final class Fsr2Pass implements AutoCloseable {
         private boolean cull;
         private boolean scissor;
         private boolean depthMask;
+        private int unpackAlignment;
+        private int unpackRowLength;
+        private int unpackSkipPixels;
+        private int unpackSkipRows;
+        private int unpackSkipImages;
+        private int unpackImageHeight;
 
         static GlSnapshot capture() {
             GlSnapshot snapshot = new GlSnapshot();
@@ -914,6 +944,12 @@ public final class Fsr2Pass implements AutoCloseable {
             snapshot.cull = GL11C.glIsEnabled(GL11C.GL_CULL_FACE);
             snapshot.scissor = GL11C.glIsEnabled(GL11C.GL_SCISSOR_TEST);
             snapshot.depthMask = GL11C.glGetBoolean(GL11C.GL_DEPTH_WRITEMASK);
+            snapshot.unpackAlignment = GL11C.glGetInteger(UNPACK_ALIGNMENT);
+            snapshot.unpackRowLength = GL11C.glGetInteger(UNPACK_ROW_LENGTH);
+            snapshot.unpackSkipPixels = GL11C.glGetInteger(UNPACK_SKIP_PIXELS);
+            snapshot.unpackSkipRows = GL11C.glGetInteger(UNPACK_SKIP_ROWS);
+            snapshot.unpackSkipImages = GL11C.glGetInteger(UNPACK_SKIP_IMAGES);
+            snapshot.unpackImageHeight = GL11C.glGetInteger(UNPACK_IMAGE_HEIGHT);
             // Image units are capped by GL_MAX_IMAGE_UNITS (16 on common
             // desktop drivers); querying beyond it only produces
             // GL_INVALID_VALUE spam (and a garbage "saved" binding).
@@ -976,6 +1012,12 @@ public final class Fsr2Pass implements AutoCloseable {
             GlStateManager._depthMask(depthMask);
             GlStateManager._colorMask(colorMask[0] != 0, colorMask[1] != 0,
                     colorMask[2] != 0, colorMask[3] != 0);
+            GL11.glPixelStorei(UNPACK_ALIGNMENT, unpackAlignment);
+            GL11.glPixelStorei(UNPACK_ROW_LENGTH, unpackRowLength);
+            GL11.glPixelStorei(UNPACK_SKIP_PIXELS, unpackSkipPixels);
+            GL11.glPixelStorei(UNPACK_SKIP_ROWS, unpackSkipRows);
+            GL11.glPixelStorei(UNPACK_SKIP_IMAGES, unpackSkipImages);
+            GL11.glPixelStorei(UNPACK_IMAGE_HEIGHT, unpackImageHeight);
         }
 
         private static void restoreEnabled(int capability, boolean enabled) {
