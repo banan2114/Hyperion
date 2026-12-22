@@ -1053,8 +1053,14 @@ public final class Fsr2Pass implements AutoCloseable {
         private int unpackLsbFirst;
         private int unpackSwapBytes;
 
+        // Render-thread only and never reentrant (capture is not called
+        // from inside a captured frame): reuse one instance instead of
+        // allocating the snapshot and its seven int arrays every frame.
+        // Every field is rewritten by capture() before restore() reads it.
+        private static final GlSnapshot INSTANCE = new GlSnapshot();
+
         static GlSnapshot capture() {
-            GlSnapshot snapshot = new GlSnapshot();
+            GlSnapshot snapshot = INSTANCE;
             snapshot.program = GL11C.glGetInteger(GL20C.GL_CURRENT_PROGRAM);
             snapshot.activeTexture = GL11C.glGetInteger(GL13C.GL_ACTIVE_TEXTURE);
             snapshot.vertexArray = GL11C.glGetInteger(GL30C.GL_VERTEX_ARRAY_BINDING);
@@ -1085,9 +1091,10 @@ public final class Fsr2Pass implements AutoCloseable {
                     Math.max(0, GL11C.glGetInteger(MAX_UNIFORM_BUFFER_BINDINGS)));
             for (int i = 0; i < SAVED_UNITS; i++) {
                 if (i < snapshot.textureUnits) {
-                    GlStateManager._activeTexture(GL13C.GL_TEXTURE0 + i);
-                    snapshot.textureBindings[i] = GL11C.glGetInteger(GL11C.GL_TEXTURE_BINDING_2D);
-                    snapshot.samplerBindings[i] = GL11C.glGetInteger(SAMPLER_BINDING);
+                    // Indexed queries: no active-texture switching needed
+                    // just to read another unit's bindings.
+                    snapshot.textureBindings[i] = queryIndexed(GL11C.GL_TEXTURE_BINDING_2D, i);
+                    snapshot.samplerBindings[i] = queryIndexed(SAMPLER_BINDING, i);
                 }
                 if (i < snapshot.imageUnits) {
                     snapshot.imageBindings[i] = queryIndexed(IMAGE_BINDING_NAME, i);

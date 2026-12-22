@@ -168,7 +168,11 @@ ended with `GL_ALL_BARRIER_BITS`. 1.6.24 trims the snapshot to the units
 the chain actually touches (texture/sampler 0-12, image 0-7, UBO 0-6),
 uses targeted pass barriers (texture fetch + image access + atomics +
 storage), reduces `bindSamplers` to the same texture range, and reuses a
-scratch buffer for FOV extraction instead of allocating per frame.
+scratch buffer for FOV extraction instead of allocating per frame. 1.6.25
+adds the remaining allocation/switch trims on the same path: the snapshot
+instance is reused across frames, texture/sampler bindings are read with
+indexed queries (no active-texture switching during capture), and the
+per-frame jitter offset no longer allocates an array.
 
 ## Source and license
 

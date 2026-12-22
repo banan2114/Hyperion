@@ -408,10 +408,11 @@ public final class FsrUpscaler {
         }
         fsr2LastBeginSerial = fsr2FrameSerial;
         int phaseCount = Fsr2Pass.jitterPhaseCount(renderWidth, displayWidth);
-        float[] jitter = Fsr2Pass.jitterOffset(fsr2FrameCounter, phaseCount);
+        int phase = phaseCount > 0 ? (fsr2FrameCounter % phaseCount) + 1 : 1;
         fsr2FrameCounter++;
-        fsr2JitterX = jitter[0];
-        fsr2JitterY = jitter[1];
+        // Same formula as Fsr2Pass.jitterOffset, without the per-frame array.
+        fsr2JitterX = Fsr2Pass.halton(phase, 2) - 0.5f;
+        fsr2JitterY = Fsr2Pass.halton(phase, 3) - 0.5f;
         fsr2RenderWidth = renderWidth;
         fsr2RenderHeight = renderHeight;
         long now = System.currentTimeMillis();
