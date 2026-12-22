@@ -6,7 +6,6 @@ import com.google.gson.GsonBuilder;
 import dev.hyperion.Hyperion;
 import net.fabricmc.loader.api.FabricLoader;
 
-import java.io.FileReader;
 import java.io.IOException;
 import java.lang.reflect.Modifier;
 import java.nio.file.Files;
@@ -28,20 +27,14 @@ public class HyperionConfig {
     public boolean cull_degenerate_triangles = true;
     public boolean use_nv_fragment_shader_barycentric = true;
 
-    /** Opt-in FSR 1.0 spatial upscaling prototype; disabled preserves native rendering. */
-    public boolean fsr1_enabled = false;
-
-    /** Internal world render resolution as a percentage of the window size. */
-    public int fsr1_render_scale_percent = 75;
-
     /**
-     * Opt-in AMD FSR 2.2 temporal upscaling. Takes precedence over FSR1 when
-     * both are enabled; falls back to FSR1 (or native) on any failure.
+     * World upscaling mode (single selector replacing the old separate
+     * FSR1/FSR2 toggles; see migrateLegacyUpscaling).
      */
-    public boolean fsr2_enabled = false;
+    public UpscalingMode upscaling_mode = UpscalingMode.OFF;
 
     /** Internal world render resolution as a percentage of the window size. */
-    public int fsr2_render_scale_percent = 65;
+    public int upscale_render_scale_percent = 75;
 
     /** RCAS sharpening strength in [0, 1]; 0 is the sharpest (AMD convention). */
     public float fsr2_sharpness = 0.25f;
@@ -183,8 +176,11 @@ public class HyperionConfig {
     public static HyperionConfig loadOrCreate() {
         var path = getConfigPath();
         if (Files.exists(path)) {
-            try (FileReader reader = new FileReader(path.toFile())) {
-                var parsed = GSON.fromJson(reader, HyperionConfig.class);
+            try {
+                var root = com.google.gson.JsonParser.parseString(Files.readString(path))
+                        .getAsJsonObject();
+                migrateLegacyUpscaling(root);
+                var parsed = GSON.fromJson(root, HyperionConfig.class);
                 if (parsed == null) {
                     throw new IllegalArgumentException("Config root must be a JSON object");
                 }
@@ -200,6 +196,39 @@ public class HyperionConfig {
         HyperionConfig defaults = new HyperionConfig();
         defaults.save();
         return defaults;
+    }
+
+    /**
+     * One-time migration from the pre-1.7.2 config shape (separate
+     * fsr1_enabled/fsr2_enabled toggles and per-mode scales) to the unified
+     * upscaling_mode + shared scale. Runs only when the new key is absent;
+     * legacy keys are ignored by Gson afterwards and dropped on next save.
+     */
+    private static void migrateLegacyUpscaling(com.google.gson.JsonObject root) {
+        if (root.has("upscaling_mode")) {
+            return;
+        }
+        boolean fsr2 = root.has("fsr2_enabled") && root.get("fsr2_enabled").getAsBoolean();
+        boolean fsr1 = root.has("fsr1_enabled") && root.get("fsr1_enabled").getAsBoolean();
+        if (fsr2) {
+            root.addProperty("upscaling_mode", UpscalingMode.FSR2.name());
+            if (root.has("fsr2_render_scale_percent")) {
+                root.addProperty("upscale_render_scale_percent",
+                        root.get("fsr2_render_scale_percent").getAsInt());
+            }
+        } else if (fsr1) {
+            root.addProperty("upscaling_mode", UpscalingMode.FSR1.name());
+            if (root.has("fsr1_render_scale_percent")) {
+                root.addProperty("upscale_render_scale_percent",
+                        root.get("fsr1_render_scale_percent").getAsInt());
+            }
+        } else {
+            root.addProperty("upscaling_mode", UpscalingMode.OFF.name());
+            if (root.has("fsr1_render_scale_percent")) {
+                root.addProperty("upscale_render_scale_percent",
+                        root.get("fsr1_render_scale_percent").getAsInt());
+            }
+        }
     }
 
     private static void preserveInvalidConfig(Path path) {
@@ -226,11 +255,13 @@ public class HyperionConfig {
         if (statistics_level == null) {
             statistics_level = StatisticsLoggingLevel.NONE;
         }
+        if (upscaling_mode == null) {
+            upscaling_mode = UpscalingMode.OFF;
+        }
         requireRange("max_geometry_memory", max_geometry_memory, 256, 32_768);
         requireRange("region_keep_distance", region_keep_distance, 32, 257);
         requireRange("fast_exit_background_priority", fast_exit_background_priority, 0, 10);
-        requireRange("fsr1_render_scale_percent", fsr1_render_scale_percent, 50, 100);
-        requireRange("fsr2_render_scale_percent", fsr2_render_scale_percent, 50, 100);
+        requireRange("upscale_render_scale_percent", upscale_render_scale_percent, 50, 100);
         requireRange("fsr2_sharpness", fsr2_sharpness, 0.0, 1.0);
         boost.validate();
     }

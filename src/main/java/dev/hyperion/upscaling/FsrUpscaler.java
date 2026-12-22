@@ -4,6 +4,7 @@ import com.mojang.blaze3d.pipeline.MainTarget;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.platform.GlStateManager;
 import dev.hyperion.Hyperion;
+import dev.hyperion.config.UpscalingMode;
 import dev.hyperion.sodiumCompat.IrisCheck;
 import dev.hyperion.mixin.minecraft.LevelRendererUpscalingAccessor;
 import dev.hyperion.upscaling.RenderTargetStateAccess.RenderTargetState;
@@ -48,6 +49,14 @@ public final class FsrUpscaler {
     private int fsr2LastBeginSerial = -1;
     private float fsr2JitterX;
     private float fsr2JitterY;
+    // Jitter actually present in the captured terrain projection (pixels),
+    // read back from the matrix itself. The FSR2 constants and the motion-
+    // vector cancellation chain use this, not the intended value, so the
+    // temporal chain stays consistent whatever mixin order delivered the
+    // terrain matrices.
+    private float capturedJitterX;
+    private float capturedJitterY;
+    private boolean fsr2JitterLogged;
     private int fsr2RenderWidth;
     private int fsr2RenderHeight;
     private long fsr2LastFrameMillis;
@@ -98,24 +107,23 @@ public final class FsrUpscaler {
             fsr1EngageLogged = false;
             Hyperion.LOGGER.info("Retrying upscaling after a configuration change");
         }
-        if (!Hyperion.config.fsr2_enabled) {
+        if (Hyperion.config.upscaling_mode != UpscalingMode.FSR2) {
             fsr2EngageLogged = false;
         }
-        if (!Hyperion.config.fsr1_enabled) {
+        if (Hyperion.config.upscaling_mode == UpscalingMode.OFF) {
             fsr1EngageLogged = false;
         }
-        // FSR2 (when enabled and not latched failed) takes precedence; FSR1 is
-        // the fallback. A 100% scale in the selected mode means native.
-        boolean useFsr2 = Hyperion.config.fsr2_enabled && !fsr2Failed;
+        // The selected mode runs; a failed FSR2 latches down to the FSR1
+        // spatial pass at the same scale, then to native. 100% means native.
+        boolean useFsr2 = Hyperion.config.upscaling_mode == UpscalingMode.FSR2
+                && !fsr2Failed;
         boolean useFsr1 = !useFsr2
-                && Fsr1Math.isScaling(Hyperion.config.fsr1_enabled,
-                        Hyperion.config.fsr1_render_scale_percent);
+                && Hyperion.config.upscaling_mode != UpscalingMode.OFF
+                && Fsr1Math.isScaling(true, Hyperion.config.upscale_render_scale_percent);
         if (!useFsr2 && !useFsr1) {
             return false;
         }
-        int scalePercent = useFsr2
-                ? Hyperion.config.fsr2_render_scale_percent
-                : Hyperion.config.fsr1_render_scale_percent;
+        int scalePercent = Hyperion.config.upscale_render_scale_percent;
         if (failed || scaledTargetStateExchanged) {
             return false;
         }
@@ -403,8 +411,9 @@ public final class FsrUpscaler {
     private void prepareFsr2Frame(int renderWidth, int renderHeight,
                                   int displayWidth, int displayHeight) {
         boolean consecutive = fsr2LastBeginSerial == fsr2FrameSerial - 1;
-        if (!consecutive || !hasPreviousViewProjection) {
+        if (!consecutive) {
             hasPreviousViewProjection = false;
+            fsr2JitterLogged = false;
         }
         fsr2LastBeginSerial = fsr2FrameSerial;
         int phaseCount = Fsr2Pass.jitterPhaseCount(renderWidth, displayWidth);
@@ -458,7 +467,7 @@ public final class FsrUpscaler {
         fsr2Pass.render(scaledState.colorTextureId(), scaledState.depthBufferId(),
                 scaledState.width(), scaledState.height(),
                 nativeState.width(), nativeState.height(),
-                fsr2JitterX, fsr2JitterY, fsr2DeltaTimeMillis,
+                capturedJitterX, capturedJitterY, fsr2DeltaTimeMillis,
                 Hyperion.config.fsr2_sharpness,
                 fovNearFar[0], fovNearFar[1], fovNearFar[2],
                 previousViewProjection, inverseCurrentViewProjection, reset);
@@ -494,6 +503,40 @@ public final class FsrUpscaler {
         return new float[] {fovY, near, far};
     }
 
+    // Render-thread scratch reused for projection element reads.
+    private static FloatBuffer projectionScratch;
+
+    private static float projectionElement(Matrix4fc projection, int index) {
+        if (projectionScratch == null) {
+            projectionScratch = MemoryUtil.memAllocFloat(16);
+        }
+        projection.getToAddress(MemoryUtil.memAddress(projectionScratch));
+        return projectionScratch.get(index);
+    }
+
+    /**
+     * Returns the terrain projection guaranteed to carry this frame's FSR2
+     * jitter. The getProjectionMatrix mixin covers the vanilla path, but the
+     * terrain matrices travel through Sodium's ChunkRenderMatrices; if that
+     * chain delivered an unjittered (or differently jittered) matrix, adjust
+     * a copy here so terrain, entities and the FSR2 constants all agree.
+     * Returns the input instance when it already carries the intended jitter.
+     * Jitter lives in elements [8]/[9] (column 2, rows 0/1): -tx/-ty.
+     */
+    public Matrix4fc hyperion$ensureTerrainJitter(Matrix4fc projection) {
+        if (!fsr2Active || fsr2RenderWidth <= 0 || fsr2RenderHeight <= 0) {
+            return projection;
+        }
+        float tx = 2.0f * fsr2JitterX / fsr2RenderWidth;
+        float ty = 2.0f * fsr2JitterY / fsr2RenderHeight;
+        float dx = tx + projectionElement(projection, 8);
+        float dy = ty + projectionElement(projection, 9);
+        if (Math.abs(dx) < 1e-6f && Math.abs(dy) < 1e-6f) {
+            return projection;
+        }
+        return new Matrix4f().translate(dx, dy, 0.0f).mul(projection);
+    }
+
     /**
      * Called by the terrain pipeline with the current frame's matrices.
      * No-ops unless an FSR2 frame is in progress.
@@ -505,6 +548,13 @@ public final class FsrUpscaler {
         }
         capturedProjection.set(projection);
         capturedModelView.set(modelView);
+        capturedJitterX = -projectionElement(projection, 8) * fsr2RenderWidth * 0.5f;
+        capturedJitterY = -projectionElement(projection, 9) * fsr2RenderHeight * 0.5f;
+        if (!fsr2JitterLogged) {
+            fsr2JitterLogged = true;
+            Hyperion.LOGGER.info("FSR2 terrain projection jitter captured=({}, {}) intended=({}, {})",
+                    capturedJitterX, capturedJitterY, fsr2JitterX, fsr2JitterY);
+        }
         capturedCameraX = cameraX;
         capturedCameraY = cameraY;
         capturedCameraZ = cameraZ;
@@ -689,8 +739,8 @@ public final class FsrUpscaler {
     }
 
     private static String upscaleConfigSignature() {
-        return Hyperion.config.fsr1_enabled + ":" + Hyperion.config.fsr1_render_scale_percent
-                + ":" + Hyperion.config.fsr2_enabled + ":" + Hyperion.config.fsr2_render_scale_percent;
+        return Hyperion.config.upscaling_mode + ":" + Hyperion.config.upscale_render_scale_percent
+                + ":" + Hyperion.config.fsr2_sharpness;
     }
 
     private boolean reject(String reason) {

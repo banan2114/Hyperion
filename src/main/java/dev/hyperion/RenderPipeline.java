@@ -309,7 +309,13 @@ public class RenderPipeline {
     // Frustum transitions invalidate GPU history before the next draw. Temporal
     // coherence is an optimization, not a reason to leave stale visibility behind.
     public void renderFrame(Viewport frustum, ChunkRenderMatrices crm, double px, double py, double pz) {
-        // Feed the FSR2 reprojection history (no-op unless FSR2 is active).
+        // Guarantee the terrain projection carries this frame's FSR2 jitter
+        // (no-op unless FSR2 is active), then feed the reprojection history
+        // with the exact matrices used for drawing below.
+        Matrix4fc jitteredProjection = FsrUpscaler.INSTANCE.hyperion$ensureTerrainJitter(crm.projection());
+        if (jitteredProjection != crm.projection()) {
+            crm = new ChunkRenderMatrices(jitteredProjection, crm.modelView());
+        }
         FsrUpscaler.INSTANCE.hyperion$captureMatrices(crm.projection(), crm.modelView(), px, py, pz);
         RenderPerformanceProfiler.beginFrame();
         if (!RenderPerformanceProfiler.isEnabled()) {

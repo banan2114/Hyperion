@@ -4,6 +4,7 @@ import com.mojang.blaze3d.platform.GlStateManager;
 import dev.hyperion.gl.shader.Shader;
 import dev.hyperion.Hyperion;
 import dev.hyperion.gl.shader.ShaderType;
+import org.lwjgl.opengl.GL;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL11C;
 import org.lwjgl.opengl.GL13C;
@@ -142,6 +143,23 @@ public final class Fsr2Pass implements AutoCloseable {
     private float previousJitterX;
     private float previousJitterY;
 
+    // Per-pass timing: async GL_TIME_ELAPSED query ring (4 frames deep) plus
+    // whole-call CPU time, logged every 240 frames while FSR2 runs. Sections:
+    // 0 motion, 1 spd, 2 reconstruct, 3 depthclip, 4 lock, 5 accumulate,
+    // 6 rcas, 7 copy. Inactive without GL_ARB_timer_query.
+    private static final int TIMER_SECTIONS = 8;
+    private static final int TIMER_SLOTS = 4;
+    private static final String[] TIMER_SECTION_NAMES = {
+            "motion", "spd", "reconstruct", "depthclip", "lock", "accumulate", "rcas", "copy"};
+    private int[] timerQueries;
+    private boolean timerQueriesReady;
+    private int timerSlot;
+    private IntBuffer timerScratch;
+    private final long[] gpuNanos = new long[TIMER_SECTIONS];
+    private final int[] gpuCounts = new int[TIMER_SECTIONS];
+    private long cpuNanosTotal;
+    private int timingFrames;
+
     private final ByteBuffer fsr2Constants = directByteBuffer(128);
     private final ByteBuffer spdConstants = directByteBuffer(32);
     private final ByteBuffer rcasConstants = directByteBuffer(16);
@@ -256,6 +274,16 @@ public final class Fsr2Pass implements AutoCloseable {
             linearSampler = 0;
         }
         if (cbFsr2 != 0) GL15C.glDeleteBuffers(cbFsr2);
+        if (timerQueriesReady && timerQueries != null) {
+            GL33C.glDeleteQueries(IntBuffer.wrap(timerQueries));
+        }
+        timerQueries = null;
+        timerQueriesReady = false;
+        timerSlot = 0;
+        if (timerScratch != null) {
+            MemoryUtil.memFree(timerScratch);
+            timerScratch = null;
+        }
         if (cbSpd != 0) GL15C.glDeleteBuffers(cbSpd);
         if (cbRcas != 0) GL15C.glDeleteBuffers(cbRcas);
         if (cbMotion != 0) GL15C.glDeleteBuffers(cbMotion);
@@ -290,6 +318,76 @@ public final class Fsr2Pass implements AutoCloseable {
             Hyperion.LOGGER.info("[Hyperion FSR2] first frame: {}", stage);
             drainGlErrors("first FSR2 frame at " + stage);
         }
+    }
+
+    private void ensureTimerQueries() {
+        if (timerQueries != null || timerQueriesReady) {
+            return;
+        }
+        timerQueries = new int[TIMER_SLOTS * TIMER_SECTIONS * 2];
+        try {
+            if (!GL.getCapabilities().GL_ARB_timer_query) {
+                return;
+            }
+            timerScratch = MemoryUtil.memAllocInt(Math.max(1, timerQueries.length));
+            GL33C.glGenQueries(timerScratch);
+            timerScratch.rewind();
+            timerScratch.get(timerQueries);
+            timerQueriesReady = true;
+        } catch (RuntimeException | LinkageError e) {
+            timerQueriesReady = false;
+        }
+    }
+
+    private void pollTimers() {
+        if (!timerQueriesReady) {
+            return;
+        }
+        int base = timerSlot * TIMER_SECTIONS * 2;
+        for (int s = 0; s < TIMER_SECTIONS; s++) {
+            int endQuery = timerQueries[base + s * 2 + 1];
+            GL33C.glGetQueryObjectuiv(endQuery, GL33C.GL_QUERY_RESULT_AVAILABLE, timerScratch);
+            timerScratch.rewind();
+            if (timerScratch.get() != 0) {
+                GL33C.glGetQueryObjectuiv(endQuery, GL33C.GL_QUERY_RESULT, timerScratch);
+                timerScratch.rewind();
+                gpuNanos[s] += Integer.toUnsignedLong(timerScratch.get());
+                gpuCounts[s]++;
+            }
+        }
+    }
+
+    private void beginTimer(int section) {
+        if (timerQueriesReady) {
+            GL33C.glBeginQuery(GL33C.GL_TIME_ELAPSED,
+                    timerQueries[(timerSlot * TIMER_SECTIONS + section) * 2]);
+        }
+    }
+
+    private void endTimer(int section) {
+        if (timerQueriesReady) {
+            GL33C.glEndQuery(GL33C.GL_TIME_ELAPSED);
+        }
+    }
+
+    private void logTimings() {
+        StringBuilder sb = new StringBuilder("FSR2 timing avg over ")
+                .append(timingFrames).append(" frames:");
+        long gpuSumUs = 0;
+        for (int s = 0; s < TIMER_SECTIONS; s++) {
+            long avgUs = gpuCounts[s] > 0 ? gpuNanos[s] / gpuCounts[s] / 1000 : -1;
+            if (avgUs >= 0) {
+                gpuSumUs += avgUs;
+            }
+            sb.append(' ').append(TIMER_SECTION_NAMES[s]).append('=').append(avgUs).append("us");
+        }
+        sb.append(" | gpuSum=").append(gpuSumUs).append("us cpu=")
+                .append(cpuNanosTotal / Math.max(1, timingFrames) / 1000).append("us");
+        Hyperion.LOGGER.info(sb.toString());
+        cpuNanosTotal = 0;
+        timingFrames = 0;
+        java.util.Arrays.fill(gpuNanos, 0L);
+        java.util.Arrays.fill(gpuCounts, 0);
     }
 
     private static int createSampler(int filter) {
@@ -498,6 +596,7 @@ public final class Fsr2Pass implements AutoCloseable {
         if (!texturesReady) {
             throw new IllegalStateException("FSR2 resources are not initialized");
         }
+        long cpuStart = System.nanoTime();
         GlSnapshot snapshot = GlSnapshot.capture();
         try {
             renderFrame(inputColorTexture, inputDepthTexture, renderWidth, renderHeight,
@@ -511,6 +610,10 @@ public final class Fsr2Pass implements AutoCloseable {
         } finally {
             snapshot.restore();
         }
+        cpuNanosTotal += System.nanoTime() - cpuStart;
+        if (++timingFrames >= 240) {
+            logTimings();
+        }
     }
 
     private void renderFrame(int inputColorTexture, int inputDepthTexture,
@@ -522,6 +625,8 @@ public final class Fsr2Pass implements AutoCloseable {
                              Matrix4fc previousViewProjection,
                              Matrix4fc inverseCurrentViewProjection,
                              boolean reset) {
+        ensureTimerQueries();
+        pollTimers();
         boolean resetAccumulation = reset || pendingReset || firstExecution;
         boolean odd = (resourceFrame & 1) != 0;
         int lockSrv = odd ? lockStatus2 : lockStatus1;
@@ -570,7 +675,9 @@ public final class Fsr2Pass implements AutoCloseable {
             bindImage(1, motionVectors, 0, ACCESS_WRITE_ONLY, FMT_RG32F);
             bindUniform(2, cbMotion);
             tracePass("motion");
+            beginTimer(0);
             dispatch(motionProgram, srcGroupsX, srcGroupsY);
+            endTimer(0);
 
             // SPD luminance pyramid (also feeds lock's shading-change input).
             bindSrv(0, inputColorTexture);
@@ -583,7 +690,9 @@ public final class Fsr2Pass implements AutoCloseable {
             bindUniform(5, cbFsr2);
             bindUniform(6, cbSpd);
             tracePass("spd");
+            beginTimer(1);
             dispatch(spdProgram, spd.dispatchX(), spd.dispatchY());
+            endTimer(1);
 
             // Reconstruct previous depth + dilate velocity/depth.
             bindSrv(0, motionVectors);
@@ -602,7 +711,9 @@ public final class Fsr2Pass implements AutoCloseable {
             bindImage(6, lockInputLuma, 0, ACCESS_WRITE_ONLY, FMT_R16F);
             bindUniform(5, cbFsr2);
             tracePass("reconstruct");
+            beginTimer(2);
             dispatch(reconstructProgram, srcGroupsX, srcGroupsY);
+            endTimer(2);
 
             // Depth clip: dilated reactive masks + prepared input color.
             bindSrv(0, reconstructedPrevDepth);
@@ -624,7 +735,9 @@ public final class Fsr2Pass implements AutoCloseable {
             bindImage(1, preparedInputColor, 0, ACCESS_WRITE_ONLY, FMT_RGBA16F);
             bindUniform(2, cbFsr2);
             tracePass("depthclip");
+            beginTimer(3);
             dispatch(depthClipProgram, srcGroupsX, srcGroupsY);
+            endTimer(3);
 
             // Lock: thin-feature locks + reconstructed-depth reset.
             bindSrv(0, lockInputLuma);
@@ -632,7 +745,9 @@ public final class Fsr2Pass implements AutoCloseable {
             bindImage(2, reconstructedPrevDepth, 0, ACCESS_READ_WRITE, FMT_R32UI);
             bindUniform(3, cbFsr2);
             tracePass("lock");
+            beginTimer(4);
             dispatch(lockProgram, srcGroupsX, srcGroupsY);
+            endTimer(4);
 
             // Accumulate (sharpen variant writes the internal color).
             bindSrv(0, defaultExposure);
@@ -659,7 +774,9 @@ public final class Fsr2Pass implements AutoCloseable {
             bindImage(4, lumaUav, 0, ACCESS_READ_WRITE, FMT_RGBA8);
             bindUniform(5, cbFsr2);
             tracePass("accumulate");
+            beginTimer(5);
             dispatch(accumulateProgram, dstGroupsX, dstGroupsY);
+            endTimer(5);
 
             // RCAS into the output texture, then copy to the bound target.
             bindSrv(0, defaultExposure);
@@ -672,13 +789,18 @@ public final class Fsr2Pass implements AutoCloseable {
             // (ffxRemapForQuad + +-8 offsets), so dispatch is in 16px
             // tiles on both axes - NOT ceilDiv(w, 64) x h, which only
             // covered the left quarter of the output.
+            beginTimer(6);
             dispatch(rcasProgram, ceilDiv(displayWidth, 16), ceilDiv(displayHeight, 16));
+            endTimer(6);
 
             tracePass("copy");
+            beginTimer(7);
             copyOutput(displayWidth, displayHeight);
+            endTimer(7);
             tracePass("complete");
         }
 
+        timerSlot = (timerSlot + 1) % TIMER_SLOTS;
         resourceFrame = (resourceFrame + 1) % 16;
         firstExecution = false;
         pendingReset = false;
@@ -1025,6 +1147,16 @@ public final class Fsr2Pass implements AutoCloseable {
             linearSampler = 0;
         }
         if (cbFsr2 != 0) GL15C.glDeleteBuffers(cbFsr2);
+        if (timerQueriesReady && timerQueries != null) {
+            GL33C.glDeleteQueries(IntBuffer.wrap(timerQueries));
+        }
+        timerQueries = null;
+        timerQueriesReady = false;
+        timerSlot = 0;
+        if (timerScratch != null) {
+            MemoryUtil.memFree(timerScratch);
+            timerScratch = null;
+        }
         if (cbSpd != 0) GL15C.glDeleteBuffers(cbSpd);
         if (cbRcas != 0) GL15C.glDeleteBuffers(cbRcas);
         if (cbMotion != 0) GL15C.glDeleteBuffers(cbMotion);

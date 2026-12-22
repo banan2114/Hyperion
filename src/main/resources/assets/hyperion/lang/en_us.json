@@ -33,14 +33,13 @@
   "hyperion.options.async_bfs.tooltip" : "Enables asynchronous bfs chunk section loading, greatly reduces the frame time when moving, more noticeable with higher render distances",
   "hyperion.options.render_fog.name": "Render Fog",
   "hyperion.options.render_fog.tooltip": "Should fog be rendered",
-  "hyperion.options.fsr1_enabled.name": "FSR 1.0 upscaling (prototype)",
-  "hyperion.options.fsr1_enabled.tooltip": "Opt-in spatial EASU upscaling with a reduced internal world resolution. HUD stays native. This is not temporal upscaling or frame generation; Iris and post-processing paths currently fall back to native rendering.",
-  "hyperion.options.fsr1_render_scale.name": "FSR 1.0 internal render scale",
-  "hyperion.options.fsr1_render_scale.tooltip": "Percentage of the window resolution used for the world render target. 100% bypasses upscaling.",
-  "hyperion.options.fsr2_enabled.name": "FSR 2.2 temporal upscaling (experimental)",
-  "hyperion.options.fsr2_enabled.tooltip": "Opt-in AMD FSR2 temporal upscaling with camera-reprojection motion vectors. Takes precedence over FSR 1.0; falls back to FSR 1.0 or native rendering on failure. Moving objects have no per-object motion vectors yet. HUD stays native.",
-  "hyperion.options.fsr2_render_scale.name": "FSR 2.2 internal render scale",
-  "hyperion.options.fsr2_render_scale.tooltip": "Percentage of the window resolution used for the world render target. 100% bypasses upscaling.",
+  "hyperion.options.upscaling_mode.name": "Upscaling",
+  "hyperion.options.upscaling_mode.tooltip": "How the world is upscaled from a reduced render resolution. FSR 1.0 is a fast spatial filter. FSR 2.2 is temporal upscaling: sharper at low render scales, but heavier and experimental (camera-only motion vectors, moving objects may smear). HUD stays native. Iris shader packs and post effects use the native path.",
+  "hyperion.options.upscaling_mode.off": "Off",
+  "hyperion.options.upscaling_mode.fsr1": "FSR 1.0",
+  "hyperion.options.upscaling_mode.fsr2": "FSR 2.2",
+  "hyperion.options.upscale_render_scale.name": "Render scale",
+  "hyperion.options.upscale_render_scale.tooltip": "Percentage of the window resolution the world is rendered at. Lower is faster but softer; 100% is native (upscaling bypassed).",
   "hyperion.options.fsr2_sharpness.name": "FSR 2.2 sharpening",
-  "hyperion.options.fsr2_sharpness.tooltip": "RCAS sharpening pass strength after FSR2 reconstruction, as a percentage. Higher means softer."
+  "hyperion.options.fsr2_sharpness.tooltip": "Sharpening applied after FSR 2.2 reconstruction. 0% is sharpest, 100% is softest."
 }

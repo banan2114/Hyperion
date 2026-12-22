@@ -173,46 +173,35 @@ public class ConfigGuiBuilder {
                 )
                 .build());
         groups.add(OptionGroup.createBuilder()
-                .add(OptionImpl.createBuilder(boolean.class, store)
-                        .setName(Component.translatable("hyperion.options.fsr1_enabled.name"))
-                        .setTooltip(Component.translatable("hyperion.options.fsr1_enabled.tooltip"))
-                        .setControl(TickBoxControl::new)
-                        .setImpact(OptionImpact.HIGH)
+                .add(OptionImpl.createBuilder(UpscalingMode.class, store)
+                        .setName(Component.translatable("hyperion.options.upscaling_mode.name"))
+                        .setTooltip(Component.translatable("hyperion.options.upscaling_mode.tooltip"))
+                        .setControl(
+                                opts -> new CyclingControl<>(
+                                        opts,
+                                        UpscalingMode.class,
+                                        new Component[]{
+                                                Component.translatable("hyperion.options.upscaling_mode.off"),
+                                                Component.translatable("hyperion.options.upscaling_mode.fsr1"),
+                                                Component.translatable("hyperion.options.upscaling_mode.fsr2")
+                                        }
+                                )
+                        )
+                        .setBinding((opts, value) -> opts.upscaling_mode = value, opts -> opts.upscaling_mode)
                         .setEnabled(() -> Hyperion.IS_ENABLED)
-                        .setBinding((opts, value) -> opts.fsr1_enabled = value, opts -> opts.fsr1_enabled)
+                        .setImpact(OptionImpact.HIGH)
                         .setFlags()
                         .build()
                 ).add(OptionImpl.createBuilder(int.class, store)
-                        .setName(Component.translatable("hyperion.options.fsr1_render_scale.name"))
-                        .setTooltip(Component.translatable("hyperion.options.fsr1_render_scale.tooltip"))
+                        .setName(Component.translatable("hyperion.options.upscale_render_scale.name"))
+                        .setTooltip(Component.translatable("hyperion.options.upscale_render_scale.tooltip"))
                         .setControl(option -> new SliderControl(option, 50, 100, 5,
                                 value -> Component.literal(value + "%")))
                         .setImpact(OptionImpact.HIGH)
-                        .setEnabled(() -> Hyperion.IS_ENABLED)
-                        .setBinding((opts, value) -> opts.fsr1_render_scale_percent = value,
-                                opts -> opts.fsr1_render_scale_percent)
-                        .setFlags()
-                        .build()
-                ).build());
-        groups.add(OptionGroup.createBuilder()
-                .add(OptionImpl.createBuilder(boolean.class, store)
-                        .setName(Component.translatable("hyperion.options.fsr2_enabled.name"))
-                        .setTooltip(Component.translatable("hyperion.options.fsr2_enabled.tooltip"))
-                        .setControl(TickBoxControl::new)
-                        .setImpact(OptionImpact.HIGH)
-                        .setEnabled(() -> Hyperion.IS_ENABLED)
-                        .setBinding((opts, value) -> opts.fsr2_enabled = value, opts -> opts.fsr2_enabled)
-                        .setFlags()
-                        .build()
-                ).add(OptionImpl.createBuilder(int.class, store)
-                        .setName(Component.translatable("hyperion.options.fsr2_render_scale.name"))
-                        .setTooltip(Component.translatable("hyperion.options.fsr2_render_scale.tooltip"))
-                        .setControl(option -> new SliderControl(option, 50, 100, 5,
-                                value -> Component.literal(value + "%")))
-                        .setImpact(OptionImpact.HIGH)
-                        .setEnabled(() -> Hyperion.IS_ENABLED)
-                        .setBinding((opts, value) -> opts.fsr2_render_scale_percent = value,
-                                opts -> opts.fsr2_render_scale_percent)
+                        .setEnabled(() -> Hyperion.IS_ENABLED
+                                && Hyperion.config.upscaling_mode != UpscalingMode.OFF)
+                        .setBinding((opts, value) -> opts.upscale_render_scale_percent = value,
+                                opts -> opts.upscale_render_scale_percent)
                         .setFlags()
                         .build()
                 ).add(OptionImpl.createBuilder(int.class, store)
@@ -221,7 +210,8 @@ public class ConfigGuiBuilder {
                         .setControl(option -> new SliderControl(option, 0, 100, 5,
                                 value -> Component.literal(value + "%")))
                         .setImpact(OptionImpact.HIGH)
-                        .setEnabled(() -> Hyperion.IS_ENABLED)
+                        .setEnabled(() -> Hyperion.IS_ENABLED
+                                && Hyperion.config.upscaling_mode == UpscalingMode.FSR2)
                         .setBinding((opts, value) -> opts.fsr2_sharpness = value / 100.0f,
                                 opts -> Math.round(opts.fsr2_sharpness * 100.0f))
                         .setFlags()

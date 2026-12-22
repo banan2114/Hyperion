@@ -187,6 +187,18 @@ frame. The reconstruct/depth-clip/accumulate passes now compile with
 FSR2 is still slower than native on the test hardware (427 vs ~622 fps);
 per-pass GPU profiling is next.
 
+1.7.2 hardens the shake fix and adds measurement. The captured terrain
+projection's actual jitter is now read back from the matrix elements
+themselves and used for the FSR2 constants and cancellation chain, and the
+terrain pipeline guarantees its projection carries the intended jitter
+(a corrected copy is substituted when the Sodium matrix chain delivered
+an unjittered one), so mixin ordering can no longer desync terrain,
+entities and FSR2. The config collapses the separate FSR1/FSR2 toggles
+into one Upscaling mode selector (Off / FSR 1.0 / FSR 2.2) with a shared
+render-scale slider; legacy configs are migrated automatically. FSR2 now
+logs per-pass GPU timings every 240 frames ("FSR2 timing avg ...") so the
+remaining slowdown can be attributed pass by pass.
+
 ## Source and license
 
 The bundled `ffx_a.h` and `ffx_fsr1.h` files are from AMD's FidelityFX FSR 1.0

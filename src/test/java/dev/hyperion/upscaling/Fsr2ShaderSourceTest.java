@@ -69,6 +69,21 @@ class Fsr2ShaderSourceTest {
     }
 
     @Test
+    void jitteredMotionVectorCancellationIsCompiledIn() {
+        // Our MVs come from jittered matrices; without the active subtraction
+        // the (prevJitter - curJitter) offset stays in every vector and the
+        // image visibly shakes. The accessor definition alone is not enough:
+        // the call site must survive assembly.
+        String call = "fUvMotionVector -= MotionVectorJitterCancellation();";
+        assertTrue(Fsr2ShaderSource.accumulate().contains(call),
+                "accumulate pass lost the jitter-cancellation call");
+        assertTrue(Fsr2ShaderSource.reconstruct().contains(call),
+                "reconstruct pass lost the jitter-cancellation call");
+        assertTrue(Fsr2ShaderSource.depthClip().contains(call),
+                "depth-clip pass lost the jitter-cancellation call");
+    }
+
+    @Test
     void motionReprojectionShaderUsesCombinedSampler() {
         String source = Fsr2ShaderSource.motionReprojectionCompute();
         assertTrue(source.contains("uniform sampler2D depthSource"));
