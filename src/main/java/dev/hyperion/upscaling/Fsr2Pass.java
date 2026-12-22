@@ -430,6 +430,7 @@ public final class Fsr2Pass implements AutoCloseable {
             bindSrv(2, inputColorTexture);
             bindSrv(3, defaultExposure);
             bindSrv(4, lumaSrv);
+            bindLinearSamplerUnits(4); // SampleLumaHistory uses textureLod
             // Image units stay below 8 (GL_MAX_IMAGE_UNITS in Minecraft's
             // OpenGL 3.2 context); mirrors the reconstruct pass defines.
             bindImage(0, reconstructedPrevDepth, 0, ACCESS_READ_WRITE, FMT_R32UI);
@@ -447,7 +448,11 @@ public final class Fsr2Pass implements AutoCloseable {
             bindSrv(2, dilatedDepth);
             bindSrv(3, defaultReactivity);
             bindSrv(4, defaultReactivity);
-            bindSrv(5, preparedInputColor);
+            // The DepthClip kernel never samples the prepared-color SRV;
+            // bind a dummy texture there instead of preparedInputColor,
+            // which is written through an image in the same dispatch
+            // (sampler+image on one texture is a feedback loop: UB).
+            bindSrv(5, defaultReactivity);
             bindSrv(6, previousDilatedMv);
             bindSrv(7, motionVectors);
             bindSrv(8, inputColorTexture);
@@ -477,6 +482,10 @@ public final class Fsr2Pass implements AutoCloseable {
             bindSrv(10, sceneLuminance);
             bindSrv(11, autoExposure);
             bindSrv(12, lumaSrv);
+            // Units sampled through textureLod in Accumulate (masks, lock
+            // status, prepared color, LUTs, luminance mips, luma history);
+            // the float32 exposure units 0/11 stay NEAREST (see bindSamplers).
+            bindLinearSamplerUnits(1, 4, 6, 8, 9, 10, 12);
             // Image units stay below 8 (GL_MAX_IMAGE_UNITS in Minecraft's
             // OpenGL 3.2 context); mirrors the accumulate pass defines.
             bindImage(0, upscaledUav, 0, ACCESS_WRITE_ONLY, FMT_RGBA16F);
@@ -521,11 +530,19 @@ public final class Fsr2Pass implements AutoCloseable {
 
     private void bindSamplers() {
         // SRVs are combined sampler2D in the assembled shaders (see
-        // Fsr2ShaderSource): every upstream textureLod samples through
-        // s_LinearClamp, texelFetch ignores sampler state, and
-        // s_PointClamp is never used, so one linear sampler object
-        // covers all SRV units.
+        // Fsr2ShaderSource). texelFetch ignores sampler state, but a
+        // LINEAR sampler object on a non-filterable float32 texture
+        // makes that texture incomplete, and texelFetch on an
+        // incomplete texture returns zero - which would zero out the
+        // motion vectors and exposure reads. Default every unit to
+        // NEAREST and switch only textureLod units to linear per pass.
         for (int unit = 0; unit <= 15; unit++) {
+            GL33C.glBindSampler(unit, pointSampler);
+        }
+    }
+
+    private void bindLinearSamplerUnits(int... units) {
+        for (int unit : units) {
             GL33C.glBindSampler(unit, linearSampler);
         }
     }
