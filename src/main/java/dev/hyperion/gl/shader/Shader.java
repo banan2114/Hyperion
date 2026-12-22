@@ -2,7 +2,9 @@ package dev.hyperion.gl.shader;
 
 import dev.hyperion.gl.GlObject;
 import org.lwjgl.opengl.GL20C;
+import org.lwjgl.system.MemoryUtil;
 
+import java.nio.ByteBuffer;
 import java.util.EnumMap;
 import java.util.Map;
 
@@ -89,10 +91,43 @@ public class Shader extends GlObject {
 
 
         private static void printProgramLinkLog(int program) {
-            String log = GL20C.glGetProgramInfoLog(program);
+            String log = programInfoLog(program);
 
             if (!log.isEmpty()) {
                 System.err.println(log);
+            }
+        }
+
+        // LWJGL's String-returning info-log getters allocate exactly the
+        // driver-reported length. Fetch into our own buffer with slack
+        // instead: a driver that writes past its reported length (for
+        // example the terminating NUL counted differently) would heap-
+        // overflow an exact-size allocation.
+        private static String shaderInfoLog(int shader) {
+            int length = GL20C.glGetShaderi(shader, GL20C.GL_INFO_LOG_LENGTH);
+            if (length <= 0) {
+                return "";
+            }
+            ByteBuffer buffer = MemoryUtil.memAlloc(length + 64);
+            try {
+                GL20C.glGetShaderInfoLog(shader, buffer.capacity(), null, buffer);
+                return MemoryUtil.memASCII(buffer);
+            } finally {
+                MemoryUtil.memFree(buffer);
+            }
+        }
+
+        private static String programInfoLog(int program) {
+            int length = GL20C.glGetProgrami(program, GL20C.GL_INFO_LOG_LENGTH);
+            if (length <= 0) {
+                return "";
+            }
+            ByteBuffer buffer = MemoryUtil.memAlloc(length + 64);
+            try {
+                GL20C.glGetProgramInfoLog(program, buffer.capacity(), null, buffer);
+                return MemoryUtil.memASCII(buffer);
+            } finally {
+                MemoryUtil.memFree(buffer);
             }
         }
 
@@ -108,7 +143,7 @@ public class Shader extends GlObject {
             int shader = GL20C.glCreateShader(type.gl);
             GL20C.glShaderSource(shader, src);
             GL20C.glCompileShader(shader);
-            String log = GL20C.glGetShaderInfoLog(shader);
+            String log = shaderInfoLog(shader);
 
             if (!log.isEmpty()) {
                 System.err.println(log);

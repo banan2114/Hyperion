@@ -106,9 +106,10 @@ from the terrain pipeline's chunk render matrices. Known prototype limits:
   pyramid stays in native GL orientation, so its per-pixel luminance lookup in
   accumulate reads the vertically mirrored row. This only feeds the
   shading-change heuristic.
-- The SPD pass uses subgroup quad swaps when the driver exposes
-  `GL_KHR_shader_subgroup_quad`; otherwise shader compilation fails and the
-  upscaler latches off (FSR1/native fallback).
+- The SPD pass uses upstream's shared-memory reduction
+  (`SPD_NO_WAVE_OPERATIONS`); no subgroup operations are used anywhere.
+  Subgroup quad shuffles were removed in 1.6.22 (see the hardware log
+  below).
 
 Hardware log (RTX 3060): the 1.6.16 run (`latest-10.log`) got past texture
 creation (`FSR2 temporal upscaling active` was printed, no native crash) and
@@ -132,9 +133,23 @@ ever written. Fixed to a 16x16 tile dispatch in 1.6.20. The 1.6.20 run then
 completed the whole first frame cleanly (all passes traced, no GL errors) yet
 died about a second later with the same Service Thread `ConcurrentHashTable`
 fatal, so the corruption is injected during the early frames and detected
-asynchronously. 1.6.21 is a diagnostic build: pass groups enable one stage
-per frame and each stage ends with a forced StringTable resize check
-(intern flood), so a single launch localizes the corrupting pass.
+asynchronously at the next StringTable/SymbolTable resize.
+
+1.6.22 removes the prime suspect found by offline analysis instead of
+shipping more diagnostics. The fatal was reproduced synthetically
+(mutating an interned `String`'s bytes makes the next StringTable grow die
+with the identical message — the JDK-8233525 mechanism), while heavy
+parallel intern churn without mutation survives cleanly, ruling out a JDK
+resize race. A full audit of the mod's native writes found no host-side
+overflow; the remaining exotic driver surface on the FSR2 path was the SPD
+pass's `GL_KHR_shader_subgroup_quad` shuffles, compiled by desktop NVIDIA
+GL under Minecraft's OpenGL 3.2 context (the same driver path that crashed
+inside `nvoglv64.dll` in the 1.6.13–1.6.15 runs). 1.6.22 therefore builds SPD
+with `SPD_NO_WAVE_OPERATIONS` (shared-memory reduction, no subgroup
+extension anywhere in the assembled shaders), fetches shader/program info
+logs into slack-padded buffers instead of exact-size allocations, adds
+slack to the snapshot query buffers, and removes the 1.6.21 diagnostic
+staging.
 
 ## Source and license
 

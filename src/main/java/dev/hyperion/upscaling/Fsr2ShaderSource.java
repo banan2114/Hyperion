@@ -32,7 +32,13 @@ public final class Fsr2ShaderSource {
     }
 
     public static String spd() {
-        return assemble("ffx_fsr2_compute_luminance_pyramid_pass.glsl", Map.of());
+        // SPD_NO_WAVE_OPERATIONS selects upstream's shared-memory reduction
+        // paths and drops the GL_KHR_shader_subgroup_quad requirement.
+        // Subgroup quad shuffles are the one exotic driver feature this
+        // pass chain uses (desktop GL under Minecraft's 3.2 context);
+        // the luminance pyramid does not need them.
+        return assemble("ffx_fsr2_compute_luminance_pyramid_pass.glsl",
+                Map.of("SPD_NO_WAVE_OPERATIONS", "1"));
     }
 
     public static String reconstruct() {
