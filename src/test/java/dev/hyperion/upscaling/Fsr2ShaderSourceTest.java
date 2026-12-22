@@ -61,8 +61,9 @@ class Fsr2ShaderSourceTest {
             Matcher uav = UAV_DEFINE.matcher(source);
             while (uav.find()) {
                 int binding = Integer.parseInt(uav.group(1));
-                assertTrue(binding <= 15,
-                        "image binding " + binding + " exceeds common GL_MAX_IMAGE_UNITS of 16");
+                assertTrue(binding <= 7,
+                        "image binding " + binding + " exceeds GL_MAX_IMAGE_UNITS of 8 "
+                                + "in Minecraft's OpenGL 3.2 context (NVIDIA C3012)");
             }
         }
     }

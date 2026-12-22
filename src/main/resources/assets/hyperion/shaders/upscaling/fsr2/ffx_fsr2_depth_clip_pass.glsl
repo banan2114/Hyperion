@@ -36,9 +36,10 @@
 #define FSR2_BIND_SRV_INPUT_DEPTH                           9
 #define FSR2_BIND_SRV_INPUT_EXPOSURE                        10
 
-#define FSR2_BIND_UAV_DEPTH_CLIP                            11
-#define FSR2_BIND_UAV_DILATED_REACTIVE_MASKS                12
-#define FSR2_BIND_UAV_PREPARED_INPUT_COLOR                  13
+// Image-unit bindings stay below 8 (see the reconstruct pass header).
+#define FSR2_BIND_UAV_DEPTH_CLIP                            2
+#define FSR2_BIND_UAV_DILATED_REACTIVE_MASKS                0
+#define FSR2_BIND_UAV_PREPARED_INPUT_COLOR                  1
 
 #define FSR2_BIND_CB_FSR2                                   14
 

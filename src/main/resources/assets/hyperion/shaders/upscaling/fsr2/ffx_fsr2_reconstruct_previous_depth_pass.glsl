@@ -30,13 +30,16 @@
 #define FSR2_BIND_SRV_INPUT_EXPOSURE                        3
 #define FSR2_BIND_SRV_LUMA_HISTORY                          4
 
-#define FSR2_BIND_UAV_RECONSTRUCTED_PREV_NEAREST_DEPTH      5
-#define FSR2_BIND_UAV_DILATED_MOTION_VECTORS                6
-#define FSR2_BIND_UAV_DILATED_DEPTH                         7
-#define FSR2_BIND_UAV_PREPARED_INPUT_COLOR                  8
-#define FSR2_BIND_UAV_LUMA_HISTORY                          9
-#define FSR2_BIND_UAV_LUMA_INSTABILITY                      10
-#define FSR2_BIND_UAV_LOCK_INPUT_LUMA                       11
+// Image-unit bindings stay below 8: Minecraft's OpenGL 3.2 context makes
+// strict drivers enforce GL_MAX_IMAGE_UNITS = 8 in the GLSL compiler, so
+// units 8+ are rejected with C3012 even though 4.3+ contexts allow 16.
+#define FSR2_BIND_UAV_RECONSTRUCTED_PREV_NEAREST_DEPTH      0
+#define FSR2_BIND_UAV_DILATED_MOTION_VECTORS                1
+#define FSR2_BIND_UAV_DILATED_DEPTH                         2
+#define FSR2_BIND_UAV_PREPARED_INPUT_COLOR                  3
+#define FSR2_BIND_UAV_LUMA_HISTORY                          4
+#define FSR2_BIND_UAV_LUMA_INSTABILITY                      5
+#define FSR2_BIND_UAV_LOCK_INPUT_LUMA                       6
 
 #define FSR2_BIND_CB_FSR2                                   12
 

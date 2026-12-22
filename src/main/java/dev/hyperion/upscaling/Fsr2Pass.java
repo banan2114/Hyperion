@@ -430,12 +430,14 @@ public final class Fsr2Pass implements AutoCloseable {
             bindSrv(2, inputColorTexture);
             bindSrv(3, defaultExposure);
             bindSrv(4, lumaSrv);
-            bindImage(5, reconstructedPrevDepth, 0, ACCESS_READ_WRITE, FMT_R32UI);
-            bindImage(6, dilatedMv, 0, ACCESS_WRITE_ONLY, FMT_RG16F);
-            bindImage(7, dilatedDepth, 0, ACCESS_WRITE_ONLY, FMT_R32F);
-            bindImage(8, preparedInputColor, 0, ACCESS_WRITE_ONLY, FMT_RGBA16F);
-            bindImage(9, lumaUav, 0, ACCESS_READ_WRITE, FMT_RGBA8);
-            bindImage(11, lockInputLuma, 0, ACCESS_WRITE_ONLY, FMT_R16F);
+            // Image units stay below 8 (GL_MAX_IMAGE_UNITS in Minecraft's
+            // OpenGL 3.2 context); mirrors the reconstruct pass defines.
+            bindImage(0, reconstructedPrevDepth, 0, ACCESS_READ_WRITE, FMT_R32UI);
+            bindImage(1, dilatedMv, 0, ACCESS_WRITE_ONLY, FMT_RG16F);
+            bindImage(2, dilatedDepth, 0, ACCESS_WRITE_ONLY, FMT_R32F);
+            bindImage(3, preparedInputColor, 0, ACCESS_WRITE_ONLY, FMT_RGBA16F);
+            bindImage(4, lumaUav, 0, ACCESS_READ_WRITE, FMT_RGBA8);
+            bindImage(6, lockInputLuma, 0, ACCESS_WRITE_ONLY, FMT_R16F);
             bindUniform(12, cbFsr2);
             dispatch(reconstructProgram, srcGroupsX, srcGroupsY);
 
@@ -451,8 +453,8 @@ public final class Fsr2Pass implements AutoCloseable {
             bindSrv(8, inputColorTexture);
             bindSrv(9, inputDepthTexture);
             bindSrv(10, defaultExposure);
-            bindImage(12, dilatedReactiveMasks, 0, ACCESS_WRITE_ONLY, FMT_RG8);
-            bindImage(13, preparedInputColor, 0, ACCESS_WRITE_ONLY, FMT_RGBA16F);
+            bindImage(0, dilatedReactiveMasks, 0, ACCESS_WRITE_ONLY, FMT_RG8);
+            bindImage(1, preparedInputColor, 0, ACCESS_WRITE_ONLY, FMT_RGBA16F);
             bindUniform(14, cbFsr2);
             dispatch(depthClipProgram, srcGroupsX, srcGroupsY);
 
@@ -475,13 +477,13 @@ public final class Fsr2Pass implements AutoCloseable {
             bindSrv(10, sceneLuminance);
             bindSrv(11, autoExposure);
             bindSrv(12, lumaSrv);
-            // Image units must stay below GL_MAX_IMAGE_UNITS (16 on common
-            // desktop drivers); these mirror the accumulate pass defines.
-            bindImage(11, upscaledUav, 0, ACCESS_WRITE_ONLY, FMT_RGBA16F);
-            bindImage(12, lockUav, 0, ACCESS_READ_WRITE, FMT_RG16F);
-            bindImage(13, upscaledOutput, 0, ACCESS_WRITE_ONLY, FMT_RGBA16F);
-            bindImage(14, newLocks, 0, ACCESS_READ_WRITE, FMT_R8);
-            bindImage(15, lumaUav, 0, ACCESS_READ_WRITE, FMT_RGBA8);
+            // Image units stay below 8 (GL_MAX_IMAGE_UNITS in Minecraft's
+            // OpenGL 3.2 context); mirrors the accumulate pass defines.
+            bindImage(0, upscaledUav, 0, ACCESS_WRITE_ONLY, FMT_RGBA16F);
+            bindImage(1, lockUav, 0, ACCESS_READ_WRITE, FMT_RG16F);
+            bindImage(2, upscaledOutput, 0, ACCESS_WRITE_ONLY, FMT_RGBA16F);
+            bindImage(3, newLocks, 0, ACCESS_READ_WRITE, FMT_R8);
+            bindImage(4, lumaUav, 0, ACCESS_READ_WRITE, FMT_RGBA8);
             bindUniform(18, cbFsr2);
             dispatch(accumulateProgram, dstGroupsX, dstGroupsY);
 
