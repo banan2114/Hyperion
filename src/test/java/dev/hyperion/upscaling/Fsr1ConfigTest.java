@@ -1,12 +1,12 @@
 package dev.hyperion.upscaling;
 
 import dev.hyperion.config.HyperionConfig;
+import dev.hyperion.config.UpscalingMode;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Constructor;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class Fsr1ConfigTest {
@@ -20,17 +20,17 @@ class Fsr1ConfigTest {
     void upscalingDefaultsToNativeRendering() throws Exception {
         HyperionConfig config = newConfig();
         config.validate();
-        assertFalse(config.fsr1_enabled);
-        assertEquals(75, config.fsr1_render_scale_percent);
+        assertEquals(UpscalingMode.OFF, config.upscaling_mode);
+        assertEquals(75, config.upscale_render_scale_percent);
     }
 
     @Test
     void invalidUpscalingScaleIsRejected() throws Exception {
         HyperionConfig config = newConfig();
-        config.fsr1_render_scale_percent = 49;
+        config.upscale_render_scale_percent = 49;
         assertThrows(IllegalArgumentException.class, config::validate);
         config = newConfig();
-        config.fsr1_render_scale_percent = 101;
+        config.upscale_render_scale_percent = 101;
         assertThrows(IllegalArgumentException.class, config::validate);
     }
 }
