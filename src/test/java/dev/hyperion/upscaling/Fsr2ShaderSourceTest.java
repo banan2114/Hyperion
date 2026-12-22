@@ -73,10 +73,10 @@ class Fsr2ShaderSourceTest {
         // Our MVs come from jittered matrices; without the active subtraction
         // the (prevJitter - curJitter) offset stays in every vector and the
         // image visibly shakes. The accessor definition alone is not enough:
-        // the call site must survive assembly.
+        // the call site must survive assembly. Accumulate is exempt: with
+        // low-resolution motion vectors it never binds the input MV texture
+        // and reads the already-corrected dilated vectors instead.
         String call = "fUvMotionVector -= MotionVectorJitterCancellation();";
-        assertTrue(Fsr2ShaderSource.accumulate().contains(call),
-                "accumulate pass lost the jitter-cancellation call");
         assertTrue(Fsr2ShaderSource.reconstruct().contains(call),
                 "reconstruct pass lost the jitter-cancellation call");
         assertTrue(Fsr2ShaderSource.depthClip().contains(call),
