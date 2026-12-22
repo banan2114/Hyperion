@@ -20,6 +20,7 @@ public class MixinFsr2ProjectionJitter {
     @Inject(
             method = "getProjectionMatrix(D)Lorg/joml/Matrix4f;",
             at = @At("RETURN"),
+            cancellable = true,
             require = 1
     )
     private void hyperion$applyFsr2Jitter(double fov, CallbackInfoReturnable<Matrix4f> cir) {

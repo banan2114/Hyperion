@@ -110,6 +110,14 @@ from the terrain pipeline's chunk render matrices. Known prototype limits:
   `GL_KHR_shader_subgroup_quad`; otherwise shader compilation fails and the
   upscaler latches off (FSR1/native fallback).
 
+Hardware log (RTX 3060): the 1.6.16 run (`latest-10.log`) got past texture
+creation (`FSR2 temporal upscaling active` was printed, no native crash) and
+then died on the first jittered projection with a mixin
+`CancellationException` — `MixinFsr2ProjectionJitter` called `setReturnValue`
+without `cancellable = true`. An audit of every `setReturnValue` handler in
+the mod found it was the only one missing the attribute; fixed in 1.6.18. The
+compute dispatches themselves still await a clean hardware run.
+
 ## Source and license
 
 The bundled `ffx_a.h` and `ffx_fsr1.h` files are from AMD's FidelityFX FSR 1.0
