@@ -203,6 +203,12 @@ remaining slowdown can be attributed pass by pass.
 first poll) which made FSR2 fail on its first frame and latch to the FSR1
 fallback; timing is now fail-safe and can never break a frame.
 
+1.7.4 fixes the timer query setup itself: it used core GL 3.3 query entry
+points that Minecraft's GL 3.2 context does not export (hardware log:
+"Query object not found" spam, all-zero GPU times). Timers now use the
+ARB_timer_query entry points with one query object per pass slot, and the
+log line also breaks out snapshot and constant-upload CPU time.
+
 ## Source and license
 
 The bundled `ffx_a.h` and `ffx_fsr1.h` files are from AMD's FidelityFX FSR 1.0

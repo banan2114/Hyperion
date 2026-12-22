@@ -4,6 +4,7 @@ import com.mojang.blaze3d.platform.GlStateManager;
 import dev.hyperion.gl.shader.Shader;
 import dev.hyperion.Hyperion;
 import dev.hyperion.gl.shader.ShaderType;
+import org.lwjgl.opengl.ARBTimerQuery;
 import org.lwjgl.opengl.GL;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL11C;
@@ -158,6 +159,8 @@ public final class Fsr2Pass implements AutoCloseable {
     private final long[] gpuNanos = new long[TIMER_SECTIONS];
     private final int[] gpuCounts = new int[TIMER_SECTIONS];
     private long cpuNanosTotal;
+    private long snapNanosTotal;
+    private long constNanosTotal;
     private int timingFrames;
 
     private final ByteBuffer fsr2Constants = directByteBuffer(128);
@@ -275,7 +278,7 @@ public final class Fsr2Pass implements AutoCloseable {
         }
         if (cbFsr2 != 0) GL15C.glDeleteBuffers(cbFsr2);
         if (timerQueriesReady && timerQueries != null) {
-            GL33C.glDeleteQueries(IntBuffer.wrap(timerQueries));
+            ARBTimerQuery.glDeleteQueriesARB(IntBuffer.wrap(timerQueries));
         }
         timerQueries = null;
         timerQueriesReady = false;
@@ -324,15 +327,22 @@ public final class Fsr2Pass implements AutoCloseable {
         if (timerQueries != null || timerQueriesReady) {
             return;
         }
-        timerQueries = new int[TIMER_SLOTS * TIMER_SECTIONS * 2];
+        timerQueries = new int[TIMER_SLOTS * TIMER_SECTIONS];
         try {
             if (!GL.getCapabilities().GL_ARB_timer_query) {
                 return;
             }
             timerScratch = MemoryUtil.memAllocInt(Math.max(1, timerQueries.length));
-            GL33C.glGenQueries(timerScratch);
+            // ARB entry points: Minecraft's GL 3.2 context does not export
+            // the core 3.3 names (GL33C calls silently yielded no objects,
+            // which the 1.7.3 hardware log showed as "Query object not
+            // found" spam and zero timings).
+            ARBTimerQuery.glGenQueriesARB(timerScratch);
             timerScratch.rewind();
             timerScratch.get(timerQueries);
+            if (timerQueries[0] == 0) {
+                return;
+            }
             timerQueriesReady = true;
         } catch (RuntimeException | LinkageError e) {
             timerQueriesReady = false;
@@ -347,14 +357,14 @@ public final class Fsr2Pass implements AutoCloseable {
         // instead of failing the frame (the 1.7.2 scratch-position bug
         // latched FSR2 off entirely - never again).
         try {
-            int base = timerSlot * TIMER_SECTIONS * 2;
+            int base = timerSlot * TIMER_SECTIONS;
             for (int s = 0; s < TIMER_SECTIONS; s++) {
-                int endQuery = timerQueries[base + s * 2 + 1];
+                int query = timerQueries[base + s];
                 timerScratch.position(0);
-                GL33C.glGetQueryObjectuiv(endQuery, GL33C.GL_QUERY_RESULT_AVAILABLE, timerScratch);
+                ARBTimerQuery.glGetQueryObjectuivARB(query, GL33C.GL_QUERY_RESULT_AVAILABLE, timerScratch);
                 if (timerScratch.get(0) != 0) {
                     timerScratch.position(0);
-                    GL33C.glGetQueryObjectuiv(endQuery, GL33C.GL_QUERY_RESULT, timerScratch);
+                    ARBTimerQuery.glGetQueryObjectuivARB(query, GL33C.GL_QUERY_RESULT, timerScratch);
                     gpuNanos[s] += Integer.toUnsignedLong(timerScratch.get(0));
                     gpuCounts[s]++;
                 }
@@ -369,8 +379,8 @@ public final class Fsr2Pass implements AutoCloseable {
             return;
         }
         try {
-            GL33C.glBeginQuery(GL33C.GL_TIME_ELAPSED,
-                    timerQueries[(timerSlot * TIMER_SECTIONS + section) * 2]);
+            ARBTimerQuery.glBeginQueryARB(ARBTimerQuery.GL_TIME_ELAPSED_ARB,
+                    timerQueries[timerSlot * TIMER_SECTIONS + section]);
         } catch (RuntimeException | LinkageError e) {
             timerQueriesReady = false;
         }
@@ -381,7 +391,7 @@ public final class Fsr2Pass implements AutoCloseable {
             return;
         }
         try {
-            GL33C.glEndQuery(GL33C.GL_TIME_ELAPSED);
+            ARBTimerQuery.glEndQueryARB(ARBTimerQuery.GL_TIME_ELAPSED_ARB);
         } catch (RuntimeException | LinkageError e) {
             timerQueriesReady = false;
         }
@@ -398,10 +408,15 @@ public final class Fsr2Pass implements AutoCloseable {
             }
             sb.append(' ').append(TIMER_SECTION_NAMES[s]).append('=').append(avgUs).append("us");
         }
+        int frames = Math.max(1, timingFrames);
         sb.append(" | gpuSum=").append(gpuSumUs).append("us cpu=")
-                .append(cpuNanosTotal / Math.max(1, timingFrames) / 1000).append("us");
+                .append(cpuNanosTotal / frames / 1000).append("us snap=")
+                .append(snapNanosTotal / frames / 1000).append("us const=")
+                .append(constNanosTotal / frames / 1000).append("us");
         Hyperion.LOGGER.info(sb.toString());
         cpuNanosTotal = 0;
+        snapNanosTotal = 0;
+        constNanosTotal = 0;
         timingFrames = 0;
         java.util.Arrays.fill(gpuNanos, 0L);
         java.util.Arrays.fill(gpuCounts, 0);
@@ -614,7 +629,9 @@ public final class Fsr2Pass implements AutoCloseable {
             throw new IllegalStateException("FSR2 resources are not initialized");
         }
         long cpuStart = System.nanoTime();
+        long snapStart = System.nanoTime();
         GlSnapshot snapshot = GlSnapshot.capture();
+        snapNanosTotal += System.nanoTime() - snapStart;
         try {
             renderFrame(inputColorTexture, inputDepthTexture, renderWidth, renderHeight,
                     displayWidth, displayHeight, jitterX, jitterY, deltaTimeMillis, sharpness,
@@ -625,7 +642,9 @@ public final class Fsr2Pass implements AutoCloseable {
                 drainGlErrors("first FSR2 frame");
             }
         } finally {
+            long restoreStart = System.nanoTime();
             snapshot.restore();
+            snapNanosTotal += System.nanoTime() - restoreStart;
         }
         cpuNanosTotal += System.nanoTime() - cpuStart;
         if (++timingFrames >= 240) {
@@ -675,6 +694,7 @@ public final class Fsr2Pass implements AutoCloseable {
         clearTexture(spdAtomic, GL30C.GL_RED_INTEGER, GL11.GL_UNSIGNED_INT,
                 IntBuffer.wrap(new int[] {0}));
 
+        long constStart = System.nanoTime();
         updateFsr2Constants(renderWidth, renderHeight, displayWidth, displayHeight,
                 jitterX, jitterY, deltaTimeMillis, fovVerticalRadians, cameraNear, cameraFar,
                 resetAccumulation);
@@ -683,6 +703,7 @@ public final class Fsr2Pass implements AutoCloseable {
         updateRcasConstants(sharpness);
         updateMotionConstants(previousViewProjection, inverseCurrentViewProjection,
                 renderWidth, renderHeight);
+        constNanosTotal += System.nanoTime() - constStart;
 
         {
             bindSamplers();
@@ -1165,7 +1186,7 @@ public final class Fsr2Pass implements AutoCloseable {
         }
         if (cbFsr2 != 0) GL15C.glDeleteBuffers(cbFsr2);
         if (timerQueriesReady && timerQueries != null) {
-            GL33C.glDeleteQueries(IntBuffer.wrap(timerQueries));
+            ARBTimerQuery.glDeleteQueriesARB(IntBuffer.wrap(timerQueries));
         }
         timerQueries = null;
         timerQueriesReady = false;
