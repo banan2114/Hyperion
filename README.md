@@ -40,6 +40,15 @@ Noise-grid аппроксимация включена по умолчанию: 
 укажите JVM-свойство `-Dhyperion.worldgen.disableNoiseGridApproximation=true`
 либо Gradle-свойство `-PworldgenNoNoiseGridApproximation` для `runClient`/`runServer`.
 
+Независимо от аппроксимации всегда включены точные (bit-exact) кэши
+генерации: 2D-шум сдвигов `ShiftA`/`ShiftB` запоминается по колонке (x, z)
+вместо пересчёта на каждый блок, сэмплы климата и поиск биома в R-tree —
+по кварту и точке климата. Попадание в кэш возвращает ровно тот же
+результат, что посчитала бы ваниль, поэтому блоки и биомы не меняются
+(проверяется сидированным харнесом на паритет); отключаются только
+probe-свитчами `-Dhyperion.worldgen.probe.disableClimateCache` /
+`-Dhyperion.worldgen.probe.disableShiftNoiseCache` для A/B-замеров.
+
 ## Iris
 
 При активном shader pack террейн рисует **Sodium + Iris**, а GPU-рендер
