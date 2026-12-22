@@ -44,11 +44,13 @@
 #define FSR2_BIND_SRV_AUTO_EXPOSURE                          11
 #define FSR2_BIND_SRV_LUMA_HISTORY                           12
 
-#define FSR2_BIND_UAV_INTERNAL_UPSCALED                      13
-#define FSR2_BIND_UAV_LOCK_STATUS                            14
-#define FSR2_BIND_UAV_UPSCALED_OUTPUT                        15
-#define FSR2_BIND_UAV_NEW_LOCKS                              16
-#define FSR2_BIND_UAV_LUMA_HISTORY                           17
+// Image-unit bindings stay below 16: GL_MAX_IMAGE_UNITS is 16 on common
+// desktop drivers, so units 16/17 would fail to bind there.
+#define FSR2_BIND_UAV_INTERNAL_UPSCALED                      11
+#define FSR2_BIND_UAV_LOCK_STATUS                            12
+#define FSR2_BIND_UAV_UPSCALED_OUTPUT                        13
+#define FSR2_BIND_UAV_NEW_LOCKS                              14
+#define FSR2_BIND_UAV_LUMA_HISTORY                           15
 
 #define FSR2_BIND_CB_FSR2                                    18
 

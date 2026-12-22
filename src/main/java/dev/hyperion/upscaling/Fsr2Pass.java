@@ -49,13 +49,17 @@ public final class Fsr2Pass implements AutoCloseable {
     private static final int FMT_RGBA8 = 0x8058;
     private static final int FMT_R32UI = 0x8234;
     private static final int FMT_R16_SNORM = 0x8F98;
+    private static final int MAX_IMAGE_UNITS = 0x8F38;
     private static final int IMAGE_BINDING_NAME = 0x8F3A;
+    private static final int IMAGE_BINDING_LEVEL = 0x8F3B;
+    private static final int IMAGE_BINDING_ACCESS = 0x8F3E;
+    private static final int IMAGE_BINDING_FORMAT = 0x8F3F;
     private static final int ACCESS_READ_WRITE = 0x88BA;
     private static final int ACCESS_WRITE_ONLY = 0x88B9;
     private static final int SAVED_UNITS = 24;
     private static final int CLAMP_TO_EDGE = 0x812F;
     private static final int UBO_TARGET = 0x8E37; // GL_UNIFORM_BUFFER (GL 3.1)
-    private static final int UBO_BINDING = 0x8A28; // GL_UNIFORM_BUFFER_BINDING (GL 3.1)
+    private static final int UBO_BINDING = 0x8E37; // GL_UNIFORM_BUFFER_BINDING (GL 3.1)
     private static final long NO_TEXTURE = 0L;
 
     private Shader spdProgram;
@@ -470,11 +474,13 @@ public final class Fsr2Pass implements AutoCloseable {
             bindSrv(10, sceneLuminance);
             bindSrv(11, autoExposure);
             bindSrv(12, lumaSrv);
-            bindImage(13, upscaledUav, 0, ACCESS_WRITE_ONLY, FMT_RGBA16F);
-            bindImage(14, lockUav, 0, ACCESS_READ_WRITE, FMT_RG16F);
-            bindImage(15, upscaledOutput, 0, ACCESS_WRITE_ONLY, FMT_RGBA16F);
-            bindImage(16, newLocks, 0, ACCESS_READ_WRITE, FMT_R8);
-            bindImage(17, lumaUav, 0, ACCESS_READ_WRITE, FMT_RGBA8);
+            // Image units must stay below GL_MAX_IMAGE_UNITS (16 on common
+            // desktop drivers); these mirror the accumulate pass defines.
+            bindImage(11, upscaledUav, 0, ACCESS_WRITE_ONLY, FMT_RGBA16F);
+            bindImage(12, lockUav, 0, ACCESS_READ_WRITE, FMT_RG16F);
+            bindImage(13, upscaledOutput, 0, ACCESS_WRITE_ONLY, FMT_RGBA16F);
+            bindImage(14, newLocks, 0, ACCESS_READ_WRITE, FMT_R8);
+            bindImage(15, lumaUav, 0, ACCESS_READ_WRITE, FMT_RGBA8);
             bindUniform(18, cbFsr2);
             dispatch(accumulateProgram, dstGroupsX, dstGroupsY);
 
@@ -511,8 +517,14 @@ public final class Fsr2Pass implements AutoCloseable {
     }
 
     private void bindSamplers() {
-        GL33C.glBindSampler(0, pointSampler);
-        GL33C.glBindSampler(1, linearSampler);
+        // SRVs are combined sampler2D in the assembled shaders (see
+        // Fsr2ShaderSource): every upstream textureLod samples through
+        // s_LinearClamp, texelFetch ignores sampler state, and
+        // s_PointClamp is never used, so one linear sampler object
+        // covers all SRV units.
+        for (int unit = 0; unit <= 15; unit++) {
+            GL33C.glBindSampler(unit, linearSampler);
+        }
     }
 
     private static void bindSrv(int binding, int texture) {
@@ -825,6 +837,7 @@ public final class Fsr2Pass implements AutoCloseable {
         private final int[] imageAccesses = new int[SAVED_UNITS];
         private final int[] imageFormats = new int[SAVED_UNITS];
         private final int[] uboBindings = new int[SAVED_UNITS];
+        private int imageUnits;
         private final int[] viewport = new int[4];
         private final int[] colorMask = new int[4];
         private boolean blend;
@@ -846,14 +859,21 @@ public final class Fsr2Pass implements AutoCloseable {
             snapshot.cull = GL11C.glIsEnabled(GL11C.GL_CULL_FACE);
             snapshot.scissor = GL11C.glIsEnabled(GL11C.GL_SCISSOR_TEST);
             snapshot.depthMask = GL11C.glGetBoolean(GL11C.GL_DEPTH_WRITEMASK);
+            // Image units are capped by GL_MAX_IMAGE_UNITS (16 on common
+            // desktop drivers); querying beyond it only produces
+            // GL_INVALID_VALUE spam (and a garbage "saved" binding).
+            snapshot.imageUnits = Math.min(SAVED_UNITS,
+                    Math.max(0, GL11C.glGetInteger(MAX_IMAGE_UNITS)));
             for (int i = 0; i < SAVED_UNITS; i++) {
                 GlStateManager._activeTexture(GL13C.GL_TEXTURE0 + i);
                 snapshot.textureBindings[i] = GL11C.glGetInteger(GL11C.GL_TEXTURE_BINDING_2D);
                 snapshot.samplerBindings[i] = GL11C.glGetInteger(0x8BDD /* GL_SAMPLER_BINDING */);
-                snapshot.imageBindings[i] = queryIndexed(IMAGE_BINDING_NAME, i);
-                snapshot.imageLevels[i] = queryIndexed(0x8F3F /* GL_IMAGE_BINDING_LEVEL */, i);
-                snapshot.imageAccesses[i] = queryIndexed(0x8F3E /* GL_IMAGE_BINDING_ACCESS */, i);
-                snapshot.imageFormats[i] = queryIndexed(0x8F3D /* GL_IMAGE_BINDING_FORMAT */, i);
+                if (i < snapshot.imageUnits) {
+                    snapshot.imageBindings[i] = queryIndexed(IMAGE_BINDING_NAME, i);
+                    snapshot.imageLevels[i] = queryIndexed(IMAGE_BINDING_LEVEL, i);
+                    snapshot.imageAccesses[i] = queryIndexed(IMAGE_BINDING_ACCESS, i);
+                    snapshot.imageFormats[i] = queryIndexed(IMAGE_BINDING_FORMAT, i);
+                }
                 snapshot.uboBindings[i] = queryIndexed(UBO_BINDING, i);
             }
             GlStateManager._activeTexture(snapshot.activeTexture);
@@ -876,12 +896,16 @@ public final class Fsr2Pass implements AutoCloseable {
                 GlStateManager._activeTexture(GL13C.GL_TEXTURE0 + i);
                 GL11.glBindTexture(GL11.GL_TEXTURE_2D, textureBindings[i]);
                 GL33C.glBindSampler(i, samplerBindings[i]);
-                if (imageBindings[i] != 0) {
-                    GL42C.glBindImageTexture(i, imageBindings[i], imageLevels[i], false, 0,
-                            imageAccesses[i], imageFormats[i]);
-                } else {
-                    GL42C.glBindImageTexture(i, 0, 0, false, 0,
-                            GL42C.GL_READ_WRITE, 0);
+                if (i < imageUnits) {
+                    if (imageBindings[i] != 0) {
+                        GL42C.glBindImageTexture(i, imageBindings[i], imageLevels[i], false, 0,
+                                imageAccesses[i], imageFormats[i]);
+                    } else {
+                        // Format 0 is rejected by strict drivers even when
+                        // unbinding; use a harmless placeholder format.
+                        GL42C.glBindImageTexture(i, 0, 0, false, 0,
+                                GL42C.GL_READ_WRITE, FMT_RGBA8);
+                    }
                 }
                 GL31C.glBindBufferBase(UBO_TARGET, i, uboBindings[i]);
             }

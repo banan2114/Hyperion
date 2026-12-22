@@ -95,7 +95,7 @@ public final class Fsr2ShaderSource {
         return """
                 #version 450
                 layout(local_size_x = 8, local_size_y = 8) in;
-                layout(binding = 0) uniform texture2D depthSource;
+                layout(binding = 0) uniform sampler2D depthSource;
                 layout(rg32f, binding = 1) uniform writeonly image2D motionOut;
                 layout(std140, binding = 2) uniform motionBlock {
                     mat4 previousViewProjection;
@@ -115,7 +115,7 @@ public final class Fsr2ShaderSource {
                     vec2 prevNdc = prevClip.xy / prevClip.w;
                     vec2 prevPos = (prevNdc * 0.5 + 0.5) * vec2(renderSize);
                     vec2 motion = prevPos - (vec2(pos) + 0.5);
-                    if (prevClip.w <= 0.0 || !all(isfinite(motion))) {
+                    if (prevClip.w <= 0.0 || !(abs(motion.x) < 1e30) || !(abs(motion.y) < 1e30)) {
                         motion = vec2(0.0);
                     }
                     // Texel-index displacement (see above): stored as-is.
@@ -146,10 +146,31 @@ public final class Fsr2ShaderSource {
                 "FSR2_BIND_UAV_DILATED_DEPTH, r32f");
         text = text.replace("FSR2_BIND_UAV_PREPARED_INPUT_COLOR, rgba16)",
                 "FSR2_BIND_UAV_PREPARED_INPUT_COLOR, rgba16f)");
-        text = text.replace("FSR2_BIND_UAV_UPSCALED_OUTPUT /* app controlled format */)",
-                "FSR2_BIND_UAV_UPSCALED_OUTPUT, rgba16f)");
         // Vulkan descriptor-set qualifiers have no OpenGL meaning.
         text = SET_QUALIFIER.matcher(text).replaceAll("layout($1");
+        // The upscaled-output image is declared without a format ("app
+        // controlled"); pin it to the RGBA16F texture this port binds.
+        // (Matching the upstream comment textually would never fire:
+        // block comments have already been stripped at this point.)
+        text = UPSCALED_OUTPUT_DECLARATION.matcher(text).replaceAll("$1, rgba16f)$2");
+        // AMD's masked-insert helper overloads the GLSL builtin of the same
+        // name. NVIDIA resolves the builtin 4-argument call inside
+        // bitfieldInsertMask to the user overload and rejects it (C1104:
+        // "too many parameters"), so rename the helper; it has no callers.
+        text = text.replace("FfxUInt32 bitfieldInsert(FfxUInt32 src, FfxUInt32 ins, FfxUInt32 mask)",
+                "FfxUInt32 ffxBitfieldInsert(FfxUInt32 src, FfxUInt32 ins, FfxUInt32 mask)");
+        // Separate texture/sampler types (uniform texture2D + a bare
+        // `uniform sampler`) are Vulkan-style GLSL that strict desktop GL
+        // compilers reject in this context (NVIDIA failed the declaration
+        // outright). Rewrite SRVs to combined sampler2D/usampler2D and
+        // drop the sampler-object constructor calls: every upstream
+        // textureLod samples through s_LinearClamp (s_PointClamp is never
+        // used) and texelFetch ignores sampler state, so Fsr2Pass binds
+        // the linear sampler object to every SRV unit instead.
+        text = BARE_SAMPLER_DECLARATION.matcher(text).replaceAll("");
+        text = TEXTURE_DECLARATION.matcher(text).replaceAll("$1sampler2D");
+        text = UTEXTURE_DECLARATION.matcher(text).replaceAll("$1usampler2D");
+        text = SAMPLER_CONSTRUCTOR.matcher(text).replaceAll("$1");
         return hoistExtensions(text);
     }
 
@@ -165,6 +186,16 @@ public final class Fsr2ShaderSource {
         for (String line : text.split("\\n", -1)) {
             String trimmed = line.strip();
             if (trimmed.startsWith("#extension")) {
+                // Samplerless texture functions are core in GLSL 450, and
+                // every image declaration carries an explicit format after
+                // postprocess(), so the load-formatted extension is not
+                // needed either. NVIDIA's compiler rejects enabling
+                // GL_EXT_samplerless_texture_functions outright (C0202),
+                // which used to abort every FSR2 shader compile there.
+                if (trimmed.contains("GL_EXT_samplerless_texture_functions")
+                        || trimmed.contains("GL_EXT_shader_image_load_formatted")) {
+                    continue;
+                }
                 if (!extensions.contains(trimmed)) {
                     extensions.add(trimmed);
                 }
@@ -173,7 +204,10 @@ public final class Fsr2ShaderSource {
             body.append(line).append('\n');
         }
         if (extensions.isEmpty()) {
-            return text;
+            // Every extension was filtered out above; return the stripped
+            // body rather than the original text (which still contains
+            // the removed directives at their original positions).
+            return body.toString();
         }
         String[] lines = body.toString().split("\n", -1);
         int versionIndex = -1;
@@ -200,6 +234,19 @@ public final class Fsr2ShaderSource {
 
     private static final Pattern SET_QUALIFIER =
             Pattern.compile("layout\\s*\\(([^()]*?)set\\s*=\\s*\\d+\\s*,\\s*");
+
+    private static final Pattern UPSCALED_OUTPUT_DECLARATION =
+            Pattern.compile("(FSR2_BIND_UAV_UPSCALED_OUTPUT)\\s*\\)(\\s*writeonly)");
+
+    private static final Pattern BARE_SAMPLER_DECLARATION = Pattern.compile(
+            "(?m)^[^\\n]*uniform\\s+sampler\\s+s_(?:Point|Linear)Clamp;[^\\n]*(?:\\n|$)");
+
+    private static final Pattern TEXTURE_DECLARATION = Pattern.compile("(uniform\\s+)texture2D\\b");
+
+    private static final Pattern UTEXTURE_DECLARATION = Pattern.compile("(uniform\\s+)utexture2D\\b");
+
+    private static final Pattern SAMPLER_CONSTRUCTOR = Pattern.compile(
+            "sampler2D\\(\\s*([A-Za-z_][A-Za-z0-9_]*)\\s*,\\s*s_(?:Linear|Point)Clamp\\s*\\)");
 
     private static String read(String path) {
         try (InputStream stream = Fsr2ShaderSource.class.getResourceAsStream(path)) {
