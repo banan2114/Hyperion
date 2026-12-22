@@ -270,30 +270,65 @@ public final class Fsr2Pass implements AutoCloseable {
         return texture;
     }
 
+    // LWJGL resolves heap buffers to address 0 for raw-pointer GL calls
+    // (glClearTexImage data, glTexSubImage2D pixel data), which crashes
+    // strict drivers with an access violation in native code. Always
+    // hand these helpers' GL calls direct buffers; copies are freed
+    // right after the call.
     private static void uploadShorts(int texture, int width, int height, short[] data) {
-        GL11.glBindTexture(GL11.GL_TEXTURE_2D, texture);
-        GL11.glTexSubImage2D(GL11.GL_TEXTURE_2D, 0, 0, 0, width, height,
-                GL11.GL_RED, GL11.GL_SHORT, ShortBuffer.wrap(data));
+        ShortBuffer direct = MemoryUtil.memAllocShort(data.length);
+        direct.put(data).flip();
+        try {
+            GL11.glBindTexture(GL11.GL_TEXTURE_2D, texture);
+            GL11.glTexSubImage2D(GL11.GL_TEXTURE_2D, 0, 0, 0, width, height,
+                    GL11.GL_RED, GL11.GL_SHORT, direct);
+        } finally {
+            MemoryUtil.memFree(direct);
+        }
     }
 
     private static void uploadBytes(int texture, int width, int height, byte[] data) {
-        GL11.glBindTexture(GL11.GL_TEXTURE_2D, texture);
-        GL11.glTexSubImage2D(GL11.GL_TEXTURE_2D, 0, 0, 0, width, height,
-                GL11.GL_RED, GL11.GL_UNSIGNED_BYTE, ByteBuffer.wrap(data));
+        ByteBuffer direct = MemoryUtil.memAlloc(data.length);
+        direct.put(data).flip();
+        try {
+            GL11.glBindTexture(GL11.GL_TEXTURE_2D, texture);
+            GL11.glTexSubImage2D(GL11.GL_TEXTURE_2D, 0, 0, 0, width, height,
+                    GL11.GL_RED, GL11.GL_UNSIGNED_BYTE, direct);
+        } finally {
+            MemoryUtil.memFree(direct);
+        }
     }
 
     private static void uploadFloats(int texture, int width, int height, float[] data) {
-        GL11.glBindTexture(GL11.GL_TEXTURE_2D, texture);
-        GL11.glTexSubImage2D(GL11.GL_TEXTURE_2D, 0, 0, 0, width, height,
-                GL30C.GL_RG, GL11.GL_FLOAT, FloatBuffer.wrap(data));
+        FloatBuffer direct = MemoryUtil.memAllocFloat(data.length);
+        direct.put(data).flip();
+        try {
+            GL11.glBindTexture(GL11.GL_TEXTURE_2D, texture);
+            GL11.glTexSubImage2D(GL11.GL_TEXTURE_2D, 0, 0, 0, width, height,
+                    GL30C.GL_RG, GL11.GL_FLOAT, direct);
+        } finally {
+            MemoryUtil.memFree(direct);
+        }
     }
 
     private static void clearTexture(int texture, int format, int type, java.nio.Buffer data) {
         // glClearTexImage has typed overloads per buffer kind in LWJGL.
         if (data instanceof FloatBuffer floats) {
-            GL44C.glClearTexImage(texture, 0, format, type, floats);
+            FloatBuffer direct = MemoryUtil.memAllocFloat(floats.remaining());
+            direct.put(floats.duplicate()).flip();
+            try {
+                GL44C.glClearTexImage(texture, 0, format, type, direct);
+            } finally {
+                MemoryUtil.memFree(direct);
+            }
         } else if (data instanceof IntBuffer ints) {
-            GL44C.glClearTexImage(texture, 0, format, type, ints);
+            IntBuffer direct = MemoryUtil.memAllocInt(ints.remaining());
+            direct.put(ints.duplicate()).flip();
+            try {
+                GL44C.glClearTexImage(texture, 0, format, type, direct);
+            } finally {
+                MemoryUtil.memFree(direct);
+            }
         } else {
             throw new IllegalArgumentException("Unsupported clear buffer");
         }
