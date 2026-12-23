@@ -13,6 +13,11 @@ on:
         required: false
         default: false
         type: boolean
+      profile_approximation:
+        description: Run the profile with the default-on noise-grid approximation enabled (production mode)
+        required: false
+        default: false
+        type: boolean
       reverse_ab:
         description: Run the optimized or approximation arm before the off arm
         required: false
@@ -574,9 +579,14 @@ jobs:
           PROPERTIES
           printf 'mixin.chunk.no_locking=true\nmixin.util.block_tracking=true\n' > "$run_dir/config/lithium.properties"
           rm -f "$run_dir/worldgen.jfr" "$run_dir/worldgen-jfr-events.json" "$run_dir/worldgen-jfr-report.txt"
+          profile_approx_flag=""
+          if [ "${{ inputs.profile_approximation }}" = "true" ]; then
+            profile_approx_flag="-PworldgenProbeApproximateNoiseGrid"
+            echo "Profiling with noise-grid approximation enabled (production mode)"
+          fi
           set +e
           timeout --signal=INT --kill-after=10s 240s \
-            gradle runServer -PworldgenProbe -PworldgenProfile -PworldgenProfileJfr -PworldgenProbeArm=profile \
+            gradle runServer -PworldgenProbe -PworldgenProfile -PworldgenProfileJfr -PworldgenProbeArm=profile $profile_approx_flag \
             --no-daemon --console=plain > /tmp/hyperion-worldgen-profile.log 2>&1
           status=$?
           set -e
