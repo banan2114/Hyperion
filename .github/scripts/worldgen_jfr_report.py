@@ -87,6 +87,11 @@ def main():
     leaves = Counter()
     density_frames = Counter()
     worldgen_frames = Counter()
+    leaf_parents = Counter()
+    # Leaf attribution inside expensive inclusive frames (their direct
+    # parents are usually uninformative plumbing).
+    contexts = ("JigsawPlacement", "NoiseChunk.wrap", "createStructures")
+    context_leaves = {context: Counter() for context in contexts}
 
     for event in events:
         if event.get("type") != "jdk.ExecutionSample":
@@ -103,6 +108,12 @@ def main():
         worldgen_samples += 1
         threads[event_thread(event)] += 1
         leaves[keys[0]] += 1
+        if len(keys) > 1:
+            leaf_parents[(keys[0], keys[1])] += 1
+        stack_text = "\n".join(display_method(key) for key in keys)
+        for context in contexts:
+            if context in stack_text:
+                context_leaves[context][keys[0]] += 1
         if any(is_density_class(key[0]) for key in keys):
             density_samples += 1
         for key in set(keys):
@@ -128,6 +139,16 @@ def main():
     lines.extend(f"density\t{count}\t{display_method(key)}" for key, count in top_items(density_frames))
     lines.append("[worldgen_frames]")
     lines.extend(f"worldgen\t{count}\t{display_method(key)}" for key, count in top_items(worldgen_frames))
+    lines.append("[leaf_parents]")
+    for (leaf, parent), count in sorted(
+            leaf_parents.items(),
+            key=lambda item: (-item[1], display_method(item[0][0])))[:25]:
+        lines.append(f"pair\t{count}\t{display_method(leaf)} <- {display_method(parent)}")
+    for context in contexts:
+        lines.append(f"[under_{context}]")
+        lines.extend(
+            f"context\t{count}\t{display_method(key)}"
+            for key, count in top_items(context_leaves[context], limit=10))
 
     report = "\n".join(lines) + "\n"
     destination.write_text(report)
