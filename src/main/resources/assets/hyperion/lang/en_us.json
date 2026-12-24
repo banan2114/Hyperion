@@ -37,6 +37,8 @@
   "hyperion.options.upscaling_mode.tooltip": "How the world is upscaled from a reduced render resolution. FSR 1.0 is a fast spatial filter. FSR 2.2 is temporal upscaling: sharper at low render scales, but heavier and experimental (camera-only motion vectors, moving objects may smear). HUD stays native. Iris shader packs and post effects use the native path.",
   "hyperion.options.worldgen_noise_approximation.name": "Noise-grid approximation",
   "hyperion.options.worldgen_noise_approximation.tooltip": "Faster world generation on a coarser noise grid with shared biome/material sampling. Terrain deviates slightly from vanilla; applies to newly generated chunks only (already generated chunks keep their shape). Turn off for vanilla-exact generation. The JVM property -Dhyperion.worldgen.disableNoiseGridApproximation=true overrides this setting.",
+  "hyperion.options.worldgen_ultra_approximation.name": "Ultra world generation (experimental)",
+  "hyperion.options.worldgen_ultra_approximation.tooltip": "Experimental maximum-speed generation on top of the noise-grid approximation: taller noise cells, wider biome sharing and skipped material work far above the terrain. Newly generated terrain, caves and biome borders deviate noticeably more from vanilla; already generated chunks keep their shape. Does not require the approximation toggle above to be on. The JVM property -Dhyperion.worldgen.disableNoiseGridApproximation=true overrides this setting.",
   "hyperion.options.upscaling_mode.off": "Off",
   "hyperion.options.upscaling_mode.fsr1": "FSR 1.0",
   "hyperion.options.upscaling_mode.fsr2": "FSR 2.2",

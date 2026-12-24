@@ -12,7 +12,9 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
  * Coarse noise grid. Larger cells reduce density-function samples while the
  * existing NoiseChunk interpolators smooth the result between sample points.
  * Horizontal cells grow up to 4x (capped at 16 blocks); vertical cells grow
- * 2x (also capped at 16). Only divisors of 16 are substituted, so chunk and
+ * 2x (also capped at 16), or 4x in the experimental ultra tier (still capped
+ * at 16, which halves the number of vertical cell slices again). Only
+ * divisors of 16 are substituted, so chunk and
  * section alignment stays intact. Normal runs enable this by default; set
  * hyperion.worldgen.disableNoiseGridApproximation to true to restore the
  * original sampling grid. Terrain, caves and aquifers deviate from vanilla
@@ -41,7 +43,8 @@ public abstract class NoiseSettingsApproximationMixin {
         NoiseSettings settings = (NoiseSettings) (Object) this;
         // Never call getCellHeight() here: that is the injected method itself.
         int original = QuartPos.toBlock(settings.noiseSizeVertical());
-        int approximate = Math.min(16, original * 2);
+        int multiplier = WorldgenApproximation.isUltraEnabled() ? 4 : 2;
+        int approximate = Math.min(16, original * multiplier);
         if (original > 0 && approximate > original && 16 % approximate == 0) {
             cir.setReturnValue(approximate);
         }

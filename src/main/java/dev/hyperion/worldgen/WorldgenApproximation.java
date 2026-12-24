@@ -2,7 +2,12 @@ package dev.hyperion.worldgen;
 
 /**
  * Single source of truth for whether the near-vanilla approximation fast
- * paths (coarse noise grid, biome/material reuse) are active.
+ * paths (coarse noise grid, biome/material reuse) are active. The
+ * experimental ultra tier ({@link #isUltraEnabled()}) implies the
+ * approximation and strengthens several of its knobs (taller noise
+ * cells, wider biome sharing, skipped sky material work); it is off by
+ * default and only enabled explicitly (config toggle in production,
+ * JVM property in probe runs).
  *
  * <p>Initial value mirrors the historical JVM-property gating: normal runs
  * enable it unless explicitly disabled; probe runs only when the
@@ -24,13 +29,21 @@ public final class WorldgenApproximation {
     // toggle to apply without a restart.
     private static volatile boolean enabled = !HARD_DISABLED
             && (!PROBE || Boolean.getBoolean("hyperion.worldgen.approximateNoiseGrid"));
+    // Ultra tier: production default off (config opt-in); probe runs opt
+    // in via the ultraNoiseGrid property. Implies isEnabled() below.
+    private static volatile boolean ultraEnabled = !HARD_DISABLED
+            && PROBE && Boolean.getBoolean("hyperion.worldgen.ultraNoiseGrid");
 
     static {
         // Probe A/B scripts verify arm gating from these log lines.
         if (PROBE) {
             org.slf4j.LoggerFactory.getLogger(WorldgenApproximation.class).info(
-                    enabled ? "HYPERION_WORLDGEN_NOISE_GRID_APPROXIMATION_ENABLED"
+                    isEnabled() ? "HYPERION_WORLDGEN_NOISE_GRID_APPROXIMATION_ENABLED"
                             : "HYPERION_WORLDGEN_NOISE_GRID_APPROXIMATION_DISABLED");
+            if (ultraEnabled) {
+                org.slf4j.LoggerFactory.getLogger(WorldgenApproximation.class).info(
+                        "HYPERION_WORLDGEN_ULTRA_NOISE_GRID_ENABLED");
+            }
         }
     }
 
@@ -38,13 +51,25 @@ public final class WorldgenApproximation {
     }
 
     public static boolean isEnabled() {
-        return enabled;
+        return enabled || ultraEnabled;
+    }
+
+    /** Experimental ultra tier: implies {@link #isEnabled()}; off unless explicitly opted in. */
+    public static boolean isUltraEnabled() {
+        return ultraEnabled;
     }
 
     /** Applies the in-game config toggle; ignored in probe runs and under the JVM hard-disable. */
     public static void setEnabledFromConfig(boolean value) {
         if (!PROBE && !HARD_DISABLED) {
             enabled = value;
+        }
+    }
+
+    /** Applies the in-game ultra toggle; ignored in probe runs and under the JVM hard-disable. */
+    public static void setUltraFromConfig(boolean value) {
+        if (!PROBE && !HARD_DISABLED) {
+            ultraEnabled = value;
         }
     }
 }

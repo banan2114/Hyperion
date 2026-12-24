@@ -8,7 +8,8 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Redirect;
 
 /**
- * Approximation mode only: sample biomes on a 4x4x4 quart lattice.
+ * Approximation mode only: sample biomes on a 4x4x4 quart lattice
+ * (8x8x8 in the experimental ultra tier).
  *
  * <p>Vanilla evaluates the six climate density functions and runs the
  * R-tree biome search at every quart (4x4x4 blocks). Rounding quart
@@ -18,7 +19,9 @@ import org.spongepowered.asm.mixin.injection.Redirect;
  * findValue cache), covering biome fills, structure biome checks and
  * any other getNoiseBiome callers uniformly. Biome borders can shift
  * by up to three quarts (12 blocks) within the already-approximate
- * generation mode. Inactive whenever the approximation is disabled.</p>
+ * generation mode; the ultra tier rounds to multiples of eight
+ * (up to 28 blocks of border shift) for fewer unique climate samples.
+ * Inactive whenever the approximation is disabled.</p>
  */
 @Mixin(MultiNoiseBiomeSource.class)
 public abstract class MultiNoiseBiomeApproxMixin {
@@ -32,7 +35,8 @@ public abstract class MultiNoiseBiomeApproxMixin {
     )
     private Climate.TargetPoint hyperion$roundedSample(Climate.Sampler sampler, int quartX, int quartY, int quartZ) {
         if (WorldgenApproximation.isEnabled()) {
-            return sampler.sample(quartX & ~3, quartY & ~3, quartZ & ~3);
+            int mask = WorldgenApproximation.isUltraEnabled() ? ~7 : ~3;
+            return sampler.sample(quartX & mask, quartY & mask, quartZ & mask);
         }
         return sampler.sample(quartX, quartY, quartZ);
     }

@@ -18,6 +18,11 @@ on:
         required: false
         default: false
         type: boolean
+      profile_ultra:
+        description: Run the profile with the experimental ultra noise-grid approximation enabled
+        required: false
+        default: false
+        type: boolean
       profile_surface_digest:
         description: Profile at SURFACE status instead of FULL for a deterministic surface digest
         required: false
@@ -594,6 +599,11 @@ jobs:
             profile_approx_flag="-PworldgenProbeApproximateNoiseGrid"
             echo "Profiling with noise-grid approximation enabled (production mode)"
           fi
+          profile_ultra_flag=""
+          if [ "${{ inputs.profile_ultra }}" = "true" ]; then
+            profile_ultra_flag="-PworldgenProbeUltra"
+            echo "Profiling with experimental ultra noise-grid approximation enabled"
+          fi
           profile_mode_flag="-PworldgenProbeFullPipeline"
           if [ "${{ inputs.profile_surface_digest }}" = "true" ]; then
             profile_mode_flag="-PworldgenProbeSurfaceDigest"
@@ -606,7 +616,7 @@ jobs:
           fi
           set +e
           timeout --signal=INT --kill-after=10s 240s \
-            gradle runServer -PworldgenProbe -PworldgenProfile -PworldgenProfileJfr $profile_mode_flag -PworldgenProbeArm=profile $profile_approx_flag $profile_caches_flag \
+            gradle runServer -PworldgenProbe -PworldgenProfile -PworldgenProfileJfr $profile_mode_flag -PworldgenProbeArm=profile $profile_approx_flag $profile_ultra_flag $profile_caches_flag \
             --no-daemon --console=plain > /tmp/hyperion-worldgen-profile.log 2>&1
           status=$?
           set -e

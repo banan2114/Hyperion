@@ -49,6 +49,16 @@ public class HyperionConfig {
      */
     public boolean worldgen_noise_approximation = true;
 
+    /**
+     * Experimental ultra approximation for world generation: taller noise
+     * cells, wider biome sharing and skipped above-terrain material work
+     * on top of the noise-grid approximation. Much faster, but terrain
+     * and biome borders deviate more from vanilla. Off by default; takes
+     * effect for newly generated chunks immediately and does not require
+     * worldgen_noise_approximation to be on. Probe runs ignore this field.
+     */
+    public boolean worldgen_ultra_approximation = false;
+
     public TranslucencySortingLevel translucency_sorting_level = TranslucencySortingLevel.SODIUM;
 
     public StatisticsLoggingLevel statistics_level = StatisticsLoggingLevel.NONE;
@@ -196,6 +206,7 @@ public class HyperionConfig {
                 }
                 parsed.validate();
                 WorldgenApproximation.setEnabledFromConfig(parsed.worldgen_noise_approximation);
+                WorldgenApproximation.setUltraFromConfig(parsed.worldgen_ultra_approximation);
                 return parsed;
             } catch (IOException | RuntimeException e) {
                 // Do not silently overwrite a malformed user file. Preserve it
@@ -207,6 +218,7 @@ public class HyperionConfig {
         HyperionConfig defaults = new HyperionConfig();
         defaults.save();
         WorldgenApproximation.setEnabledFromConfig(defaults.worldgen_noise_approximation);
+        WorldgenApproximation.setUltraFromConfig(defaults.worldgen_ultra_approximation);
         return defaults;
     }
 

@@ -316,6 +316,17 @@ public class ConfigGuiBuilder {
                         }, opts -> opts.worldgen_noise_approximation)
                         .setFlags()
                         .build()
+                ).add(OptionImpl.createBuilder(boolean.class, store)
+                        .setName(Component.translatable("hyperion.options.worldgen_ultra_approximation.name"))
+                        .setTooltip(Component.translatable("hyperion.options.worldgen_ultra_approximation.tooltip"))
+                        .setControl(TickBoxControl::new)
+                        .setImpact(OptionImpact.VARIES)
+                        .setBinding((opts, value) -> {
+                            opts.worldgen_ultra_approximation = value;
+                            WorldgenApproximation.setUltraFromConfig(value);
+                        }, opts -> opts.worldgen_ultra_approximation)
+                        .setFlags()
+                        .build()
                 ).build());
 
         // Страница добавляется всегда: boost-опции полезны даже без NVIDIA GPU

@@ -177,6 +177,10 @@ tasks.matching { it.name == "runServer" }.configureEach {
         if (project.hasProperty("worldgenProbeApproximateNoiseGrid")) {
             jvmArgs "-Dhyperion.worldgen.approximateNoiseGrid=true"
         }
+        if (project.hasProperty("worldgenProbeUltra")) {
+            jvmArgs "-Dhyperion.worldgen.approximateNoiseGrid=true",
+                    "-Dhyperion.worldgen.ultraNoiseGrid=true"
+        }
         if (project.hasProperty("worldgenProbeNoNoiseGridApproximation")) {
             jvmArgs "-Dhyperion.worldgen.probe.disableNoiseGridApproximation=true"
         }

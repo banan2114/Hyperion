@@ -1,6 +1,7 @@
 package dev.hyperion.worldgen;
 
 import com.google.common.collect.ImmutableList;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.DensityFunction;
 import net.minecraft.world.level.levelgen.NoiseChunk;
@@ -36,6 +37,14 @@ public final class WorldgenMaterialRuleCalculator {
     // block; the storage itself stays thread-local. Lives outside the mixin
     // class because Mixin forbids referencing inner classes of a mixin
     // directly.
+    // Ultra tier only: blocks this far above the preliminary surface are
+    // answered with AIR on a material-cache miss, skipping the aquifer
+    // fluid computation (and ore-vein evaluation) that vanilla runs for
+    // every above-terrain tile. The margin covers the cell-height step of
+    // the preliminary scan plus the jaggedness gap between preliminary
+    // and final density.
+    private static final int ULTRA_SKY_MARGIN = 32;
+
     private static final int CACHE_SIZE = 16384;
     private static final int CACHE_MASK = CACHE_SIZE - 1;
     private static final ThreadLocal<MaterialCache> MATERIAL_CACHE = ThreadLocal.withInitial(MaterialCache::new);
@@ -91,7 +100,14 @@ public final class WorldgenMaterialRuleCalculator {
             return cache.values[slot];
         }
 
-        BlockState state = calculateImmutableList(rules, context);
+        BlockState state;
+        if (WorldgenApproximation.isUltraEnabled() && context instanceof NoiseChunk chunk
+                && context.blockY() > chunk.preliminarySurfaceLevel(context.blockX(), context.blockZ())
+                        + ULTRA_SKY_MARGIN) {
+            state = Blocks.AIR.defaultBlockState();
+        } else {
+            state = calculateImmutableList(rules, context);
+        }
         cache.present[slot] = true;
         cache.identities[slot] = identity;
         cache.sizes[slot] = size;
