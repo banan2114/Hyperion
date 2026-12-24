@@ -217,6 +217,43 @@ public class ConfigGuiBuilder {
                                 opts -> Math.round(opts.fsr2_sharpness * 100.0f))
                         .setFlags()
                         .build()
+                ).add(OptionImpl.createBuilder(boolean.class, store)
+                        .setName(Component.translatable("hyperion.options.drs_enabled.name"))
+                        .setTooltip(Component.translatable("hyperion.options.drs_enabled.tooltip"))
+                        .setControl(TickBoxControl::new)
+                        .setImpact(OptionImpact.HIGH)
+                        .setEnabled(() -> Hyperion.IS_ENABLED
+                                && Hyperion.config.upscaling_mode != UpscalingMode.OFF)
+                        .setBinding((opts, value) -> opts.drs_enabled = value,
+                                opts -> opts.drs_enabled)
+                        .setFlags()
+                        .build()
+                ).add(OptionImpl.createBuilder(int.class, store)
+                        .setName(Component.translatable("hyperion.options.drs_min_scale.name"))
+                        .setTooltip(Component.translatable("hyperion.options.drs_min_scale.tooltip"))
+                        .setControl(option -> new SliderControl(option, 50, 100, 5,
+                                value -> Component.literal(value + "%")))
+                        .setImpact(OptionImpact.HIGH)
+                        .setEnabled(() -> Hyperion.IS_ENABLED
+                                && Hyperion.config.upscaling_mode != UpscalingMode.OFF
+                                && Hyperion.config.drs_enabled)
+                        .setBinding((opts, value) -> opts.drs_min_scale_percent = value,
+                                opts -> opts.drs_min_scale_percent)
+                        .setFlags()
+                        .build()
+                ).add(OptionImpl.createBuilder(int.class, store)
+                        .setName(Component.translatable("hyperion.options.drs_target_frame.name"))
+                        .setTooltip(Component.translatable("hyperion.options.drs_target_frame.tooltip"))
+                        .setControl(option -> new SliderControl(option, 8, 25, 1,
+                                value -> Component.literal(value + " ms")))
+                        .setImpact(OptionImpact.HIGH)
+                        .setEnabled(() -> Hyperion.IS_ENABLED
+                                && Hyperion.config.upscaling_mode != UpscalingMode.OFF
+                                && Hyperion.config.drs_enabled)
+                        .setBinding((opts, value) -> opts.drs_target_ms = value,
+                                opts -> opts.drs_target_ms)
+                        .setFlags()
+                        .build()
                 ).build());
         groups.add(OptionGroup.createBuilder()
                 .add(OptionImpl.createBuilder(boolean.class, store)

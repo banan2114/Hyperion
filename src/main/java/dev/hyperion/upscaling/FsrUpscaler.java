@@ -117,13 +117,13 @@ public final class FsrUpscaler {
         // spatial pass at the same scale, then to native. 100% means native.
         boolean useFsr2 = Hyperion.config.upscaling_mode == UpscalingMode.FSR2
                 && !fsr2Failed;
+        int scalePercent = DrsController.effectivePercent(Hyperion.config);
         boolean useFsr1 = !useFsr2
                 && Hyperion.config.upscaling_mode != UpscalingMode.OFF
-                && Fsr1Math.isScaling(true, Hyperion.config.upscale_render_scale_percent);
+                && Fsr1Math.isScaling(true, scalePercent);
         if (!useFsr2 && !useFsr1) {
             return false;
         }
-        int scalePercent = Hyperion.config.upscale_render_scale_percent;
         if (failed || scaledTargetStateExchanged) {
             return false;
         }
@@ -585,6 +585,7 @@ public final class FsrUpscaler {
 
     /** Exception-safe cleanup for an interrupted GameRenderer.render call. */
     public void endFrame() {
+        DrsController.onFrame(Hyperion.config);
         // A failed startup can save both target states before an exchange flag
         // is set. Do not discard that pending state just because the flag is
         // false; it still needs an independent restoration attempt.

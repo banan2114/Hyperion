@@ -49,5 +49,11 @@
   "hyperion.options.upscale_render_scale.name": "Render scale",
   "hyperion.options.upscale_render_scale.tooltip": "Percentage of the window resolution the world is rendered at. Lower is faster but softer; 100% is native (upscaling bypassed).",
   "hyperion.options.fsr2_sharpness.name": "FSR 2.2 sharpening",
-  "hyperion.options.fsr2_sharpness.tooltip": "Sharpening applied after FSR 2.2 reconstruction. 0% is sharpest, 100% is softest."
+  "hyperion.options.fsr2_sharpness.tooltip": "Sharpening applied after FSR 2.2 reconstruction. 0% is sharpest, 100% is softest.",
+  "hyperion.options.drs_enabled.name": "Dynamic resolution (experimental)",
+  "hyperion.options.drs_enabled.tooltip": "Automatically lowers the render scale when frames take longer than the target frame time, and raises it again when there is headroom (between the minimum scale below and your Render scale setting). Applies to FSR 1.0 and FSR 2.2. With VSync on, set the target at or above your monitor refresh interval (e.g. 17 ms for 60 Hz), otherwise DRS will sit at the minimum scale.",
+  "hyperion.options.drs_min_scale.name": "Dynamic minimum scale",
+  "hyperion.options.drs_min_scale.tooltip": "Lowest render scale DRS may drop to under load. Higher stays sharper but saves less frame time.",
+  "hyperion.options.drs_target_frame.name": "Target frame time",
+  "hyperion.options.drs_target_frame.tooltip": "Average frame time in milliseconds DRS aims for. Lower targets scale earlier (needs a high-refresh monitor or VSync off to take effect)."
 }

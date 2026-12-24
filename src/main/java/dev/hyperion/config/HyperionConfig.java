@@ -37,6 +37,23 @@ public class HyperionConfig {
     /** Internal world render resolution as a percentage of the window size. */
     public int upscale_render_scale_percent = 75;
 
+    /**
+     * Dynamic resolution scaling (experimental): while FSR 1.0/2.2 is
+     * active, the effective render scale moves between
+     * drs_min_scale_percent and upscale_render_scale_percent chasing
+     * drs_target_ms average frame time. Off by default.
+     */
+    public boolean drs_enabled = false;
+
+    /** Lowest render-scale percentage DRS may drop to under load. */
+    public int drs_min_scale_percent = 50;
+
+    /**
+     * Target average frame time in milliseconds for DRS. With VSync
+     * on this should be at least the monitor refresh interval.
+     */
+    public int drs_target_ms = 16;
+
     /** RCAS sharpening strength in [0, 1]; 0 is the sharpest (AMD convention). */
     public float fsr2_sharpness = 0.25f;
 
@@ -310,6 +327,8 @@ public class HyperionConfig {
         requireRange("region_keep_distance", region_keep_distance, 32, 257);
         requireRange("fast_exit_background_priority", fast_exit_background_priority, 0, 10);
         requireRange("upscale_render_scale_percent", upscale_render_scale_percent, 50, 100);
+        requireRange("drs_min_scale_percent", drs_min_scale_percent, 10, 100);
+        requireRange("drs_target_frame_ms", drs_target_ms, 1, 33);
         requireRange("fsr2_sharpness", fsr2_sharpness, 0.0, 1.0);
         boost.validate();
     }
