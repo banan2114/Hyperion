@@ -39,10 +39,19 @@ public final class WorldgenProbe {
     private static final long SEED = Long.getLong("hyperion.worldgen.probe.seed", 123456789L);
     /** NOISE for A/B arms; FULL (noise+structures+decoration+lighting) for pipeline profiles. */
     private static final boolean FULL_PIPELINE = Boolean.getBoolean("hyperion.worldgen.probe.fullPipeline");
-    private static final ChunkStatus TARGET_STATUS = FULL_PIPELINE ? ChunkStatus.FULL : ChunkStatus.NOISE;
+    /** SURFACE stops before carvers/features, so generation is a pure function
+     *  of the seed and its digest is deterministic across runs (FULL is not:
+     *  decoration depends on generation order). Used to verify surface-phase
+     *  changes bit-for-bit. */
+    private static final boolean SURFACE_DIGEST = Boolean.getBoolean("hyperion.worldgen.probe.surfaceDigest");
+    /** Modes generating past NOISE: tolerant timing/validation plus the combined digest. */
+    private static final boolean EXTENDED_PIPELINE = FULL_PIPELINE || SURFACE_DIGEST;
+    private static final ChunkStatus TARGET_STATUS = SURFACE_DIGEST ? ChunkStatus.SURFACE
+            : FULL_PIPELINE ? ChunkStatus.FULL : ChunkStatus.NOISE;
     // ChunkStatus is a registry class (no name()); its toString() is the
     // registry key ("minecraft:noise"), which report parsers do not expect.
-    private static final String TARGET_STATUS_NAME = FULL_PIPELINE ? "FULL" : "NOISE";
+    private static final String TARGET_STATUS_NAME = SURFACE_DIGEST ? "SURFACE"
+            : FULL_PIPELINE ? "FULL" : "NOISE";
     private static final int[][] COORDS = createCoords();
 
     private static int[][] createCoords() {
@@ -123,10 +132,10 @@ public final class WorldgenProbe {
             long biomeTotal = 0;
             long noiseTotal = 0;
             for (ChunkAccess chunk : chunks) {
-                long biomeNanos = FULL_PIPELINE
+                long biomeNanos = EXTENDED_PIPELINE
                         ? GenerationTimer.nanosOrZero(chunk, GenerationTimer.Phase.BIOMES)
                         : GenerationTimer.nanos(chunk, GenerationTimer.Phase.BIOMES);
-                long noiseNanos = FULL_PIPELINE
+                long noiseNanos = EXTENDED_PIPELINE
                         ? GenerationTimer.nanosOrZero(chunk, GenerationTimer.Phase.NOISE)
                         : GenerationTimer.nanos(chunk, GenerationTimer.Phase.NOISE);
                 biomeTimes.add(biomeNanos);
@@ -137,11 +146,13 @@ public final class WorldgenProbe {
             }
             long generationTotal = biomeTotal + noiseTotal;
 
-            // Full-pipeline runs log one combined digest of all chunk hashes so
+            // Extended-pipeline runs log one combined digest of all chunk hashes so
             // surface/decorations changes (outside NOISE-mode parity) can be
-            // verified by comparing digests across runs.
+            // verified by comparing digests across runs. Only the SURFACE
+            // digest is deterministic across runs; FULL digests vary because
+            // decoration depends on generation order.
             MessageDigest fullDigest = null;
-            if (FULL_PIPELINE) {
+            if (EXTENDED_PIPELINE) {
                 try {
                     fullDigest = MessageDigest.getInstance("SHA-256");
                 } catch (java.security.NoSuchAlgorithmException e) {
@@ -161,8 +172,8 @@ public final class WorldgenProbe {
                     fullDigest.update(hashes.biomes().getBytes(StandardCharsets.UTF_8));
                 }
                 ChunkValidation validation;
-                if (FULL_PIPELINE) {
-                    // Full-pipeline chunks carry decoration writes the NOISE-mode
+                if (EXTENDED_PIPELINE) {
+                    // Extended-pipeline chunks carry writes past NOISE that the NOISE-mode
                     // counter model was not written for; JFR attribution is the
                     // point of this mode, so validation failures are non-fatal.
                     try {
@@ -195,10 +206,10 @@ public final class WorldgenProbe {
             for (long time : requestTimes) {
                 requestTotal += time;
             }
-            if (!FULL_PIPELINE && (stats.trackingSections == 0 || stats.lithiumChecks == 0 || stats.counterChecks == 0)) {
+            if (!EXTENDED_PIPELINE && (stats.trackingSections == 0 || stats.lithiumChecks == 0 || stats.counterChecks == 0)) {
                 throw new AssertionError("The probe did not exercise all required validation paths");
             }
-            if (!FULL_PIPELINE && stats.preRecalcCounterMismatches != 0) {
+            if (!EXTENDED_PIPELINE && stats.preRecalcCounterMismatches != 0) {
                 throw new AssertionError("Generated section counters differ from the target model: "
                         + stats.preRecalcCounterMismatches + " mismatches");
             }
