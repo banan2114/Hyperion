@@ -28,8 +28,10 @@ import java.util.function.Function;
 @Mixin(NoiseChunk.class)
 public abstract class NoiseChunkWrapIdentityMixin {
 
+    // Presized: a NoiseChunk wraps on the order of a thousand functions, and
+    // growth from the default capacity dominated the saved hash cost.
     @Unique
-    private final Map<DensityFunction, DensityFunction> hyperion$wrappedByIdentity = new IdentityHashMap<>();
+    private final Map<DensityFunction, DensityFunction> hyperion$wrappedByIdentity = new IdentityHashMap<>(4096);
 
     @Redirect(
             method = "wrap",
