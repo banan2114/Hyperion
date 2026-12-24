@@ -83,7 +83,7 @@ public abstract class SurfaceRulesContextBiomeMixin {
      *         allocation; the remaining assignments are vanilla's verbatim.
      */
     @Overwrite
-    protected void updateY(int stoneDepthAbove, int stoneDepthBelow, int waterHeight, int x, int y, int z) {
+    public void updateY(int stoneDepthAbove, int stoneDepthBelow, int waterHeight, int x, int y, int z) {
         this.lastUpdateY++;
         this.biome = this.hyperion$sharedBiomeSupplier;
         this.hyperion$biomeX = x;
