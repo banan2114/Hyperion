@@ -30,13 +30,24 @@ public final class WorldgenMaterialRuleCalculator {
     // material boundaries can shift by at most seven blocks horizontally. The
     // cache is direct-mapped and thread-local (generation threads each own
     // one), keyed by quantized position plus rule-list identity and size;
-    // collisions only miss. Lives outside the mixin class because Mixin
-    // forbids referencing inner classes of a mixin directly.
+    // collisions only miss. Callers pin the filling thread's cache on the
+    // NoiseChunk (NoiseChunkMaterialCacheMixin) and pass it in, so the
+    // per-block probes read a field instead of paying ThreadLocal.get per
+    // block; the storage itself stays thread-local. Lives outside the mixin
+    // class because Mixin forbids referencing inner classes of a mixin
+    // directly.
     private static final int CACHE_SIZE = 16384;
     private static final int CACHE_MASK = CACHE_SIZE - 1;
     private static final ThreadLocal<MaterialCache> MATERIAL_CACHE = ThreadLocal.withInitial(MaterialCache::new);
 
-    private static final class MaterialCache {
+    /** The calling generation thread's cache. Chunk mixins pin this once per
+     *  chunk (NoiseChunkMaterialCacheMixin) instead of probing the
+     *  ThreadLocal per block. */
+    public static MaterialCache currentThreadCache() {
+        return MATERIAL_CACHE.get();
+    }
+
+    public static final class MaterialCache {
         final int[] xs = new int[CACHE_SIZE];
         final int[] ys = new int[CACHE_SIZE];
         final int[] zs = new int[CACHE_SIZE];
@@ -57,25 +68,23 @@ public final class WorldgenMaterialRuleCalculator {
      * already cached (their density is never queried). Must stay in sync
      * with calculateWithColumnReuse.
      */
-    public static boolean wouldReuseHit(ImmutableList<?> rules, int blockX, int blockY, int blockZ) {
+    public static boolean wouldReuseHit(MaterialCache cache, ImmutableList<?> rules, int blockX, int blockY, int blockZ) {
         int qx = blockX >> 3;
         int qy = blockY;
         int qz = blockZ >> 3;
         int identity = System.identityHashCode(rules);
-        MaterialCache cache = MATERIAL_CACHE.get();
         int slot = slotFor(identity, qx, qy, qz);
         return cache.present[slot] && cache.identities[slot] == identity && cache.sizes[slot] == rules.size()
                 && cache.xs[slot] == qx && cache.ys[slot] == qy && cache.zs[slot] == qz;
     }
 
-    public static BlockState calculateWithColumnReuse(ImmutableList<?> rules,
+    public static BlockState calculateWithColumnReuse(MaterialCache cache, ImmutableList<?> rules,
                                                       DensityFunction.FunctionContext context) {
         int qx = context.blockX() >> 3;
         int qy = context.blockY();
         int qz = context.blockZ() >> 3;
         int identity = System.identityHashCode(rules);
         int size = rules.size();
-        MaterialCache cache = MATERIAL_CACHE.get();
         int slot = slotFor(identity, qx, qy, qz);
         if (cache.present[slot] && cache.identities[slot] == identity && cache.sizes[slot] == size
                 && cache.xs[slot] == qx && cache.ys[slot] == qy && cache.zs[slot] == qz) {

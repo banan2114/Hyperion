@@ -2,6 +2,7 @@ package dev.hyperion.worldgen.mixin;
 
 import com.google.common.collect.ImmutableList;
 import dev.hyperion.worldgen.WorldgenApproximation;
+import dev.hyperion.worldgen.MaterialCacheAccess;
 import dev.hyperion.worldgen.WorldgenMaterialRuleCalculator;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.DensityFunction;
@@ -39,7 +40,14 @@ public abstract class MaterialRuleListMixin {
         }
 
         if (WorldgenApproximation.isEnabled()) {
-            cir.setReturnValue(WorldgenMaterialRuleCalculator.calculateWithColumnReuse(rules, context));
+            // Vanilla feeds the NoiseChunk itself as the context; pinning
+            // is available exactly then. Exotic contexts keep the plain
+            // thread-local path (identical cache, fetched per call).
+            WorldgenMaterialRuleCalculator.MaterialCache cache =
+                    context instanceof MaterialCacheAccess access
+                            ? access.hyperion$materialCache()
+                            : WorldgenMaterialRuleCalculator.currentThreadCache();
+            cir.setReturnValue(WorldgenMaterialRuleCalculator.calculateWithColumnReuse(cache, rules, context));
         } else {
             cir.setReturnValue(WorldgenMaterialRuleCalculator.calculateImmutableList(rules, context));
         }

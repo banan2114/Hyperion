@@ -2,6 +2,7 @@ package dev.hyperion.worldgen.mixin;
 
 import com.google.common.collect.ImmutableList;
 import dev.hyperion.worldgen.WorldgenApproximation;
+import dev.hyperion.worldgen.MaterialCacheAccess;
 import dev.hyperion.worldgen.WorldgenMaterialRuleCalculator;
 import net.minecraft.world.level.levelgen.NoiseChunk;
 import net.minecraft.world.level.levelgen.material.MaterialRuleList;
@@ -71,6 +72,9 @@ public abstract class NoiseChunkInterpolationMixin {
     }
 
     private boolean hyperion$materialReuseWouldHit() {
+        if (!(this instanceof MaterialCacheAccess access)) {
+            return false;
+        }
         if (!(this.blockStateRule instanceof MaterialRuleList ruleList)) {
             return false;
         }
@@ -79,6 +83,6 @@ public abstract class NoiseChunkInterpolationMixin {
         }
         NoiseChunk chunk = (NoiseChunk) (Object) this;
         return WorldgenMaterialRuleCalculator.wouldReuseHit(
-                rules, chunk.blockX(), chunk.blockY(), chunk.blockZ());
+                access.hyperion$materialCache(), rules, chunk.blockX(), chunk.blockY(), chunk.blockZ());
     }
 }
