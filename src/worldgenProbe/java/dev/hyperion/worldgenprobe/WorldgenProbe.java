@@ -40,6 +40,9 @@ public final class WorldgenProbe {
     /** NOISE for A/B arms; FULL (noise+structures+decoration+lighting) for pipeline profiles. */
     private static final boolean FULL_PIPELINE = Boolean.getBoolean("hyperion.worldgen.probe.fullPipeline");
     private static final ChunkStatus TARGET_STATUS = FULL_PIPELINE ? ChunkStatus.FULL : ChunkStatus.NOISE;
+    // ChunkStatus is a registry class (no name()); its toString() is the
+    // registry key ("minecraft:noise"), which report parsers do not expect.
+    private static final String TARGET_STATUS_NAME = FULL_PIPELINE ? "FULL" : "NOISE";
     private static final int[][] COORDS = createCoords();
 
     private static int[][] createCoords() {
@@ -107,7 +110,7 @@ public final class WorldgenProbe {
                     throw new AssertionError("Chunk was not generated at " + Arrays.toString(coord));
                 }
                 if (chunk.getPersistedStatus() != TARGET_STATUS) {
-                    throw new AssertionError("Expected a fresh " + TARGET_STATUS.name() + " chunk at " + Arrays.toString(coord)
+                    throw new AssertionError("Expected a fresh " + TARGET_STATUS_NAME + " chunk at " + Arrays.toString(coord)
                             + ", got " + chunk.getPersistedStatus());
                 }
                 chunks.add(chunk);
@@ -164,7 +167,7 @@ public final class WorldgenProbe {
                         + ",biome_generation_nanos=" + biomeTimes.get(i)
                         + ",noise_generation_nanos=" + noiseTimes.get(i)
                         + ",generation_nanos=" + generationTimes.get(i)
-                        + ",status=" + TARGET_STATUS.name()
+                        + ",status=" + TARGET_STATUS_NAME
                         + ",tracking=" + validation.tracking()
                         + ",expected_tracking=" + validation.expectedTracking()
                         + ",counters=" + validation.counters()
@@ -196,7 +199,7 @@ public final class WorldgenProbe {
                     "baseline=" + baselineArm,
                     "noisium_loaded=" + noisiumLoaded,
                     "seed=" + SEED,
-                    "chunk_status=" + TARGET_STATUS.name(),
+                    "chunk_status=" + TARGET_STATUS_NAME,
                     "timing_scope=doCreateBiomes+doFill",
                     "warmup_request_nanos=" + warmupNanos,
                     "chunk_request_wall_nanos=" + requestWallNanos,
