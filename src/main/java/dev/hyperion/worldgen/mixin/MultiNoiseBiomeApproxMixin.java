@@ -8,17 +8,17 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Redirect;
 
 /**
- * Approximation mode only: sample biomes on a 2x2x2 quart lattice.
+ * Approximation mode only: sample biomes on a 4x4x4 quart lattice.
  *
  * <p>Vanilla evaluates the six climate density functions and runs the
  * R-tree biome search at every quart (4x4x4 blocks). Rounding quart
- * coordinates down to even values in approximation mode means eight
- * neighbouring quarts share one climate sample (served by the exact
- * sampler cache) and one biome search (served by the exact findValue
- * cache), covering biome fills, structure biome checks and any other
- * getNoiseBiome callers uniformly. Biome borders can shift by up to a
- * quart within the already-approximate generation mode. Inactive
- * whenever the approximation is disabled.</p>
+ * coordinates down to multiples of four in approximation mode means
+ * 64 neighbouring quarts share one climate sample (served by the
+ * exact sampler cache) and one biome search (served by the exact
+ * findValue cache), covering biome fills, structure biome checks and
+ * any other getNoiseBiome callers uniformly. Biome borders can shift
+ * by up to three quarts (12 blocks) within the already-approximate
+ * generation mode. Inactive whenever the approximation is disabled.</p>
  */
 @Mixin(MultiNoiseBiomeSource.class)
 public abstract class MultiNoiseBiomeApproxMixin {
