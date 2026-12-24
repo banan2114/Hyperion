@@ -25,6 +25,15 @@ public final class WorldgenApproximation {
     private static volatile boolean enabled = !HARD_DISABLED
             && (!PROBE || Boolean.getBoolean("hyperion.worldgen.approximateNoiseGrid"));
 
+    static {
+        // Probe A/B scripts verify arm gating from these log lines.
+        if (PROBE) {
+            org.slf4j.LoggerFactory.getLogger(WorldgenApproximation.class).info(
+                    enabled ? "HYPERION_WORLDGEN_NOISE_GRID_APPROXIMATION_ENABLED"
+                            : "HYPERION_WORLDGEN_NOISE_GRID_APPROXIMATION_DISABLED");
+        }
+    }
+
     private WorldgenApproximation() {
     }
 
