@@ -4,6 +4,7 @@ import com.google.gson.FieldNamingPolicy;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import dev.hyperion.Hyperion;
+import dev.hyperion.worldgen.WorldgenApproximation;
 import net.fabricmc.loader.api.FabricLoader;
 
 import java.io.IOException;
@@ -38,6 +39,15 @@ public class HyperionConfig {
 
     /** RCAS sharpening strength in [0, 1]; 0 is the sharpest (AMD convention). */
     public float fsr2_sharpness = 0.25f;
+
+    /**
+     * Noise-grid approximation for world generation (coarse cells plus
+     * shared biome/material sampling). Applies to newly generated chunks
+     * immediately; already-generated chunks are untouched. The JVM
+     * property hyperion.worldgen.disableNoiseGridApproximation overrides
+     * this to off. Probe runs ignore this field.
+     */
+    public boolean worldgen_noise_approximation = true;
 
     public TranslucencySortingLevel translucency_sorting_level = TranslucencySortingLevel.SODIUM;
 
@@ -185,6 +195,7 @@ public class HyperionConfig {
                     throw new IllegalArgumentException("Config root must be a JSON object");
                 }
                 parsed.validate();
+                WorldgenApproximation.setEnabledFromConfig(parsed.worldgen_noise_approximation);
                 return parsed;
             } catch (IOException | RuntimeException e) {
                 // Do not silently overwrite a malformed user file. Preserve it
@@ -195,6 +206,7 @@ public class HyperionConfig {
         }
         HyperionConfig defaults = new HyperionConfig();
         defaults.save();
+        WorldgenApproximation.setEnabledFromConfig(defaults.worldgen_noise_approximation);
         return defaults;
     }
 

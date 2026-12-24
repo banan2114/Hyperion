@@ -90,25 +90,10 @@ public class HyperionMixinPlugin implements IMixinConfigPlugin {
                         .info("HYPERION_WORLDGEN_MATERIAL_FAST_PATH_DISABLED");
                 return false;
             }
-            if (mixinClassName.endsWith("NoiseSettingsApproximationMixin")) {
-                boolean probe = Boolean.getBoolean("hyperion.worldgen.probe");
-                boolean disabled = Boolean.getBoolean("hyperion.worldgen.disableNoiseGridApproximation")
-                        || (probe && Boolean.getBoolean("hyperion.worldgen.probe.disableNoiseGridApproximation"));
-                // Probe arms remain isolated: only the explicit approximation arm opts in.
-                // Normal server/client runs use the approximation unless explicitly disabled.
-                boolean enabled = !disabled && (!probe || Boolean.getBoolean("hyperion.worldgen.approximateNoiseGrid"));
-                if (!enabled) {
-                    if (probe) {
-                        org.slf4j.LoggerFactory.getLogger(HyperionMixinPlugin.class)
-                                .info("HYPERION_WORLDGEN_NOISE_GRID_APPROXIMATION_DISABLED");
-                    }
-                    return false;
-                }
-                if (probe) {
-                    org.slf4j.LoggerFactory.getLogger(HyperionMixinPlugin.class)
-                            .info("HYPERION_WORLDGEN_NOISE_GRID_APPROXIMATION_ENABLED");
-                }
-            }
+            // NoiseSettingsApproximationMixin is always applied here (subject to
+            // the noisium rule below); it checks WorldgenApproximation at
+            // runtime, so the in-game config toggle works without a restart.
+            // Probe arms stay isolated through the flag's initial value.
             if (FabricLoader.getInstance().isModLoaded("noisium")) {
                 return false;
             }

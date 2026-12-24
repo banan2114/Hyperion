@@ -2,6 +2,7 @@ package dev.hyperion.config;
 
 import dev.hyperion.Hyperion;
 import dev.hyperion.config.HyperionConfig;
+import dev.hyperion.worldgen.WorldgenApproximation;
 import net.caffeinemc.mods.sodium.client.gui.options.storage.OptionStorage;
 
 public class HyperionConfigStore implements OptionStorage<HyperionConfig> {
@@ -19,5 +20,6 @@ public class HyperionConfigStore implements OptionStorage<HyperionConfig> {
     @Override
     public void save() {
         config.save();
+        WorldgenApproximation.setEnabledFromConfig(config.worldgen_noise_approximation);
     }
 }

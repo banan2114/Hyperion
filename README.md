@@ -37,6 +37,8 @@ vanilla-equivalent генерацию, но остаётся близким к �
 На сидированном харнессе (фаза `doCreateBiomes`+`doFill`) пакет даёт
 paired median ≈0.44× времени генерации при среднем абсолютном
 отклонении поверхности ≈1.7 блока (половина колонок точна).
+Тумблер можно переключать на лету в настройках Hyperion (Video Settings → Hyperion);
+применяется к 새로 генерируемым чанкам, уже созданные не перестраиваются.
 Для полного возврата исходной сетки и точной генерации
 укажите JVM-свойство `-Dhyperion.worldgen.disableNoiseGridApproximation=true`
 либо Gradle-свойство `-PworldgenNoNoiseGridApproximation` для `runClient`/`runServer`.

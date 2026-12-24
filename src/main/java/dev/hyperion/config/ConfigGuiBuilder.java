@@ -4,6 +4,7 @@ import com.google.common.collect.ImmutableList;
 import dev.hyperion.Hyperion;
 import dev.hyperion.sodiumCompat.HyperionOptionFlags;
 import dev.hyperion.sodiumCompat.IrisCheck;
+import dev.hyperion.worldgen.WorldgenApproximation;
 import net.caffeinemc.mods.sodium.client.gui.options.*;
 import net.caffeinemc.mods.sodium.client.gui.options.control.ControlValueFormatter;
 import net.caffeinemc.mods.sodium.client.gui.options.control.CyclingControl;
@@ -299,6 +300,20 @@ public class ConfigGuiBuilder {
                         .setImpact(OptionImpact.MEDIUM)
                         .setBinding((opts, value) -> opts.boost.unfocused_fps_limit = value,
                                 opts -> opts.boost.unfocused_fps_limit)
+                        .setFlags()
+                        .build()
+                ).build());
+
+        groups.add(OptionGroup.createBuilder()
+                .add(OptionImpl.createBuilder(boolean.class, store)
+                        .setName(Component.translatable("hyperion.options.worldgen_noise_approximation.name"))
+                        .setTooltip(Component.translatable("hyperion.options.worldgen_noise_approximation.tooltip"))
+                        .setControl(TickBoxControl::new)
+                        .setImpact(OptionImpact.VARIES)
+                        .setBinding((opts, value) -> {
+                            opts.worldgen_noise_approximation = value;
+                            WorldgenApproximation.setEnabledFromConfig(value);
+                        }, opts -> opts.worldgen_noise_approximation)
                         .setFlags()
                         .build()
                 ).build());

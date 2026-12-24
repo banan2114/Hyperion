@@ -2,30 +2,40 @@ package dev.hyperion.worldgen;
 
 /**
  * Single source of truth for whether the near-vanilla approximation fast
- * paths (coarse noise grid, biome/material reuse) are active. Mirrors the
- * gating in HyperionMixinPlugin for NoiseSettingsApproximationMixin: normal
- * runs enable it unless explicitly disabled; probe runs only when the
+ * paths (coarse noise grid, biome/material reuse) are active.
+ *
+ * <p>Initial value mirrors the historical JVM-property gating: normal runs
+ * enable it unless explicitly disabled; probe runs only when the
  * approximation arm opts in, keeping probe reference arms vanilla-exact.
+ * In production (non-probe) runs the in-game config toggle can flip the
+ * value at runtime via {@link #setEnabledFromConfig}; the JVM hard-disable
+ * property always wins. Cell size is snapshotted per chunk when its
+ * NoiseChunk is constructed, so a mid-generation flip cannot tear a chunk:
+ * the worst case is one chunk finishing on the slower path.</p>
  */
 public final class WorldgenApproximation {
-    // Every supported run fixes these switches at JVM launch (production
-    // flags and per-arm probe properties alike), so resolve the value
-    // once. isEnabled() is consulted from per-block mixin paths; calling
-    // Boolean.getBoolean on every call measured ~12% of pipeline profile
-    // samples inside java.util.Properties.getProperty.
-    private static final boolean ENABLED = compute();
+    private static final boolean PROBE = Boolean.getBoolean("hyperion.worldgen.probe");
+    private static final boolean HARD_DISABLED =
+            Boolean.getBoolean("hyperion.worldgen.disableNoiseGridApproximation")
+                    || (PROBE && Boolean.getBoolean("hyperion.worldgen.probe.disableNoiseGridApproximation"));
+    // Volatile: hot mixin paths read this per block/cell. A plain volatile
+    // read stays far below the cost of the old per-call property lookups
+    // (which measured ~12% of pipeline samples) while allowing the config
+    // toggle to apply without a restart.
+    private static volatile boolean enabled = !HARD_DISABLED
+            && (!PROBE || Boolean.getBoolean("hyperion.worldgen.approximateNoiseGrid"));
 
     private WorldgenApproximation() {
     }
 
     public static boolean isEnabled() {
-        return ENABLED;
+        return enabled;
     }
 
-    private static boolean compute() {
-        boolean probe = Boolean.getBoolean("hyperion.worldgen.probe");
-        boolean disabled = Boolean.getBoolean("hyperion.worldgen.disableNoiseGridApproximation")
-                || (probe && Boolean.getBoolean("hyperion.worldgen.probe.disableNoiseGridApproximation"));
-        return !disabled && (!probe || Boolean.getBoolean("hyperion.worldgen.approximateNoiseGrid"));
+    /** Applies the in-game config toggle; ignored in probe runs and under the JVM hard-disable. */
+    public static void setEnabledFromConfig(boolean value) {
+        if (!PROBE && !HARD_DISABLED) {
+            enabled = value;
+        }
     }
 }

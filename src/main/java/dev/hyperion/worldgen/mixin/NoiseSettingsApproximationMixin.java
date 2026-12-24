@@ -1,5 +1,6 @@
 package dev.hyperion.worldgen.mixin;
 
+import dev.hyperion.worldgen.WorldgenApproximation;
 import net.minecraft.core.QuartPos;
 import net.minecraft.world.level.levelgen.NoiseSettings;
 import org.spongepowered.asm.mixin.Mixin;
@@ -21,6 +22,9 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 public abstract class NoiseSettingsApproximationMixin {
     @Inject(method = "getCellWidth", at = @At("HEAD"), cancellable = true)
     private void hyperion$approximateCellWidth(CallbackInfoReturnable<Integer> cir) {
+        if (!WorldgenApproximation.isEnabled()) {
+            return;
+        }
         NoiseSettings settings = (NoiseSettings) (Object) this;
         int original = QuartPos.toBlock(settings.noiseSizeHorizontal());
         int approximate = Math.min(16, original * 4);
@@ -31,6 +35,9 @@ public abstract class NoiseSettingsApproximationMixin {
 
     @Inject(method = "getCellHeight", at = @At("HEAD"), cancellable = true)
     private void hyperion$approximateCellHeight(CallbackInfoReturnable<Integer> cir) {
+        if (!WorldgenApproximation.isEnabled()) {
+            return;
+        }
         NoiseSettings settings = (NoiseSettings) (Object) this;
         // Never call getCellHeight() here: that is the injected method itself.
         int original = QuartPos.toBlock(settings.noiseSizeVertical());
