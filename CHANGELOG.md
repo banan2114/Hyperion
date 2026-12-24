@@ -1,42 +1,42 @@
-# Журнал изменений
+# Changelog
 
 ## 1.8.0
 
-Крупное обновление генерации мира. Включает изменения версий 1.7.10–1.7.13 относительно 1.7.9.
+Major world-generation update. Includes the changes from 1.7.10–1.7.13 relative to 1.7.9.
 
-### Новое
+### New
 
-- **Тумблер аппроксимации в игре:** Video Settings → Hyperion → «Noise-grid approximation». Переключается без перезапуска и применяется к вновь генерируемым чанкам; уже сгенерированная местность не перестраивается (на стыке чанков рельеф может слегка отличаться — как и при рестарте с другим флагом).
-- **Биомы 4×4×4** в режиме аппроксимации: один сэмпл климата и один поиск биома на 64 кварта вместо одного на каждый. Границы биомов могут сдвигаться до 12 блоков.
-- **Быстрые структуры:** точный кэш совпадений jigsaw-блоков при сборке структур — повторные проверки больше не читают NBT, результат бит-в-бит как у ванили.
+- **In-game approximation toggle:** Video Settings → Hyperion → "Noise-grid approximation". Switches at runtime and applies to newly generated chunks; already-generated terrain is not rebuilt (terrain at chunk borders may differ slightly, same as restarting with a different flag).
+- **4×4×4 biome sampling** in approximation mode: one climate sample and biome lookup per 64 quarts instead of one per quart. Biome borders can shift by up to 12 blocks.
+- **Faster structures:** exact cache for jigsaw block matching during structure assembly — repeated checks no longer read NBT tags, results are bit-identical to vanilla.
 
-### Скорость
+### Performance
 
-- Убран оверхед проверки флага аппроксимации: раньше на каждый вызов из горячих путей читались системные свойства (в профайле это было ~12% всех сэмплов). Работает и в точном, и в аппроксимационном режиме.
-- Сидированный харнесс (генерация чанков): режим аппроксимации даёт ~0.32–0.47× времени ванили в зависимости от прогона (медианы 32 чанков), шум — 0.21–0.38×.
-- В CI добавлен профайлер полного пайплайна генерации (шум, поверхность, структуры, декорации, свет) — дальнейшие оптимизации будут целиться по его результатам, а не вслепую.
+- Removed approximation-flag checking overhead: the flag used to read system properties on every call from hot paths (about 12% of profile samples). Applies in both exact and approximation modes.
+- Seeded harness (chunk generation): approximation mode runs at ~0.32–0.47× vanilla time depending on the run (paired medians over 32 chunks); noise-only phase 0.21–0.38×.
+- CI now profiles the full generation pipeline (noise, surface, structures, decoration, lighting) so future optimizations target measured bottlenecks.
 
-### Качество аппроксимации
+### Approximation quality
 
-- Поверхность: среднее абсолютное отклонение ~1.7 блока, половина колонок точна, максимум — 46 блоков (тестовый сид). Точный режим (тумблер выключен) даёт ванильную генерацию бит-в-бит и проверяется паритет-харнессом в CI.
+- Surface: mean absolute error ~1.7 blocks, half of the columns exact, maximum 46 blocks (test seed). Exact mode (toggle off) produces bit-identical vanilla generation and is verified by the CI parity harness.
 
-### Прочее
+### Other
 
-- JVM-свойство `-Dhyperion.worldgen.disableNoiseGridApproximation=true` по-прежнему жёстко отключает аппроксимацию и перебивает настройку в меню.
-- На выделенном сервере опция задаётся полем `worldgen_noise_approximation` в `hyperion-config.json` и применяется при старте.
+- The JVM property `-Dhyperion.worldgen.disableNoiseGridApproximation=true` still hard-disables approximation and overrides the menu setting.
+- On a dedicated server, set `worldgen_noise_approximation` in `hyperion-config.json`; it applies at startup.
 
 ## 1.7.13
 
-- Тумблер аппроксимации в настройках Hyperion (без перезапуска, новые чанки). См. 1.8.0.
+- In-game toggle for noise-grid approximation (runtime, newly generated chunks). See 1.8.0.
 
 ## 1.7.12
 
-- Кэш флага аппроксимации: убран оверхед на чтение системных свойств из горячих путей генерации.
+- Cached the approximation flag: removed per-call system-property reads from generation hot paths.
 
 ## 1.7.11
 
-- Биом-сэмплирование в режиме аппроксимации усилено с 2×2×2 до 4×4×4 квартов.
+- Approximation-mode biome sampling widened from 2×2×2 to 4×4×4 quarts.
 
 ## 1.7.10
 
-- Точный кэш jigsaw `canAttach` для сборки структур; биом-округление 2×2×2 (позже усилено в 1.7.11).
+- Exact jigsaw `canAttach` cache for structure assembly; 2×2×2 biome rounding (later widened in 1.7.11).
