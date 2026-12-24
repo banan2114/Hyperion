@@ -17,6 +17,10 @@ package dev.hyperion.worldgen;
  *       source, the sampler, the quart coordinates and the runtime
  *       approximation flag (the approx mixin folds the flag into the
  *       sampled coordinates, so both modes key separately).</li>
+ *   <li>JigsawBlock.rotate/mirror and the NBT reads in
+ *       JigsawBlockEntity.loadAdditional are pure functions of the
+ *       interned state / shared template tag; placement re-evaluates
+ *       them for every block of every placed piece.</li>
  * </ul>
  *
  * <p>Every cache is thread-local, direct-mapped and keyed by reference
@@ -350,5 +354,142 @@ public final class WorldgenExactCaches {
         hash ^= System.identityHashCode(secondState) * 668265263;
         hash ^= System.identityHashCode(secondTag) * 1274126177;
         return hash & ATTACH_CACHE_MASK;
+    }
+
+    // ------------------------------------------------------------------
+    // JigsawBlock.rotate/mirror(state, rotation): pure function of the
+    // interned state instance and the rotation/mirror enum (property
+    // lookup, Direction rotation, interned setValue). Template
+    // transforms recompute it for every jigsaw block of every placed
+    // piece; a hit returns the identical interned BlockState vanilla
+    // computed.
+    // ------------------------------------------------------------------
+
+    private static final int ROTATED_STATE_CACHE_SIZE = 1024;
+    private static final int ROTATED_STATE_CACHE_MASK = ROTATED_STATE_CACHE_SIZE - 1;
+    private static final ThreadLocal<RotatedStateCache> ROTATED_STATE_CACHE = ThreadLocal.withInitial(RotatedStateCache::new);
+
+    private static final class RotatedStateCache {
+        final Object[] owners = new Object[ROTATED_STATE_CACHE_SIZE];
+        final byte[] kinds = new byte[ROTATED_STATE_CACHE_SIZE];
+        final byte[] ordinals = new byte[ROTATED_STATE_CACHE_SIZE];
+        final Object[] values = new Object[ROTATED_STATE_CACHE_SIZE];
+        final boolean[] present = new boolean[ROTATED_STATE_CACHE_SIZE];
+    }
+
+    /** Returns the cached rotated/mirrored state, or null on a miss. */
+    public static Object getRotatedState(Object state, boolean mirror, int ordinal) {
+        RotatedStateCache cache = ROTATED_STATE_CACHE.get();
+        int slot = rotatedStateSlot(state, mirror, ordinal);
+        if (cache.present[slot] && cache.owners[slot] == state
+                && cache.kinds[slot] == (mirror ? 1 : 0) && cache.ordinals[slot] == ordinal) {
+            return cache.values[slot];
+        }
+        return null;
+    }
+
+    public static void putRotatedState(Object state, boolean mirror, int ordinal, Object value) {
+        if (value == null) {
+            return;
+        }
+        RotatedStateCache cache = ROTATED_STATE_CACHE.get();
+        int slot = rotatedStateSlot(state, mirror, ordinal);
+        cache.present[slot] = true;
+        cache.owners[slot] = state;
+        cache.kinds[slot] = (byte) (mirror ? 1 : 0);
+        cache.ordinals[slot] = (byte) ordinal;
+        cache.values[slot] = value;
+    }
+
+    private static int rotatedStateSlot(Object state, boolean mirror, int ordinal) {
+        int hash = System.identityHashCode(state) * 1442695041;
+        hash ^= mirror ? 374761393 : 0;
+        hash ^= ordinal * 668265263;
+        return hash & ROTATED_STATE_CACHE_MASK;
+    }
+
+    // ------------------------------------------------------------------
+    // CompoundTag.getString/getInt reads inside
+    // JigsawBlockEntity.loadAdditional. Every placed template piece
+    // re-reads the same shared template tags (immutable during
+    // placement -- the same fact the canAttach identity cache relies
+    // on), paying HashMap probes per key per block entity. Results
+    // are cached verbatim, including the "" / 0 defaults for absent
+    // keys; a hit returns exactly what vanilla read.
+    // ------------------------------------------------------------------
+
+    private static final int NBT_STRING_CACHE_SIZE = 8192;
+    private static final int NBT_STRING_CACHE_MASK = NBT_STRING_CACHE_SIZE - 1;
+    private static final ThreadLocal<NbtStringCache> NBT_STRING_CACHE = ThreadLocal.withInitial(NbtStringCache::new);
+
+    private static final class NbtStringCache {
+        final Object[] owners = new Object[NBT_STRING_CACHE_SIZE];
+        final String[] keys = new String[NBT_STRING_CACHE_SIZE];
+        final Object[] values = new Object[NBT_STRING_CACHE_SIZE];
+        final boolean[] present = new boolean[NBT_STRING_CACHE_SIZE];
+    }
+
+    /** Returns the cached string read, or null on a miss. */
+    public static String getNbtString(Object tag, String key) {
+        NbtStringCache cache = NBT_STRING_CACHE.get();
+        int slot = nbtStringSlot(tag, key);
+        if (cache.present[slot] && cache.owners[slot] == tag && key.equals(cache.keys[slot])) {
+            return (String) cache.values[slot];
+        }
+        return null;
+    }
+
+    public static void putNbtString(Object tag, String key, String value) {
+        if (value == null) {
+            return;
+        }
+        NbtStringCache cache = NBT_STRING_CACHE.get();
+        int slot = nbtStringSlot(tag, key);
+        cache.present[slot] = true;
+        cache.owners[slot] = tag;
+        cache.keys[slot] = key;
+        cache.values[slot] = value;
+    }
+
+    private static int nbtStringSlot(Object tag, String key) {
+        int hash = System.identityHashCode(tag) * 1442695041;
+        hash ^= key.hashCode() * 374761393;
+        return hash & NBT_STRING_CACHE_MASK;
+    }
+
+    private static final int NBT_INT_CACHE_SIZE = 4096;
+    private static final int NBT_INT_CACHE_MASK = NBT_INT_CACHE_SIZE - 1;
+    private static final ThreadLocal<NbtIntCache> NBT_INT_CACHE = ThreadLocal.withInitial(NbtIntCache::new);
+
+    private static final class NbtIntCache {
+        final Object[] owners = new Object[NBT_INT_CACHE_SIZE];
+        final String[] keys = new String[NBT_INT_CACHE_SIZE];
+        final int[] values = new int[NBT_INT_CACHE_SIZE];
+        final boolean[] present = new boolean[NBT_INT_CACHE_SIZE];
+    }
+
+    /** Returns the cached int read, or null on a miss. */
+    public static Integer getNbtInt(Object tag, String key) {
+        NbtIntCache cache = NBT_INT_CACHE.get();
+        int slot = nbtIntSlot(tag, key);
+        if (cache.present[slot] && cache.owners[slot] == tag && key.equals(cache.keys[slot])) {
+            return cache.values[slot];
+        }
+        return null;
+    }
+
+    public static void putNbtInt(Object tag, String key, int value) {
+        NbtIntCache cache = NBT_INT_CACHE.get();
+        int slot = nbtIntSlot(tag, key);
+        cache.present[slot] = true;
+        cache.owners[slot] = tag;
+        cache.keys[slot] = key;
+        cache.values[slot] = value;
+    }
+
+    private static int nbtIntSlot(Object tag, String key) {
+        int hash = System.identityHashCode(tag) * 1442695041;
+        hash ^= key.hashCode() * 374761393;
+        return hash & NBT_INT_CACHE_MASK;
     }
 }

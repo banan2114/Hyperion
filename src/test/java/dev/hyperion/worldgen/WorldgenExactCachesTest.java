@@ -82,4 +82,55 @@ class WorldgenExactCachesTest {
         assertNull(WorldgenExactCaches.getAttach(secondState, secondTag, firstState, firstTag));
         assertNull(WorldgenExactCaches.getAttach(firstState, firstTag, secondState, new Object()));
     }
+
+    @Test
+    void rotatedStateCacheRoundTripsOnlyForSameStateKindAndOrdinal() {
+        Object state = new Object();
+        Object rotated = new Object();
+        assertNull(WorldgenExactCaches.getRotatedState(state, false, 1));
+
+        WorldgenExactCaches.putRotatedState(state, false, 1, rotated);
+        assertSame(rotated, WorldgenExactCaches.getRotatedState(state, false, 1));
+
+        assertNull(WorldgenExactCaches.getRotatedState(state, true, 1));
+        assertNull(WorldgenExactCaches.getRotatedState(state, false, 2));
+        assertNull(WorldgenExactCaches.getRotatedState(new Object(), false, 1));
+
+        // Null values are never stored as hits.
+        WorldgenExactCaches.putRotatedState(state, true, 0, null);
+        assertNull(WorldgenExactCaches.getRotatedState(state, true, 0));
+    }
+
+    @Test
+    void nbtStringCacheRoundTripsOnlyForSameTagAndKey() {
+        Object tag = new Object();
+        assertNull(WorldgenExactCaches.getNbtString(tag, "name"));
+
+        WorldgenExactCaches.putNbtString(tag, "name", "village/path");
+        assertEquals("village/path", WorldgenExactCaches.getNbtString(tag, "name"));
+
+        assertNull(WorldgenExactCaches.getNbtString(tag, "target"));
+        assertNull(WorldgenExactCaches.getNbtString(new Object(), "name"));
+
+        // Equal-but-distinct key instances hit; the empty default round-trips.
+        assertEquals("village/path",
+                WorldgenExactCaches.getNbtString(tag, String.join("", "na", "me")));
+        WorldgenExactCaches.putNbtString(tag, "joint", "");
+        assertEquals("", WorldgenExactCaches.getNbtString(tag, "joint"));
+    }
+
+    @Test
+    void nbtIntCacheRoundTripsOnlyForSameTagAndKey() {
+        Object tag = new Object();
+        assertNull(WorldgenExactCaches.getNbtInt(tag, "placement_priority"));
+
+        WorldgenExactCaches.putNbtInt(tag, "placement_priority", 3);
+        assertEquals(Integer.valueOf(3), WorldgenExactCaches.getNbtInt(tag, "placement_priority"));
+
+        assertNull(WorldgenExactCaches.getNbtInt(tag, "selection_priority"));
+        assertNull(WorldgenExactCaches.getNbtInt(new Object(), "placement_priority"));
+
+        WorldgenExactCaches.putNbtInt(tag, "selection_priority", 0);
+        assertEquals(Integer.valueOf(0), WorldgenExactCaches.getNbtInt(tag, "selection_priority"));
+    }
 }

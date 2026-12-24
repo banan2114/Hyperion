@@ -10,6 +10,8 @@
     "DensityShiftACacheMixin",
     "DensityShiftBCacheMixin",
     "JigsawBlockCanAttachMixin",
+    "JigsawBlockEntityLoadMemoMixin",
+    "JigsawBlockRotateMemoMixin",
     "LevelChunkSectionCountsAccessor",
     "LevelChunkSectionMixin",
     "MaterialRuleListMixin",
