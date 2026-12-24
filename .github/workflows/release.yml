@@ -52,8 +52,19 @@ jobs:
           RELEASE_TAG: ${{ inputs.tag }}
           RELEASE_TARGET: ${{ inputs.target }}
         run: |
+          python3 - <<'PY'
+          import os, re
+          version = os.environ["MOD_VERSION"]
+          text = open("CHANGELOG.md").read()
+          m = re.search(rf"^## {re.escape(version)}\b[^\n]*\n(.*?)(?=^## |\Z)", text, re.M | re.S)
+          body = m.group(1).strip() if m else ""
+          if not body:
+              body = f"Hyperion {version} for Minecraft 1.21.1."
+          open("release-notes.txt", "w").write(body + "\n")
+          print(body)
+          PY
           gh release create "$RELEASE_TAG" "build/libs/hyperion-${MOD_VERSION}.jar" \
             --target "$RELEASE_TARGET" \
             --title "Hyperion ${RELEASE_TAG#v}" \
-            --notes "Hyperion ${RELEASE_TAG#v} for Minecraft 1.21.1." \
+            --notes-file release-notes.txt \
             --latest
