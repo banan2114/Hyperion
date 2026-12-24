@@ -251,7 +251,7 @@ public final class WorldgenExactCaches {
         hash ^= System.identityHashCode(secondState) * 374761393;
         hash ^= System.identityHashCode(joint) * 668265263;
         hash ^= System.identityHashCode(target) * 1274126177;
-        hash ^= System.identityHashCode(name) * 2246822519;
+        hash ^= System.identityHashCode(name) * 0x85EBCA77;
         return hash & ATTACH_CACHE_MASK;
     }
 }
