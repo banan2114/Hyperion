@@ -586,7 +586,7 @@ jobs:
           fi
           set +e
           timeout --signal=INT --kill-after=10s 240s \
-            gradle runServer -PworldgenProbe -PworldgenProfile -PworldgenProfileJfr -PworldgenProbeArm=profile $profile_approx_flag \
+            gradle runServer -PworldgenProbe -PworldgenProfile -PworldgenProfileJfr -PworldgenProbeFullPipeline -PworldgenProbeArm=profile $profile_approx_flag \
             --no-daemon --console=plain > /tmp/hyperion-worldgen-profile.log 2>&1
           status=$?
           set -e

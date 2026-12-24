@@ -37,6 +37,9 @@ import java.util.List;
 public final class WorldgenProbe {
     private static final Logger LOGGER = LoggerFactory.getLogger("HyperionWorldgenProbe");
     private static final long SEED = Long.getLong("hyperion.worldgen.probe.seed", 123456789L);
+    /** NOISE for A/B arms; FULL (noise+structures+decoration+lighting) for pipeline profiles. */
+    private static final ChunkStatus TARGET_STATUS =
+            Boolean.getBoolean("hyperion.worldgen.probe.fullPipeline") ? ChunkStatus.FULL : ChunkStatus.NOISE;
     private static final int[][] COORDS = createCoords();
 
     private static int[][] createCoords() {
@@ -87,7 +90,7 @@ public final class WorldgenProbe {
             }
 
             long warmupStart = System.nanoTime();
-            ChunkAccess warmup = level.getChunkSource().getChunk(0, 0, ChunkStatus.NOISE, true);
+            ChunkAccess warmup = level.getChunkSource().getChunk(0, 0, TARGET_STATUS, true);
             long warmupNanos = System.nanoTime() - warmupStart;
             if (warmup == null) {
                 throw new AssertionError("The warmup chunk was not generated");
@@ -98,13 +101,13 @@ public final class WorldgenProbe {
             long requestWallStart = System.nanoTime();
             for (int[] coord : COORDS) {
                 long requestStart = System.nanoTime();
-                ChunkAccess chunk = level.getChunkSource().getChunk(coord[0], coord[1], ChunkStatus.NOISE, true);
+                ChunkAccess chunk = level.getChunkSource().getChunk(coord[0], coord[1], TARGET_STATUS, true);
                 requestTimes.add(System.nanoTime() - requestStart);
                 if (chunk == null) {
                     throw new AssertionError("Chunk was not generated at " + Arrays.toString(coord));
                 }
-                if (chunk.getPersistedStatus() != ChunkStatus.NOISE) {
-                    throw new AssertionError("Expected a fresh NOISE chunk at " + Arrays.toString(coord)
+                if (chunk.getPersistedStatus() != TARGET_STATUS) {
+                    throw new AssertionError("Expected a fresh " + TARGET_STATUS + " chunk at " + Arrays.toString(coord)
                             + ", got " + chunk.getPersistedStatus());
                 }
                 chunks.add(chunk);
@@ -143,7 +146,7 @@ public final class WorldgenProbe {
                         + ",biome_generation_nanos=" + biomeTimes.get(i)
                         + ",noise_generation_nanos=" + noiseTimes.get(i)
                         + ",generation_nanos=" + generationTimes.get(i)
-                        + ",status=NOISE"
+                        + ",status=" + TARGET_STATUS
                         + ",tracking=" + validation.tracking()
                         + ",expected_tracking=" + validation.expectedTracking()
                         + ",counters=" + validation.counters()
@@ -175,7 +178,7 @@ public final class WorldgenProbe {
                     "baseline=" + baselineArm,
                     "noisium_loaded=" + noisiumLoaded,
                     "seed=" + SEED,
-                    "chunk_status=NOISE",
+                    "chunk_status=" + TARGET_STATUS,
                     "timing_scope=doCreateBiomes+doFill",
                     "warmup_request_nanos=" + warmupNanos,
                     "chunk_request_wall_nanos=" + requestWallNanos,

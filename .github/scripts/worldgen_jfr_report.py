@@ -10,6 +10,7 @@ from pathlib import Path
 WORLDGEN_PREFIXES = (
     "net/minecraft/world/level/levelgen/",
     "net/minecraft/world/level/chunk/",
+    "net/minecraft/world/level/lighting/",
     "net/minecraft/server/level/",
     "dev/hyperion/worldgen/",
 )
@@ -90,7 +91,7 @@ def main():
     leaf_parents = Counter()
     # Leaf attribution inside expensive inclusive frames (their direct
     # parents are usually uninformative plumbing).
-    contexts = ("JigsawPlacement", "NoiseChunk.wrap", "createStructures", "SurfaceSystem", "WorldCarver")
+    contexts = ("JigsawPlacement", "NoiseChunk.wrap", "createStructures", "SurfaceSystem", "WorldCarver", "applyBiomeDecoration", "LevelLightEngine")
     context_leaves = {context: Counter() for context in contexts}
 
     for event in events:
