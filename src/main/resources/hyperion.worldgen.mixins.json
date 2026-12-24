@@ -9,6 +9,7 @@
     "ClimateSamplerCacheMixin",
     "DensityShiftACacheMixin",
     "DensityShiftBCacheMixin",
+    "JigsawBlockCanAttachMixin",
     "LevelChunkSectionCountsAccessor",
     "LevelChunkSectionMixin",
     "MaterialRuleListMixin",

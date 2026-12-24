@@ -198,4 +198,60 @@ public final class WorldgenExactCaches {
         hash ^= hash >>> 32;
         return (int) hash & BIOME_CACHE_MASK;
     }
+
+    // ------------------------------------------------------------------
+    // JigsawBlock.canAttach(first, second): pure function of the two
+    // block states and the joint/target/name strings. Jigsaw placement
+    // retries the same block pairs many times while growing a structure.
+    // States are interned singletons and the strings come from cached
+    // template tags, so identity comparison is exact; any mismatch is a
+    // miss and recomputes through vanilla.
+    // ------------------------------------------------------------------
+
+    private static final int ATTACH_CACHE_SIZE = 8192;
+    private static final int ATTACH_CACHE_MASK = ATTACH_CACHE_SIZE - 1;
+    private static final ThreadLocal<AttachCache> ATTACH_CACHE = ThreadLocal.withInitial(AttachCache::new);
+
+    private static final class AttachCache {
+        final Object[] firstStates = new Object[ATTACH_CACHE_SIZE];
+        final Object[] secondStates = new Object[ATTACH_CACHE_SIZE];
+        final String[] joints = new String[ATTACH_CACHE_SIZE];
+        final String[] targets = new String[ATTACH_CACHE_SIZE];
+        final String[] names = new String[ATTACH_CACHE_SIZE];
+        final boolean[] results = new boolean[ATTACH_CACHE_SIZE];
+        final boolean[] present = new boolean[ATTACH_CACHE_SIZE];
+    }
+
+    /** Returns the cached attach result, or null on a miss. */
+    public static Boolean getAttach(Object firstState, Object secondState, String joint, String target, String name) {
+        AttachCache cache = ATTACH_CACHE.get();
+        int slot = attachSlot(firstState, secondState, joint, target, name);
+        if (cache.present[slot] && cache.firstStates[slot] == firstState && cache.secondStates[slot] == secondState
+                && cache.joints[slot] == joint && cache.targets[slot] == target && cache.names[slot] == name) {
+            return cache.results[slot];
+        }
+        return null;
+    }
+
+    public static void putAttach(Object firstState, Object secondState, String joint, String target, String name,
+                                 boolean result) {
+        AttachCache cache = ATTACH_CACHE.get();
+        int slot = attachSlot(firstState, secondState, joint, target, name);
+        cache.present[slot] = true;
+        cache.firstStates[slot] = firstState;
+        cache.secondStates[slot] = secondState;
+        cache.joints[slot] = joint;
+        cache.targets[slot] = target;
+        cache.names[slot] = name;
+        cache.results[slot] = result;
+    }
+
+    private static int attachSlot(Object firstState, Object secondState, String joint, String target, String name) {
+        int hash = System.identityHashCode(firstState) * 1442695041;
+        hash ^= System.identityHashCode(secondState) * 374761393;
+        hash ^= System.identityHashCode(joint) * 668265263;
+        hash ^= System.identityHashCode(target) * 1274126177;
+        hash ^= System.identityHashCode(name) * 2246822519;
+        return hash & ATTACH_CACHE_MASK;
+    }
 }

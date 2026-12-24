@@ -90,7 +90,7 @@ def main():
     leaf_parents = Counter()
     # Leaf attribution inside expensive inclusive frames (their direct
     # parents are usually uninformative plumbing).
-    contexts = ("JigsawPlacement", "NoiseChunk.wrap", "createStructures")
+    contexts = ("JigsawPlacement", "NoiseChunk.wrap", "createStructures", "SurfaceSystem", "WorldCarver")
     context_leaves = {context: Counter() for context in contexts}
 
     for event in events:
