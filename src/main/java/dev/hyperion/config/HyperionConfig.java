@@ -61,10 +61,9 @@ public class HyperionConfig {
 
     /**
      * Experimental turbo approximation for world generation: on top of
-     * ultra, deep underground material evaluation is skipped (plain
-     * filler below the surface band; deep density caves, aquifer pockets
-     * and ore veins are not generated there - carver caves and feature
-     * ores still are) and the above-terrain margin tightens. Fastest
+     * ultra, deep underground aquifer fluids are skipped (deep caves
+     * keep their shape but stay dry; ore veins still generate) and the
+     * above-terrain margin tightens. Fastest
      * generation tier, furthest from vanilla below ground. Off by
      * default; does not require the other approximation toggles.
      * Probe runs ignore this field.

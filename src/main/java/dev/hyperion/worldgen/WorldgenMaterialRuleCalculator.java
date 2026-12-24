@@ -13,9 +13,14 @@ public final class WorldgenMaterialRuleCalculator {
 
     public static BlockState calculateImmutableList(ImmutableList<?> rules,
                                                      DensityFunction.FunctionContext context) {
+        return calculateRulesFrom(rules, 0, context);
+    }
+
+    private static BlockState calculateRulesFrom(ImmutableList<?> rules, int startIndex,
+                                                  DensityFunction.FunctionContext context) {
         // ImmutableList cannot change size while a rule is being evaluated.
         final int size = rules.size();
-        for (int i = 0; i < size; i++) {
+        for (int i = startIndex; i < size; i++) {
             NoiseChunk.BlockStateFiller rule = (NoiseChunk.BlockStateFiller) rules.get(i);
             BlockState state = rule.calculate(context);
             if (state != null) {
@@ -23,6 +28,51 @@ public final class WorldgenMaterialRuleCalculator {
             }
         }
         return null;
+    }
+
+    /**
+     * Ore-vein results are never shared across a reuse tile: vanilla
+     * NoiseChunk builds the rule list as [aquifer, oreVeinifier], and
+     * the aquifer rule only ever returns fluids/air, so copper/iron
+     * ore, raw blocks and the granite/tuff vein filler can only come
+     * from the vein rule. Sharing one of those across 8x8 columns
+     * paints a one-block-thick ore slab (or erases the vein for the
+     * rest of the tile); skipping the cache store for vein results
+     * makes those (rare) tiles evaluate per block instead, at
+     * negligible total cost.
+     */
+    private static boolean isVeinState(BlockState state) {
+        return state != null && (state.is(Blocks.COPPER_ORE)
+                || state.is(Blocks.IRON_ORE)
+                || state.is(Blocks.DEEPSLATE_IRON_ORE)
+                || state.is(Blocks.RAW_COPPER_BLOCK)
+                || state.is(Blocks.RAW_IRON_BLOCK)
+                || state.is(Blocks.GRANITE)
+                || state.is(Blocks.TUFF));
+    }
+
+    /**
+     * Turbo deep misses: keep the cave/solid shape via the density
+     * sign instead of filling deep caves with stone. Non-positive
+     * density returns AIR directly, skipping the aquifer fluid search
+     * (deep caves stay dry). Positive density means the aquifer rule
+     * would return null, so only the remaining rules (ore veins) run,
+     * exactly as vanilla would evaluate them for a solid block. Falls
+     * back to the full rule list when the density accessor is absent.
+     */
+    private static BlockState calculateTurboDeep(ImmutableList<?> rules,
+                                                  DensityFunction.FunctionContext context,
+                                                  NoiseChunk chunk) {
+        if (chunk instanceof FullNoiseAccess access) {
+            DensityFunction fullNoise = access.hyperion$fullNoiseDensity();
+            if (fullNoise != null) {
+                if (fullNoise.compute(context) <= 0.0) {
+                    return Blocks.AIR.defaultBlockState();
+                }
+                return calculateRulesFrom(rules, 1, context);
+            }
+        }
+        return calculateImmutableList(rules, context);
     }
 
     // Approximation-mode reuse: material rules dominate per-block cost in
@@ -46,11 +96,10 @@ public final class WorldgenMaterialRuleCalculator {
     // the deep shortcut below.
     private static final int ULTRA_SKY_MARGIN = 32;
     private static final int TURBO_SKY_MARGIN = 8;
-    // Turbo tier only: misses this far below the preliminary surface skip
-    // the aquifer/ore evaluation entirely and cache the plain result
-    // (null -> generator default block). Carver caves and feature ores
-    // still generate afterwards; deep density caves, aquifer pockets and
-    // ore veins do not. The preliminary surface level is quart-cached by
+    // Turbo tier only: misses this far below the preliminary surface use
+    // the density-sign deep policy (calculateTurboDeep): cave shape and
+    // ore veins are preserved, aquifer fluids are skipped (deep caves
+    // stay dry). The preliminary surface level is quart-cached by
     // NoiseChunk, so one probe per material miss stays cheap.
     private static final int TURBO_DEEP_MARGIN = 48;
 
@@ -117,20 +166,26 @@ public final class WorldgenMaterialRuleCalculator {
                 state = Blocks.AIR.defaultBlockState();
             } else if (WorldgenApproximation.isTurboEnabled()
                     && context.blockY() < surface - TURBO_DEEP_MARGIN) {
-                state = null;
+                state = calculateTurboDeep(rules, context, chunk);
             } else {
                 state = calculateImmutableList(rules, context);
             }
         } else {
             state = calculateImmutableList(rules, context);
         }
-        cache.present[slot] = true;
-        cache.identities[slot] = identity;
-        cache.sizes[slot] = size;
-        cache.xs[slot] = qx;
-        cache.ys[slot] = qy;
-        cache.zs[slot] = qz;
-        cache.values[slot] = state;
+        // Vein results bypass the tile cache (see isVeinState): the
+        // next blocks in this tile re-evaluate instead of inheriting
+        // the anchor block's ore/filler. Any colliding entry already
+        // in the slot stays valid for its own key.
+        if (!isVeinState(state)) {
+            cache.present[slot] = true;
+            cache.identities[slot] = identity;
+            cache.sizes[slot] = size;
+            cache.xs[slot] = qx;
+            cache.ys[slot] = qy;
+            cache.zs[slot] = qz;
+            cache.values[slot] = state;
+        }
         return state;
     }
 }
