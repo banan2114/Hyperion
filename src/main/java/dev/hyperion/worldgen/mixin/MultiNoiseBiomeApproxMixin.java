@@ -32,7 +32,7 @@ public abstract class MultiNoiseBiomeApproxMixin {
     )
     private Climate.TargetPoint hyperion$roundedSample(Climate.Sampler sampler, int quartX, int quartY, int quartZ) {
         if (WorldgenApproximation.isEnabled()) {
-            return sampler.sample(quartX & ~1, quartY & ~1, quartZ & ~1);
+            return sampler.sample(quartX & ~3, quartY & ~3, quartZ & ~3);
         }
         return sampler.sample(quartX, quartY, quartZ);
     }
