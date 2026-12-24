@@ -28,7 +28,7 @@ public abstract class MaterialRuleListMixin {
      * NoiseChunk.forChunk supplies an ImmutableList. Other List implementations
      * keep the original iterator path because indexed access is not universally
      * semantics-preserving for arbitrary List implementations. In
-     * approximation mode the result is shared across each 2x2 column at the
+     * approximation mode the result is shared across each 8x8 column at the
      * same Y (see WorldgenMaterialRuleCalculator.calculateWithColumnReuse).
      */
     @Inject(method = "calculate", at = @At("HEAD"), cancellable = true)
