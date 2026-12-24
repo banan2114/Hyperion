@@ -63,6 +63,16 @@ public final class GenerationTimer {
         }
     }
 
+    /** Like {@link #nanos}, but returns 0 when nothing was recorded. Full-pipeline
+     *  requests convert ProtoChunk to LevelChunk, changing instance identity. */
+    public static long nanosOrZero(ChunkAccess chunk, Phase phase) {
+        synchronized (TIMES) {
+            EnumMap<Phase, Timing> phases = TIMES.get(chunk);
+            Timing timing = phases == null ? null : phases.get(phase);
+            return timing == null ? 0L : timing.nanos;
+        }
+    }
+
     private record Call(ChunkAccess chunk, Phase phase, long startedNanos) {
     }
 

@@ -5,10 +5,10 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
+import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.Locale;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.LongAdder;
 
@@ -20,7 +20,7 @@ public final class ProfileTimer {
         WORLDGEN_WRITE
     }
 
-    private static final Map<Phase, Stats> STATS = new ConcurrentHashMap<>();
+    private static final Stats[] STATS = new Stats[Phase.values().length];
     private static final ThreadLocal<EnumMap<Phase, ArrayDeque<Long>>> STARTS =
             ThreadLocal.withInitial(() -> new EnumMap<>(Phase.class));
 
@@ -28,8 +28,24 @@ public final class ProfileTimer {
     }
 
     public static void reset() {
-        STATS.clear();
+        synchronized (STATS) {
+            Arrays.fill(STATS, null);
+        }
         STARTS.remove();
+    }
+
+    private static Stats statsFor(Phase phase) {
+        Stats stats = STATS[phase.ordinal()];
+        if (stats == null) {
+            synchronized (STATS) {
+                stats = STATS[phase.ordinal()];
+                if (stats == null) {
+                    stats = new Stats();
+                    STATS[phase.ordinal()] = stats;
+                }
+            }
+        }
+        return stats;
     }
 
     public static void start(Phase phase) {
@@ -45,7 +61,7 @@ public final class ProfileTimer {
         if (elapsed < 0) {
             throw new AssertionError("Negative profile timing for " + phase);
         }
-        STATS.computeIfAbsent(phase, ignored -> new Stats()).record(elapsed);
+        statsFor(phase).record(elapsed);
     }
 
     public static void writeReport(Path path) throws IOException {
@@ -54,7 +70,7 @@ public final class ProfileTimer {
         report.append("profile_scope=INCLUSIVE_METHOD_TIMINGS\n");
         report.append("nested_phases_overlap=true\n");
         for (Phase phase : Phase.values()) {
-            Stats stats = STATS.get(phase);
+            Stats stats = STATS[phase.ordinal()];
             long calls = stats == null ? 0 : stats.calls.sum();
             long total = stats == null ? 0 : stats.totalNanos.sum();
             long maximum = stats == null ? 0 : stats.maxNanos.get();

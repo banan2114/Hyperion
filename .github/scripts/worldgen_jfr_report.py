@@ -105,6 +105,10 @@ def main():
             continue
         if not any(is_worldgen_class(key[0]) for key in keys):
             continue
+        if keys[0][0].startswith("dev/hyperion/worldgenprofile/"):
+            # Leave is the profiler's own timer plumbing; excluding it keeps
+            # phase shares about the game, not the measuring instrument.
+            continue
 
         worldgen_samples += 1
         threads[event_thread(event)] += 1
