@@ -257,6 +257,26 @@ public class ConfigGuiBuilder {
                 ).build());
         groups.add(OptionGroup.createBuilder()
                 .add(OptionImpl.createBuilder(boolean.class, store)
+                        .setName(Component.translatable("hyperion.options.info_overlay_enabled.name"))
+                        .setTooltip(Component.translatable("hyperion.options.info_overlay_enabled.tooltip"))
+                        .setControl(TickBoxControl::new)
+                        .setImpact(OptionImpact.VARIES)
+                        .setBinding((opts, value) -> opts.info_overlay_enabled = value,
+                                opts -> opts.info_overlay_enabled)
+                        .setFlags()
+                        .build()
+                ).add(OptionImpl.createBuilder(boolean.class, store)
+                        .setName(Component.translatable("hyperion.options.title_stats_enabled.name"))
+                        .setTooltip(Component.translatable("hyperion.options.title_stats_enabled.tooltip"))
+                        .setControl(TickBoxControl::new)
+                        .setImpact(OptionImpact.VARIES)
+                        .setBinding((opts, value) -> opts.title_stats_enabled = value,
+                                opts -> opts.title_stats_enabled)
+                        .setFlags()
+                        .build()
+                ).build());
+        groups.add(OptionGroup.createBuilder()
+                .add(OptionImpl.createBuilder(boolean.class, store)
                         .setName(Component.literal("Frame Boost (все оптимизации)"))
                         .setTooltip(Component.literal("Бюджет частиц, отсечение дальних сущностей и блок-сущностей, троттлинг анимаций, отключение теней. Работает на любом GPU."))
                         .setControl(TickBoxControl::new)

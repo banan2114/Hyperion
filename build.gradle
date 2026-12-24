@@ -70,6 +70,8 @@ dependencies {
     // Client command registration supplies chat suggestions and executes the
     // profiler commands locally (including /hyperion benchmark).
     modImplementation(fabricApi.module("fabric-command-api-v2", project.fabric_version))
+    // KeyBindingHelper registers the hi-res screenshot key (F8 by default).
+    modImplementation(fabricApi.module("fabric-key-binding-api-v1", project.fabric_version))
     // Lithium uses Transfer API only when the optional module is installed.
     modCompileOnly(fabricApi.module("fabric-transfer-api-v1", project.fabric_version))
     // Экспериментальный модуль, которого может не быть в стабильном fabric-api

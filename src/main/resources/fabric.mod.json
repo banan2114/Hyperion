@@ -28,7 +28,8 @@
       "dev.hyperion.HyperionServer"
     ],
     "client": [
-      "dev.hyperion.profiler.HyperionProfilerClientEntrypoint"
+      "dev.hyperion.profiler.HyperionProfilerClientEntrypoint",
+      "dev.hyperion.HyperionClientEntrypoint"
     ]
   },
   "accessWidener": "hyperion.accesswidener",

@@ -55,5 +55,11 @@
   "hyperion.options.drs_min_scale.name": "Dynamic minimum scale",
   "hyperion.options.drs_min_scale.tooltip": "Lowest render scale DRS may drop to under load. Higher stays sharper but saves less frame time.",
   "hyperion.options.drs_target_frame.name": "Target frame time",
-  "hyperion.options.drs_target_frame.tooltip": "Average frame time in milliseconds DRS aims for. Lower targets scale earlier (needs a high-refresh monitor or VSync off to take effect)."
+  "hyperion.options.drs_target_frame.tooltip": "Average frame time in milliseconds DRS aims for. Lower targets scale earlier (needs a high-refresh monitor or VSync off to take effect).",
+  "hyperion.options.info_overlay_enabled.name": "Info overlay",
+  "hyperion.options.info_overlay_enabled.tooltip": "Shows FPS, frame time, render scale, biome and coordinates in the top-left corner while playing. Press F8 (rebindable) for a 2x-resolution screenshot in the screenshots folder.",
+  "hyperion.options.title_stats_enabled.name": "Stats in window title",
+  "hyperion.options.title_stats_enabled.tooltip": "Appends FPS and coordinates to the game window title, OptiFine style.",
+  "key.hyperion.hires_screenshot": "High-res screenshot (2x)",
+  "key.categories.hyperion": "Hyperion"
 }

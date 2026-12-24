@@ -24,6 +24,8 @@
     "minecraft.MixinGameRenderer",
     "minecraft.MixinFsr2ProjectionJitter",
     "minecraft.MixinGameRendererUpscaling",
+    "minecraft.MixinGuiInfoOverlay",
+    "minecraft.MixinHiresScreenshot",
     "minecraft.MixinIrisShaderToggle",
     "minecraft.MixinLevelRenderer",
     "minecraft.MixinMinecraftUpscaling",

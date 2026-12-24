@@ -54,6 +54,13 @@ public class HyperionConfig {
      */
     public int drs_target_ms = 16;
 
+    /** In-game info overlay (FPS, frame time, render scale, biome,
+     *  coordinates), toggled in the options GUI. Off by default. */
+    public boolean info_overlay_enabled = false;
+
+    /** Appends FPS and coordinates to the window title (OptiFine style). Off by default. */
+    public boolean title_stats_enabled = false;
+
     /** RCAS sharpening strength in [0, 1]; 0 is the sharpest (AMD convention). */
     public float fsr2_sharpness = 0.25f;
 

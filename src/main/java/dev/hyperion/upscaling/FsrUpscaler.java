@@ -5,6 +5,7 @@ import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.platform.GlStateManager;
 import dev.hyperion.Hyperion;
 import dev.hyperion.config.UpscalingMode;
+import dev.hyperion.screenshot.HiresScreenshot;
 import dev.hyperion.sodiumCompat.IrisCheck;
 import dev.hyperion.mixin.minecraft.LevelRendererUpscalingAccessor;
 import dev.hyperion.upscaling.RenderTargetStateAccess.RenderTargetState;
@@ -91,6 +92,11 @@ public final class FsrUpscaler {
 
     /** Called around GameRenderer.render; no allocation occurs on the native path. */
     public boolean beginFrame(Minecraft minecraft, boolean renderWorld) {
+        if (HiresScreenshot.isPendingOrCapturing()) {
+            // The framebuffer size is flipped for a hi-res screenshot; render
+            // it on the plain native (doubled) target without target exchange.
+            return false;
+        }
         fsr2FrameSerial++;
         if (active || !renderWorld || minecraft.noRender || minecraft.level == null
                 || !minecraft.isGameLoadFinished()) {

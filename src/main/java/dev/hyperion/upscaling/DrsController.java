@@ -52,6 +52,21 @@ public final class DrsController {
         return (int) Math.round(current);
     }
 
+    /** Smoothed frame time in milliseconds, or -1 before the first sampled frame. */
+    public static double getEmaFrameMs() {
+        return emaFrameMs;
+    }
+
+    /**
+     * Forgets the last frame timestamp so the next frame only re-initializes
+     * timing instead of measuring an interval that spanned unrelated work
+     * (e.g. a hi-res screenshot capture).
+     */
+    public static void resetTiming() {
+        lastFrameNanos = -1L;
+        framesSinceAdjust = 0;
+    }
+
     /** Records one rendered frame's interval and periodically re-targets the scale. */
     public static void onFrame(HyperionConfig config) {
         long now = System.nanoTime();
