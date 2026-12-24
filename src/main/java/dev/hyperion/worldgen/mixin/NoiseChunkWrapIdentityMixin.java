@@ -31,7 +31,7 @@ public abstract class NoiseChunkWrapIdentityMixin {
     // Presized: a NoiseChunk wraps on the order of a thousand functions, and
     // growth from the default capacity dominated the saved hash cost.
     @Unique
-    private final Map<DensityFunction, DensityFunction> hyperion$wrappedByIdentity = new IdentityHashMap<>(4096);
+    private final Map<DensityFunction, DensityFunction> hyperion$wrappedByIdentity = new IdentityHashMap<>(16384);
 
     @Redirect(
             method = "wrap",
