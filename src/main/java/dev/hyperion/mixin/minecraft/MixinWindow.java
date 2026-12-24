@@ -19,4 +19,10 @@ public class MixinWindow {
     private void init(WindowEventHandler eventHandler, ScreenManager monitorTracker, DisplayData settings, String videoMode, String title, CallbackInfo ci) {
         HyperionClient.checkSystemIsCapable();
     }
+
+    /** Appends FPS + coordinates to the window title when title stats are enabled. */
+    @ModifyVariable(method = "setTitle", at = @At("HEAD"), argsOnly = true)
+    private String hyperion$appendTitleStats(String title) {
+        return WindowTitleStats.applyToTitle(title, Minecraft.getInstance());
+    }
 }

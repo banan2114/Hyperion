@@ -1,5 +1,6 @@
 package dev.hyperion.screenshot;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.blaze3d.platform.Window;
 import dev.hyperion.Hyperion;
 import dev.hyperion.overlay.InfoOverlay;
@@ -40,6 +41,7 @@ public final class HiresScreenshot {
     private static volatile boolean pending;
     private static volatile boolean capturing;
     private static boolean displayResized;
+    private static Window captureWindow;
     private static final List<SavedField> SAVED_FIELDS = new ArrayList<>();
 
     public static KeyMapping KEYBIND;
@@ -128,6 +130,7 @@ public final class HiresScreenshot {
 
     private static void beginCapture(Minecraft mc) {
         Window window = mc.getWindow();
+        captureWindow = window;
         int width = window.getWidth();
         int height = window.getHeight();
         if (width <= 0 || height <= 0
@@ -187,17 +190,7 @@ public final class HiresScreenshot {
         InfoOverlay.resetSampler();
     }
 
-    private static Object windowOf(SavedField saved) {
-        return saved.field().getDeclaringClass() == Window.class
-                ? CURRENT_WINDOW : null;
-    }
-
-    // The window instance whose fields were saved; set during beginCapture. Rendering is
-    // single-threaded, so a plain static holder is safe here.
-    private static Window CURRENT_WINDOW;
-
     private static boolean setWidthFieldVerified(Window window, int originalWidth) {
-        CURRENT_WINDOW = window;
         for (String name : new String[]{"framebufferWidth", "width"}) {
             Field field = findField(name);
             if (field == null || !trySetNumeric(field, window, originalWidth * SCALE_FACTOR)) {
@@ -212,7 +205,6 @@ public final class HiresScreenshot {
     }
 
     private static boolean setHeightFieldVerified(Window window, int originalHeight) {
-        CURRENT_WINDOW = window;
         for (String name : new String[]{"framebufferHeight", "height"}) {
             Field field = findField(name);
             if (field == null || !trySetNumeric(field, window, originalHeight * SCALE_FACTOR)) {
