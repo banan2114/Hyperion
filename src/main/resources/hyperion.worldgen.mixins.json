@@ -4,6 +4,7 @@
   "compatibilityLevel": "JAVA_17",
   "plugin": "dev.hyperion.HyperionMixinPlugin",
   "mixins": [
+    "CacheAllInCellApproxMixin",
     "ClimateFindValueCacheMixin",
     "ClimateSamplerCacheMixin",
     "DensityShiftACacheMixin",
@@ -11,6 +12,7 @@
     "LevelChunkSectionCountsAccessor",
     "LevelChunkSectionMixin",
     "MaterialRuleListMixin",
+    "NoiseChunkCellFillMixin",
     "NoiseChunkInterpolationMixin",
     "NoiseSettingsApproximationMixin",
     "NoiseBasedChunkGeneratorMixin",
