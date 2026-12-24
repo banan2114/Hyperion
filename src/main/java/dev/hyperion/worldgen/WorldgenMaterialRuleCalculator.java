@@ -46,6 +46,28 @@ public final class WorldgenMaterialRuleCalculator {
         final boolean[] present = new boolean[CACHE_SIZE];
     }
 
+    private static int slotFor(int identity, int qx, int qy, int qz) {
+        return (qx * 374761393 ^ qz * 668265263 ^ qy * 1274126177 ^ identity * 1442695041) & CACHE_MASK;
+    }
+
+    /**
+     * Read-only prediction of calculateWithColumnReuse cache outcome for a
+     * block position, using the identical key computation. Lets the doFill
+     * interpolation updates be skipped at blocks whose material result is
+     * already cached (their density is never queried). Must stay in sync
+     * with calculateWithColumnReuse.
+     */
+    public static boolean wouldReuseHit(ImmutableList<?> rules, int blockX, int blockY, int blockZ) {
+        int qx = blockX >> 3;
+        int qy = blockY;
+        int qz = blockZ >> 3;
+        int identity = System.identityHashCode(rules);
+        MaterialCache cache = MATERIAL_CACHE.get();
+        int slot = slotFor(identity, qx, qy, qz);
+        return cache.present[slot] && cache.identities[slot] == identity && cache.sizes[slot] == rules.size()
+                && cache.xs[slot] == qx && cache.ys[slot] == qy && cache.zs[slot] == qz;
+    }
+
     public static BlockState calculateWithColumnReuse(ImmutableList<?> rules,
                                                       DensityFunction.FunctionContext context) {
         int qx = context.blockX() >> 3;
@@ -54,7 +76,7 @@ public final class WorldgenMaterialRuleCalculator {
         int identity = System.identityHashCode(rules);
         int size = rules.size();
         MaterialCache cache = MATERIAL_CACHE.get();
-        int slot = (qx * 374761393 ^ qz * 668265263 ^ qy * 1274126177 ^ identity * 1442695041) & CACHE_MASK;
+        int slot = slotFor(identity, qx, qy, qz);
         if (cache.present[slot] && cache.identities[slot] == identity && cache.sizes[slot] == size
                 && cache.xs[slot] == qx && cache.ys[slot] == qy && cache.zs[slot] == qz) {
             return cache.values[slot];
