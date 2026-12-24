@@ -51,30 +51,6 @@ public final class WorldgenMaterialRuleCalculator {
                 || state.is(Blocks.TUFF));
     }
 
-    /**
-     * Turbo deep misses: keep the cave/solid shape via the density
-     * sign instead of filling deep caves with stone. Non-positive
-     * density returns AIR directly, skipping the aquifer fluid search
-     * (deep caves stay dry). Positive density means the aquifer rule
-     * would return null, so only the remaining rules (ore veins) run,
-     * exactly as vanilla would evaluate them for a solid block. Falls
-     * back to the full rule list when the density accessor is absent.
-     */
-    private static BlockState calculateTurboDeep(ImmutableList<?> rules,
-                                                  DensityFunction.FunctionContext context,
-                                                  NoiseChunk chunk) {
-        if (chunk instanceof FullNoiseAccess access) {
-            DensityFunction fullNoise = access.hyperion$fullNoiseDensity();
-            if (fullNoise != null) {
-                if (fullNoise.compute(context) <= 0.0) {
-                    return Blocks.AIR.defaultBlockState();
-                }
-                return calculateRulesFrom(rules, 1, context);
-            }
-        }
-        return calculateImmutableList(rules, context);
-    }
-
     // Approximation-mode reuse: material rules dominate per-block cost in
     // doFill. Share one result across each 8x8 column at the same Y. Y stays
     // exact, so surface banding (grass/dirt/stone by depth) is preserved;
@@ -92,16 +68,13 @@ public final class WorldgenMaterialRuleCalculator {
     // fluid computation (and ore-vein evaluation) that vanilla runs for
     // every above-terrain tile. The margin covers the cell-height step of
     // the preliminary scan plus the jaggedness gap between preliminary
-    // and final density. The turbo tier tightens the sky margin and adds
-    // the deep shortcut below.
+    // and final density. The turbo tier tightens the sky margin; its
+    // deep dry-cave policy is in AquiferTurboDeepMixin.
     private static final int ULTRA_SKY_MARGIN = 32;
     private static final int TURBO_SKY_MARGIN = 8;
-    // Turbo tier only: misses this far below the preliminary surface use
-    // the density-sign deep policy (calculateTurboDeep): cave shape and
-    // ore veins are preserved, aquifer fluids are skipped (deep caves
-    // stay dry). The preliminary surface level is quart-cached by
-    // NoiseChunk, so one probe per material miss stays cheap.
-    private static final int TURBO_DEEP_MARGIN = 48;
+    // Turbo's deep dry-cave policy lives in AquiferTurboDeepMixin:
+    // deep non-positive-density blocks skip the aquifer fluid search
+    // there, while solid blocks still run the ore rules here.
 
     private static final int CACHE_SIZE = 16384;
     private static final int CACHE_MASK = CACHE_SIZE - 1;
@@ -164,9 +137,6 @@ public final class WorldgenMaterialRuleCalculator {
             if (context.blockY() > surface + (WorldgenApproximation.isTurboEnabled()
                     ? TURBO_SKY_MARGIN : ULTRA_SKY_MARGIN)) {
                 state = Blocks.AIR.defaultBlockState();
-            } else if (WorldgenApproximation.isTurboEnabled()
-                    && context.blockY() < surface - TURBO_DEEP_MARGIN) {
-                state = calculateTurboDeep(rules, context, chunk);
             } else {
                 state = calculateImmutableList(rules, context);
             }

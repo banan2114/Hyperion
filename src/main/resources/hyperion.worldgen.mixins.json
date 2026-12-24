@@ -20,7 +20,7 @@
     "NoiseChunkWrapIdentityMixin",
     "NoiseChunkInterpolationMixin",
     "NoiseChunkMaterialCacheMixin",
-    "NoiseChunkDensityAccessMixin",
+    "AquiferTurboDeepMixin",
     "NoiseSettingsApproximationMixin",
     "SurfaceRulesContextBiomeMixin",
     "NoiseBasedChunkGeneratorMixin",
