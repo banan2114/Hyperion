@@ -645,6 +645,15 @@ jobs:
               payload = profile.read_bytes()
               print("::notice::WORLDGEN_PROFILE_B64:" + base64.b64encode(payload).decode())
           PY
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          log = Path("/tmp/hyperion-worldgen-profile.log")
+          if log.is_file():
+              match = re.search(r"HYPERION_WORLDGEN_PROBE_FULL_BLOCKS_SHA256=([0-9a-f]{64})", log.read_text(errors="replace"))
+              if match:
+                  print("::notice::WORLDGEN_FULL_DIGEST:" + match.group(1))
+          PY
           if [ "$status" -ne 0 ]; then
             printf '::error::Worldgen profile Gradle exit status: %s\\n' "$status"
             exit "$status"
