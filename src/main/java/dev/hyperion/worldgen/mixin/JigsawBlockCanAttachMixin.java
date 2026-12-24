@@ -10,9 +10,11 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /**
  * Jigsaw placement re-tests the same block pairs many times while growing
- * a structure. canAttach is a pure function of the two states and the
- * joint/target/name tag strings, so memoize it exactly; misses compute
- * through vanilla and store on return.
+ * a structure. canAttach is a pure function of the two states and their
+ * NBT tags, and both sides come from cached template instances that
+ * placement never mutates, so memoize it exactly by identity; misses
+ * compute through vanilla and store on return. The probe performs no
+ * NBT reads, which is where the vanilla cost sits.
  */
 @Mixin(JigsawBlock.class)
 public abstract class JigsawBlockCanAttachMixin {
@@ -22,10 +24,7 @@ public abstract class JigsawBlockCanAttachMixin {
                                                  StructureTemplate.StructureBlockInfo second,
                                                  CallbackInfoReturnable<Boolean> cir) {
         Boolean cached = WorldgenExactCaches.getAttach(
-                first.state(), second.state(),
-                first.nbt().getString("joint"),
-                first.nbt().getString("target"),
-                second.nbt().getString("name"));
+                first.state(), first.nbt(), second.state(), second.nbt());
         if (cached != null) {
             cir.setReturnValue(cached);
         }
@@ -36,10 +35,7 @@ public abstract class JigsawBlockCanAttachMixin {
                                                 StructureTemplate.StructureBlockInfo second,
                                                 CallbackInfoReturnable<Boolean> cir) {
         WorldgenExactCaches.putAttach(
-                first.state(), second.state(),
-                first.nbt().getString("joint"),
-                first.nbt().getString("target"),
-                second.nbt().getString("name"),
+                first.state(), first.nbt(), second.state(), second.nbt(),
                 cir.getReturnValue());
     }
 }

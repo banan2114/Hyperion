@@ -66,20 +66,20 @@ class WorldgenExactCachesTest {
     }
 
     @Test
-    void attachCacheRoundTripsOnlyForIdenticalStatesAndStrings() {
-        Object first = new Object();
-        Object second = new Object();
-        String joint = new String("aligned");
-        String target = new String("target");
-        String name = new String("name");
-        assertNull(WorldgenExactCaches.getAttach(first, second, joint, target, name));
+    void attachCacheRoundTripsOnlyForIdenticalStatesAndTags() {
+        Object firstState = new Object();
+        Object firstTag = new Object();
+        Object secondState = new Object();
+        Object secondTag = new Object();
+        assertNull(WorldgenExactCaches.getAttach(firstState, firstTag, secondState, secondTag));
 
-        WorldgenExactCaches.putAttach(first, second, joint, target, name, true);
-        assertEquals(Boolean.TRUE, WorldgenExactCaches.getAttach(first, second, joint, target, name));
+        WorldgenExactCaches.putAttach(firstState, firstTag, secondState, secondTag, true);
+        assertEquals(Boolean.TRUE,
+                WorldgenExactCaches.getAttach(firstState, firstTag, secondState, secondTag));
 
-        // Distinct-but-equal strings or swapped states miss (identity keying).
-        assertNull(WorldgenExactCaches.getAttach(first, second, new String("aligned"), target, name));
-        assertNull(WorldgenExactCaches.getAttach(second, first, joint, target, name));
-        assertNull(WorldgenExactCaches.getAttach(first, second, joint, target, new String("name")));
+        // Any identity change (other tag instance, swapped sides) misses.
+        assertNull(WorldgenExactCaches.getAttach(firstState, new Object(), secondState, secondTag));
+        assertNull(WorldgenExactCaches.getAttach(secondState, secondTag, firstState, firstTag));
+        assertNull(WorldgenExactCaches.getAttach(firstState, firstTag, secondState, new Object()));
     }
 }

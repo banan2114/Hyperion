@@ -201,11 +201,14 @@ public final class WorldgenExactCaches {
 
     // ------------------------------------------------------------------
     // JigsawBlock.canAttach(first, second): pure function of the two
-    // block states and the joint/target/name strings. Jigsaw placement
-    // retries the same block pairs many times while growing a structure.
-    // States are interned singletons and the strings come from cached
-    // template tags, so identity comparison is exact; any mismatch is a
-    // miss and recomputes through vanilla.
+    // block states and their NBT tags (joint/target/name reads). Jigsaw
+    // placement retries the same block pairs many times while growing
+    // a structure, and both sides come from cached template instances:
+    // states are interned singletons and template tags are never
+    // mutated during placement (StructureTemplate only embeds the
+    // reference when writing). Identity-keying on (state, tag) pairs
+    // is therefore exact and the probe needs no NBT reads at all; any
+    // mismatch is a miss and recomputes through vanilla.
     // ------------------------------------------------------------------
 
     private static final int ATTACH_CACHE_SIZE = 8192;
@@ -214,44 +217,41 @@ public final class WorldgenExactCaches {
 
     private static final class AttachCache {
         final Object[] firstStates = new Object[ATTACH_CACHE_SIZE];
+        final Object[] firstTags = new Object[ATTACH_CACHE_SIZE];
         final Object[] secondStates = new Object[ATTACH_CACHE_SIZE];
-        final String[] joints = new String[ATTACH_CACHE_SIZE];
-        final String[] targets = new String[ATTACH_CACHE_SIZE];
-        final String[] names = new String[ATTACH_CACHE_SIZE];
+        final Object[] secondTags = new Object[ATTACH_CACHE_SIZE];
         final boolean[] results = new boolean[ATTACH_CACHE_SIZE];
         final boolean[] present = new boolean[ATTACH_CACHE_SIZE];
     }
 
     /** Returns the cached attach result, or null on a miss. */
-    public static Boolean getAttach(Object firstState, Object secondState, String joint, String target, String name) {
+    public static Boolean getAttach(Object firstState, Object firstTag, Object secondState, Object secondTag) {
         AttachCache cache = ATTACH_CACHE.get();
-        int slot = attachSlot(firstState, secondState, joint, target, name);
-        if (cache.present[slot] && cache.firstStates[slot] == firstState && cache.secondStates[slot] == secondState
-                && cache.joints[slot] == joint && cache.targets[slot] == target && cache.names[slot] == name) {
+        int slot = attachSlot(firstState, firstTag, secondState, secondTag);
+        if (cache.present[slot] && cache.firstStates[slot] == firstState && cache.firstTags[slot] == firstTag
+                && cache.secondStates[slot] == secondState && cache.secondTags[slot] == secondTag) {
             return cache.results[slot];
         }
         return null;
     }
 
-    public static void putAttach(Object firstState, Object secondState, String joint, String target, String name,
+    public static void putAttach(Object firstState, Object firstTag, Object secondState, Object secondTag,
                                  boolean result) {
         AttachCache cache = ATTACH_CACHE.get();
-        int slot = attachSlot(firstState, secondState, joint, target, name);
+        int slot = attachSlot(firstState, firstTag, secondState, secondTag);
         cache.present[slot] = true;
         cache.firstStates[slot] = firstState;
+        cache.firstTags[slot] = firstTag;
         cache.secondStates[slot] = secondState;
-        cache.joints[slot] = joint;
-        cache.targets[slot] = target;
-        cache.names[slot] = name;
+        cache.secondTags[slot] = secondTag;
         cache.results[slot] = result;
     }
 
-    private static int attachSlot(Object firstState, Object secondState, String joint, String target, String name) {
+    private static int attachSlot(Object firstState, Object firstTag, Object secondState, Object secondTag) {
         int hash = System.identityHashCode(firstState) * 1442695041;
-        hash ^= System.identityHashCode(secondState) * 374761393;
-        hash ^= System.identityHashCode(joint) * 668265263;
-        hash ^= System.identityHashCode(target) * 1274126177;
-        hash ^= System.identityHashCode(name) * 0x85EBCA77;
+        hash ^= System.identityHashCode(firstTag) * 374761393;
+        hash ^= System.identityHashCode(secondState) * 668265263;
+        hash ^= System.identityHashCode(secondTag) * 1274126177;
         return hash & ATTACH_CACHE_MASK;
     }
 }
