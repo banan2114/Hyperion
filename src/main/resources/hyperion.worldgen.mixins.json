@@ -20,6 +20,7 @@
     "NoiseChunkInterpolationMixin",
     "NoiseChunkMaterialCacheMixin",
     "NoiseSettingsApproximationMixin",
+    "SequenceRuleMixin",
     "SurfaceRulesContextBiomeMixin",
     "NoiseBasedChunkGeneratorMixin",
     "LithiumNoiseBasedChunkGeneratorMixin"
