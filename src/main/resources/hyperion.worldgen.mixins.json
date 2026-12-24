@@ -18,6 +18,7 @@
     "NoiseChunkWrapIdentityMixin",
     "NoiseChunkInterpolationMixin",
     "NoiseSettingsApproximationMixin",
+    "SurfaceRulesContextBiomeMixin",
     "NoiseBasedChunkGeneratorMixin",
     "LithiumNoiseBasedChunkGeneratorMixin"
   ],
