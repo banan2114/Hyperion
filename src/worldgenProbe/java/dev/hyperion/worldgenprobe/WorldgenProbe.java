@@ -137,6 +137,18 @@ public final class WorldgenProbe {
             }
             long generationTotal = biomeTotal + noiseTotal;
 
+            // Full-pipeline runs log one combined digest of all chunk hashes so
+            // surface/decorations changes (outside NOISE-mode parity) can be
+            // verified by comparing digests across runs.
+            MessageDigest fullDigest = null;
+            if (FULL_PIPELINE) {
+                try {
+                    fullDigest = MessageDigest.getInstance("SHA-256");
+                } catch (java.security.NoSuchAlgorithmException e) {
+                    throw new AssertionError(e);
+                }
+            }
+
             List<String> chunkLines = new ArrayList<>();
             ValidationStats stats = new ValidationStats();
             for (int i = 0; i < chunks.size(); i++) {
@@ -144,6 +156,10 @@ public final class WorldgenProbe {
                 int[] coord = COORDS[i];
                 // Hash before recalculation: validation must not change the generated content.
                 Hashes hashes = hashChunk(level, chunk);
+                if (fullDigest != null) {
+                    fullDigest.update(hashes.blocks().getBytes(StandardCharsets.UTF_8));
+                    fullDigest.update(hashes.biomes().getBytes(StandardCharsets.UTF_8));
+                }
                 ChunkValidation validation;
                 if (FULL_PIPELINE) {
                     // Full-pipeline chunks carry decoration writes the NOISE-mode
@@ -220,6 +236,10 @@ public final class WorldgenProbe {
             write(report, String.join("\n", lines) + "\n");
             LOGGER.info("HYPERION_WORLDGEN_PROBE PASS arm={}, chunks={}, generation_time_sum_nanos={}, report={}",
                     arm, chunks.size(), generationTotal, report);
+            if (fullDigest != null) {
+                LOGGER.info("HYPERION_WORLDGEN_PROBE_FULL_BLOCKS_SHA256={}",
+                        HexFormat.of().formatHex(fullDigest.digest()));
+            }
         } catch (Throwable throwable) {
             StringWriter trace = new StringWriter();
             throwable.printStackTrace(new PrintWriter(trace));
