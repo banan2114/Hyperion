@@ -107,7 +107,7 @@ public final class WorldgenProbe {
                     throw new AssertionError("Chunk was not generated at " + Arrays.toString(coord));
                 }
                 if (chunk.getPersistedStatus() != TARGET_STATUS) {
-                    throw new AssertionError("Expected a fresh " + TARGET_STATUS + " chunk at " + Arrays.toString(coord)
+                    throw new AssertionError("Expected a fresh " + TARGET_STATUS.name() + " chunk at " + Arrays.toString(coord)
                             + ", got " + chunk.getPersistedStatus());
                 }
                 chunks.add(chunk);
@@ -164,7 +164,7 @@ public final class WorldgenProbe {
                         + ",biome_generation_nanos=" + biomeTimes.get(i)
                         + ",noise_generation_nanos=" + noiseTimes.get(i)
                         + ",generation_nanos=" + generationTimes.get(i)
-                        + ",status=" + TARGET_STATUS
+                        + ",status=" + TARGET_STATUS.name()
                         + ",tracking=" + validation.tracking()
                         + ",expected_tracking=" + validation.expectedTracking()
                         + ",counters=" + validation.counters()
@@ -196,7 +196,7 @@ public final class WorldgenProbe {
                     "baseline=" + baselineArm,
                     "noisium_loaded=" + noisiumLoaded,
                     "seed=" + SEED,
-                    "chunk_status=" + TARGET_STATUS,
+                    "chunk_status=" + TARGET_STATUS.name(),
                     "timing_scope=doCreateBiomes+doFill",
                     "warmup_request_nanos=" + warmupNanos,
                     "chunk_request_wall_nanos=" + requestWallNanos,
