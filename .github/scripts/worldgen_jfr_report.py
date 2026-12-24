@@ -89,6 +89,7 @@ def main():
     density_frames = Counter()
     worldgen_frames = Counter()
     leaf_parents = Counter()
+    tl_callers = Counter()
     # Leaf attribution inside expensive inclusive frames (their direct
     # parents are usually uninformative plumbing).
     contexts = ("JigsawPlacement", "NoiseChunk.wrap", "createStructures", "SurfaceSystem", "WorldCarver", "applyBiomeDecoration", "LevelLightEngine")
@@ -120,6 +121,14 @@ def main():
         leaves[keys[0]] += 1
         if len(keys) > 1:
             leaf_parents[(keys[0], keys[1])] += 1
+        if keys[0][0].startswith("java/lang/ThreadLocal"):
+            # Attribute ThreadLocal leaves to the first non-ThreadLocal
+            # caller below them (the direct parent is usually another
+            # ThreadLocal frame and says nothing).
+            for key in keys[1:]:
+                if not key[0].startswith("java/lang/ThreadLocal"):
+                    tl_callers[key] += 1
+                    break
         stack_text = "\n".join(display_method(key) for key in keys)
         for context in contexts:
             if context in stack_text:
@@ -154,6 +163,8 @@ def main():
             leaf_parents.items(),
             key=lambda item: (-item[1], display_method(item[0][0])))[:25]:
         lines.append(f"pair\t{count}\t{display_method(leaf)} <- {display_method(parent)}")
+    lines.append("[threadlocal_callers]")
+    lines.extend(f"tlcaller\t{count}\t{display_method(key)}" for key, count in top_items(tl_callers, limit=15))
     for context in contexts:
         lines.append(f"[under_{context}]")
         lines.extend(
