@@ -338,6 +338,17 @@ public class ConfigGuiBuilder {
                         }, opts -> opts.worldgen_turbo_approximation)
                         .setFlags()
                         .build()
+                ).add(OptionImpl.createBuilder(boolean.class, store)
+                        .setName(Component.translatable("hyperion.options.worldgen_turbo_max_approximation.name"))
+                        .setTooltip(Component.translatable("hyperion.options.worldgen_turbo_max_approximation.tooltip"))
+                        .setControl(TickBoxControl::new)
+                        .setImpact(OptionImpact.VARIES)
+                        .setBinding((opts, value) -> {
+                            opts.worldgen_turbo_max_approximation = value;
+                            WorldgenApproximation.setTurboMaxFromConfig(value);
+                        }, opts -> opts.worldgen_turbo_max_approximation)
+                        .setFlags()
+                        .build()
                 ).build());
 
         // Страница добавляется всегда: boost-опции полезны даже без NVIDIA GPU

@@ -7,8 +7,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Tier implication chain: ultra implies the approximation, turbo
- * implies ultra (and therefore the approximation); clearing a tier
- * restores the plain state below it. Static state is restored to the
+ * implies ultra, turbo-max implies turbo; clearing a tier restores
+ * the plain state below it. Static state is restored to the
  * production defaults afterwards so sibling tests are unaffected.
  */
 class WorldgenApproximationTest {
@@ -47,7 +47,30 @@ class WorldgenApproximationTest {
         }
     }
 
+    @Test
+    void turboMaxImpliesAllLowerTiersAndCanBeCleared() {
+        try {
+            WorldgenApproximation.setEnabledFromConfig(false);
+            WorldgenApproximation.setUltraFromConfig(false);
+            WorldgenApproximation.setTurboFromConfig(false);
+            WorldgenApproximation.setTurboMaxFromConfig(true);
+            assertTrue(WorldgenApproximation.isTurboMaxEnabled());
+            assertTrue(WorldgenApproximation.isTurboEnabled());
+            assertTrue(WorldgenApproximation.isUltraEnabled());
+            assertTrue(WorldgenApproximation.isEnabled());
+
+            WorldgenApproximation.setTurboMaxFromConfig(false);
+            assertFalse(WorldgenApproximation.isTurboMaxEnabled());
+            assertFalse(WorldgenApproximation.isTurboEnabled());
+            assertFalse(WorldgenApproximation.isUltraEnabled());
+            assertFalse(WorldgenApproximation.isEnabled());
+        } finally {
+            restoreDefaults();
+        }
+    }
+
     private void restoreDefaults() {
+        WorldgenApproximation.setTurboMaxFromConfig(false);
         WorldgenApproximation.setTurboFromConfig(false);
         WorldgenApproximation.setUltraFromConfig(false);
         WorldgenApproximation.setEnabledFromConfig(true);

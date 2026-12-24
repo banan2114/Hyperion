@@ -186,6 +186,12 @@ tasks.matching { it.name == "runServer" }.configureEach {
                     "-Dhyperion.worldgen.ultraNoiseGrid=true",
                     "-Dhyperion.worldgen.turboNoiseGrid=true"
         }
+        if (project.hasProperty("worldgenProbeTurboMax")) {
+            jvmArgs "-Dhyperion.worldgen.approximateNoiseGrid=true",
+                    "-Dhyperion.worldgen.ultraNoiseGrid=true",
+                    "-Dhyperion.worldgen.turboNoiseGrid=true",
+                    "-Dhyperion.worldgen.turboMaxNoiseGrid=true"
+        }
         if (project.hasProperty("worldgenProbeNoNoiseGridApproximation")) {
             jvmArgs "-Dhyperion.worldgen.probe.disableNoiseGridApproximation=true"
         }

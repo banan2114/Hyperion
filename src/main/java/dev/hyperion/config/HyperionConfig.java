@@ -70,6 +70,15 @@ public class HyperionConfig {
      */
     public boolean worldgen_turbo_approximation = false;
 
+    /**
+     * Experimental turbo-max approximation for world generation: on top
+     * of turbo, whole noise cells far above the terrain are skipped
+     * instead of evaluated block by block. Underground generation is
+     * unchanged from turbo. Off by default; does not require the other
+     * approximation toggles. Probe runs ignore this field.
+     */
+    public boolean worldgen_turbo_max_approximation = false;
+
     public TranslucencySortingLevel translucency_sorting_level = TranslucencySortingLevel.SODIUM;
 
     public StatisticsLoggingLevel statistics_level = StatisticsLoggingLevel.NONE;
@@ -219,6 +228,7 @@ public class HyperionConfig {
                 WorldgenApproximation.setEnabledFromConfig(parsed.worldgen_noise_approximation);
                 WorldgenApproximation.setUltraFromConfig(parsed.worldgen_ultra_approximation);
                 WorldgenApproximation.setTurboFromConfig(parsed.worldgen_turbo_approximation);
+                WorldgenApproximation.setTurboMaxFromConfig(parsed.worldgen_turbo_max_approximation);
                 return parsed;
             } catch (IOException | RuntimeException e) {
                 // Do not silently overwrite a malformed user file. Preserve it
@@ -232,6 +242,7 @@ public class HyperionConfig {
         WorldgenApproximation.setEnabledFromConfig(defaults.worldgen_noise_approximation);
         WorldgenApproximation.setUltraFromConfig(defaults.worldgen_ultra_approximation);
         WorldgenApproximation.setTurboFromConfig(defaults.worldgen_turbo_approximation);
+        WorldgenApproximation.setTurboMaxFromConfig(defaults.worldgen_turbo_max_approximation);
         return defaults;
     }
 

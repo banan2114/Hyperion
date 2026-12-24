@@ -39,6 +39,10 @@ public final class WorldgenApproximation {
     // property. Implies ultra (and therefore the approximation).
     private static volatile boolean turboEnabled = !HARD_DISABLED
             && PROBE && Boolean.getBoolean("hyperion.worldgen.turboNoiseGrid");
+    // Turbo-max tier: same opt-in pattern via the turboMaxNoiseGrid
+    // probe property. Implies turbo (and therefore ultra/approximation).
+    private static volatile boolean turboMaxEnabled = !HARD_DISABLED
+            && PROBE && Boolean.getBoolean("hyperion.worldgen.turboMaxNoiseGrid");
 
     static {
         // Probe A/B scripts verify arm gating from these log lines.
@@ -50,9 +54,13 @@ public final class WorldgenApproximation {
                 org.slf4j.LoggerFactory.getLogger(WorldgenApproximation.class).info(
                         "HYPERION_WORLDGEN_ULTRA_NOISE_GRID_ENABLED");
             }
-            if (turboEnabled) {
+            if (isTurboEnabled()) {
                 org.slf4j.LoggerFactory.getLogger(WorldgenApproximation.class).info(
                         "HYPERION_WORLDGEN_TURBO_NOISE_GRID_ENABLED");
+            }
+            if (turboMaxEnabled) {
+                org.slf4j.LoggerFactory.getLogger(WorldgenApproximation.class).info(
+                        "HYPERION_WORLDGEN_TURBO_MAX_NOISE_GRID_ENABLED");
             }
         }
     }
@@ -61,17 +69,22 @@ public final class WorldgenApproximation {
     }
 
     public static boolean isEnabled() {
-        return enabled || ultraEnabled || turboEnabled;
+        return enabled || ultraEnabled || turboEnabled || turboMaxEnabled;
     }
 
     /** Experimental ultra tier: implies {@link #isEnabled()}; off unless explicitly opted in. */
     public static boolean isUltraEnabled() {
-        return ultraEnabled || turboEnabled;
+        return ultraEnabled || turboEnabled || turboMaxEnabled;
     }
 
     /** Experimental turbo tier: implies {@link #isUltraEnabled()}; off unless explicitly opted in. */
     public static boolean isTurboEnabled() {
-        return turboEnabled;
+        return turboEnabled || turboMaxEnabled;
+    }
+
+    /** Experimental turbo-max tier: implies {@link #isTurboEnabled()}; off unless explicitly opted in. */
+    public static boolean isTurboMaxEnabled() {
+        return turboMaxEnabled;
     }
 
     /** Applies the in-game config toggle; ignored in probe runs and under the JVM hard-disable. */
@@ -92,6 +105,13 @@ public final class WorldgenApproximation {
     public static void setTurboFromConfig(boolean value) {
         if (!PROBE && !HARD_DISABLED) {
             turboEnabled = value;
+        }
+    }
+
+    /** Applies the in-game turbo-max toggle; ignored in probe runs and under the JVM hard-disable. */
+    public static void setTurboMaxFromConfig(boolean value) {
+        if (!PROBE && !HARD_DISABLED) {
+            turboMaxEnabled = value;
         }
     }
 }
