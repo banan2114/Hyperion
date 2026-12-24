@@ -13,6 +13,10 @@ package dev.hyperion.worldgen;
  *   <li>Climate.ParameterList.findValue is a pure function of the list
  *       instance and the six TargetPoint values; the same TargetPoint is
  *       searched again for every block of a quart.</li>
+ *   <li>MultiNoiseBiomeSource.getNoiseBiome is a pure function of the
+ *       source, the sampler, the quart coordinates and the runtime
+ *       approximation flag (the approx mixin folds the flag into the
+ *       sampled coordinates, so both modes key separately).</li>
  * </ul>
  *
  * <p>Every cache is thread-local, direct-mapped and keyed by reference
@@ -197,6 +201,99 @@ public final class WorldgenExactCaches {
         hash ^= weirdness * 668265263L * 31L;
         hash ^= hash >>> 32;
         return (int) hash & BIOME_CACHE_MASK;
+    }
+
+    // ------------------------------------------------------------------
+    // MultiNoiseBiomeSource.getNoiseBiome(quartX, quartY, quartZ,
+    // sampler). The biome zoom picks corner quarts for neighbouring
+    // block positions and every biome-reading surface condition
+    // re-enters here, so vanilla repeats the climate sample and the
+    // R-tree search for the same quart throughout a chunk. The result
+    // is a pure function of (source instance, sampler instance, quart
+    // coordinates) -- except that the approximation mixin folds the
+    // runtime approximation flag into the sampled coordinates, so the
+    // flag is part of the key too: an entry is only ever served in the
+    // mode it was computed in, including across in-game toggles. The
+    // begin/end call bracket additionally refuses to store when the
+    // flag flipped during the vanilla call.
+    // ------------------------------------------------------------------
+
+    private static final int NOISE_BIOME_CACHE_SIZE = 8192;
+    private static final int NOISE_BIOME_CACHE_MASK = NOISE_BIOME_CACHE_SIZE - 1;
+    private static final ThreadLocal<NoiseBiomeCache> NOISE_BIOME_CACHE = ThreadLocal.withInitial(NoiseBiomeCache::new);
+    private static final ThreadLocal<Boolean> NOISE_BIOME_CALL_APPROXIMATED = new ThreadLocal<>();
+
+    private static final class NoiseBiomeCache {
+        final Object[] owners = new Object[NOISE_BIOME_CACHE_SIZE];
+        final Object[] samplers = new Object[NOISE_BIOME_CACHE_SIZE];
+        final int[] xs = new int[NOISE_BIOME_CACHE_SIZE];
+        final int[] ys = new int[NOISE_BIOME_CACHE_SIZE];
+        final int[] zs = new int[NOISE_BIOME_CACHE_SIZE];
+        final boolean[] approximated = new boolean[NOISE_BIOME_CACHE_SIZE];
+        final Object[] values = new Object[NOISE_BIOME_CACHE_SIZE];
+        final boolean[] present = new boolean[NOISE_BIOME_CACHE_SIZE];
+    }
+
+    /** Returns the cached biome holder, or null on a miss. */
+    public static Object getNoiseBiome(Object owner, Object sampler, boolean approximated, int x, int y, int z) {
+        NoiseBiomeCache cache = NOISE_BIOME_CACHE.get();
+        int slot = noiseBiomeSlot(owner, sampler, approximated, x, y, z);
+        if (cache.present[slot] && cache.owners[slot] == owner && cache.samplers[slot] == sampler
+                && cache.approximated[slot] == approximated
+                && cache.xs[slot] == x && cache.ys[slot] == y && cache.zs[slot] == z) {
+            return cache.values[slot];
+        }
+        return null;
+    }
+
+    public static void putNoiseBiome(Object owner, Object sampler, boolean approximated, int x, int y, int z, Object value) {
+        if (value == null) {
+            return;
+        }
+        NoiseBiomeCache cache = NOISE_BIOME_CACHE.get();
+        int slot = noiseBiomeSlot(owner, sampler, approximated, x, y, z);
+        cache.present[slot] = true;
+        cache.owners[slot] = owner;
+        cache.samplers[slot] = sampler;
+        cache.approximated[slot] = approximated;
+        cache.xs[slot] = x;
+        cache.ys[slot] = y;
+        cache.zs[slot] = z;
+        cache.values[slot] = value;
+    }
+
+    /** Records the approximation mode of an in-flight getNoiseBiome memo miss. */
+    public static void beginNoiseBiomeCall(boolean approximated) {
+        NOISE_BIOME_CALL_APPROXIMATED.set(approximated);
+    }
+
+    /**
+     * Closes a call begun with {@link #beginNoiseBiomeCall}: stores the
+     * computed value under the mode captured at call start, but only if
+     * that mode is still current now. The value was produced by vanilla
+     * under the mode active for its sample call; if the in-game toggle
+     * flipped mid-call the modes disagree and the entry is dropped
+     * rather than cached under the wrong mode. Always clears the
+     * capture, and is a no-op (returns false) without a matching begin.
+     */
+    public static boolean endNoiseBiomeCall(Object owner, Object sampler, int x, int y, int z, Object value) {
+        Boolean approximated = NOISE_BIOME_CALL_APPROXIMATED.get();
+        NOISE_BIOME_CALL_APPROXIMATED.remove();
+        if (approximated != null && approximated == WorldgenApproximation.isEnabled()) {
+            putNoiseBiome(owner, sampler, approximated, x, y, z, value);
+            return true;
+        }
+        return false;
+    }
+
+    private static int noiseBiomeSlot(Object owner, Object sampler, boolean approximated, int x, int y, int z) {
+        int hash = System.identityHashCode(owner) * 1442695041;
+        hash ^= System.identityHashCode(sampler) * 374761393;
+        hash ^= x * 668265263;
+        hash ^= y * 1274126177;
+        hash ^= z * 0x85EBCA77;
+        hash ^= approximated ? 0x9E3779B9 : 0;
+        return hash & NOISE_BIOME_CACHE_MASK;
     }
 
     // ------------------------------------------------------------------

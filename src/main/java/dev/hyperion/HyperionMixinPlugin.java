@@ -61,7 +61,8 @@ public class HyperionMixinPlugin implements IMixinConfigPlugin {
         if (mixinClassName.startsWith("dev.hyperion.worldgen.mixin.")) {
             // Probe-only switches for isolated exact-cache A/B; never set in production.
             if ((mixinClassName.endsWith("ClimateFindValueCacheMixin")
-                    || mixinClassName.endsWith("ClimateSamplerCacheMixin"))
+                    || mixinClassName.endsWith("ClimateSamplerCacheMixin")
+                    || mixinClassName.endsWith("MultiNoiseBiomeMemoMixin"))
                     && Boolean.getBoolean("hyperion.worldgen.probe")
                     && Boolean.getBoolean("hyperion.worldgen.probe.disableClimateCache")) {
                 if (!climateCacheDisabledLogged) {
