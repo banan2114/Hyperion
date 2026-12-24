@@ -59,6 +59,18 @@ public class HyperionConfig {
      */
     public boolean worldgen_ultra_approximation = false;
 
+    /**
+     * Experimental turbo approximation for world generation: on top of
+     * ultra, deep underground material evaluation is skipped (plain
+     * filler below the surface band; deep density caves, aquifer pockets
+     * and ore veins are not generated there - carver caves and feature
+     * ores still are) and the above-terrain margin tightens. Fastest
+     * generation tier, furthest from vanilla below ground. Off by
+     * default; does not require the other approximation toggles.
+     * Probe runs ignore this field.
+     */
+    public boolean worldgen_turbo_approximation = false;
+
     public TranslucencySortingLevel translucency_sorting_level = TranslucencySortingLevel.SODIUM;
 
     public StatisticsLoggingLevel statistics_level = StatisticsLoggingLevel.NONE;
@@ -207,6 +219,7 @@ public class HyperionConfig {
                 parsed.validate();
                 WorldgenApproximation.setEnabledFromConfig(parsed.worldgen_noise_approximation);
                 WorldgenApproximation.setUltraFromConfig(parsed.worldgen_ultra_approximation);
+                WorldgenApproximation.setTurboFromConfig(parsed.worldgen_turbo_approximation);
                 return parsed;
             } catch (IOException | RuntimeException e) {
                 // Do not silently overwrite a malformed user file. Preserve it
@@ -219,6 +232,7 @@ public class HyperionConfig {
         defaults.save();
         WorldgenApproximation.setEnabledFromConfig(defaults.worldgen_noise_approximation);
         WorldgenApproximation.setUltraFromConfig(defaults.worldgen_ultra_approximation);
+        WorldgenApproximation.setTurboFromConfig(defaults.worldgen_turbo_approximation);
         return defaults;
     }
 

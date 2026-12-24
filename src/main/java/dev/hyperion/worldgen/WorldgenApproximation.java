@@ -5,9 +5,11 @@ package dev.hyperion.worldgen;
  * paths (coarse noise grid, biome/material reuse) are active. The
  * experimental ultra tier ({@link #isUltraEnabled()}) implies the
  * approximation and strengthens several of its knobs (taller noise
- * cells, wider biome sharing, skipped sky material work); it is off by
- * default and only enabled explicitly (config toggle in production,
- * JVM property in probe runs).
+ * cells, wider biome sharing, skipped sky material work); the turbo
+ * tier ({@link #isTurboEnabled()}) implies ultra and additionally
+ * simplifies deep underground material evaluation. Both experimental
+ * tiers are off by default and only enabled explicitly (config toggle
+ * in production, JVM property in probe runs).
  *
  * <p>Initial value mirrors the historical JVM-property gating: normal runs
  * enable it unless explicitly disabled; probe runs only when the
@@ -33,6 +35,10 @@ public final class WorldgenApproximation {
     // in via the ultraNoiseGrid property. Implies isEnabled() below.
     private static volatile boolean ultraEnabled = !HARD_DISABLED
             && PROBE && Boolean.getBoolean("hyperion.worldgen.ultraNoiseGrid");
+    // Turbo tier: same opt-in pattern via the turboNoiseGrid probe
+    // property. Implies ultra (and therefore the approximation).
+    private static volatile boolean turboEnabled = !HARD_DISABLED
+            && PROBE && Boolean.getBoolean("hyperion.worldgen.turboNoiseGrid");
 
     static {
         // Probe A/B scripts verify arm gating from these log lines.
@@ -40,9 +46,13 @@ public final class WorldgenApproximation {
             org.slf4j.LoggerFactory.getLogger(WorldgenApproximation.class).info(
                     isEnabled() ? "HYPERION_WORLDGEN_NOISE_GRID_APPROXIMATION_ENABLED"
                             : "HYPERION_WORLDGEN_NOISE_GRID_APPROXIMATION_DISABLED");
-            if (ultraEnabled) {
+            if (isUltraEnabled()) {
                 org.slf4j.LoggerFactory.getLogger(WorldgenApproximation.class).info(
                         "HYPERION_WORLDGEN_ULTRA_NOISE_GRID_ENABLED");
+            }
+            if (turboEnabled) {
+                org.slf4j.LoggerFactory.getLogger(WorldgenApproximation.class).info(
+                        "HYPERION_WORLDGEN_TURBO_NOISE_GRID_ENABLED");
             }
         }
     }
@@ -51,12 +61,17 @@ public final class WorldgenApproximation {
     }
 
     public static boolean isEnabled() {
-        return enabled || ultraEnabled;
+        return enabled || ultraEnabled || turboEnabled;
     }
 
     /** Experimental ultra tier: implies {@link #isEnabled()}; off unless explicitly opted in. */
     public static boolean isUltraEnabled() {
-        return ultraEnabled;
+        return ultraEnabled || turboEnabled;
+    }
+
+    /** Experimental turbo tier: implies {@link #isUltraEnabled()}; off unless explicitly opted in. */
+    public static boolean isTurboEnabled() {
+        return turboEnabled;
     }
 
     /** Applies the in-game config toggle; ignored in probe runs and under the JVM hard-disable. */
@@ -70,6 +85,13 @@ public final class WorldgenApproximation {
     public static void setUltraFromConfig(boolean value) {
         if (!PROBE && !HARD_DISABLED) {
             ultraEnabled = value;
+        }
+    }
+
+    /** Applies the in-game turbo toggle; ignored in probe runs and under the JVM hard-disable. */
+    public static void setTurboFromConfig(boolean value) {
+        if (!PROBE && !HARD_DISABLED) {
+            turboEnabled = value;
         }
     }
 }

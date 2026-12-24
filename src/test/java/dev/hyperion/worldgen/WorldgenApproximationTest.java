@@ -6,15 +6,14 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * The ultra tier implies the approximation tier: with ultra on, every
- * isEnabled() consumer takes the approximation path, and clearing ultra
- * restores the plain balanced state. Static state is restored afterwards
- * so sibling tests see the production defaults.
+ * Tier implication chain: ultra implies the approximation, turbo
+ * implies ultra (and therefore the approximation); clearing a tier
+ * restores the plain state below it. Static state is restored to the
+ * production defaults afterwards so sibling tests are unaffected.
  */
 class WorldgenApproximationTest {
     @Test
     void ultraImpliesApproximationAndCanBeCleared() {
-        boolean previousEnabled = WorldgenApproximation.isEnabled();
         try {
             WorldgenApproximation.setEnabledFromConfig(false);
             WorldgenApproximation.setUltraFromConfig(true);
@@ -25,8 +24,32 @@ class WorldgenApproximationTest {
             assertFalse(WorldgenApproximation.isUltraEnabled());
             assertFalse(WorldgenApproximation.isEnabled());
         } finally {
-            WorldgenApproximation.setUltraFromConfig(false);
-            WorldgenApproximation.setEnabledFromConfig(previousEnabled);
+            restoreDefaults();
         }
+    }
+
+    @Test
+    void turboImpliesUltraAndApproximationAndCanBeCleared() {
+        try {
+            WorldgenApproximation.setEnabledFromConfig(false);
+            WorldgenApproximation.setUltraFromConfig(false);
+            WorldgenApproximation.setTurboFromConfig(true);
+            assertTrue(WorldgenApproximation.isTurboEnabled());
+            assertTrue(WorldgenApproximation.isUltraEnabled());
+            assertTrue(WorldgenApproximation.isEnabled());
+
+            WorldgenApproximation.setTurboFromConfig(false);
+            assertFalse(WorldgenApproximation.isTurboEnabled());
+            assertFalse(WorldgenApproximation.isUltraEnabled());
+            assertFalse(WorldgenApproximation.isEnabled());
+        } finally {
+            restoreDefaults();
+        }
+    }
+
+    private void restoreDefaults() {
+        WorldgenApproximation.setTurboFromConfig(false);
+        WorldgenApproximation.setUltraFromConfig(false);
+        WorldgenApproximation.setEnabledFromConfig(true);
     }
 }

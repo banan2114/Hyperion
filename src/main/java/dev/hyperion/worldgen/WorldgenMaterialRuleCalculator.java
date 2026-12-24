@@ -42,8 +42,17 @@ public final class WorldgenMaterialRuleCalculator {
     // fluid computation (and ore-vein evaluation) that vanilla runs for
     // every above-terrain tile. The margin covers the cell-height step of
     // the preliminary scan plus the jaggedness gap between preliminary
-    // and final density.
+    // and final density. The turbo tier tightens the sky margin and adds
+    // the deep shortcut below.
     private static final int ULTRA_SKY_MARGIN = 32;
+    private static final int TURBO_SKY_MARGIN = 8;
+    // Turbo tier only: misses this far below the preliminary surface skip
+    // the aquifer/ore evaluation entirely and cache the plain result
+    // (null -> generator default block). Carver caves and feature ores
+    // still generate afterwards; deep density caves, aquifer pockets and
+    // ore veins do not. The preliminary surface level is quart-cached by
+    // NoiseChunk, so one probe per material miss stays cheap.
+    private static final int TURBO_DEEP_MARGIN = 48;
 
     private static final int CACHE_SIZE = 16384;
     private static final int CACHE_MASK = CACHE_SIZE - 1;
@@ -101,10 +110,17 @@ public final class WorldgenMaterialRuleCalculator {
         }
 
         BlockState state;
-        if (WorldgenApproximation.isUltraEnabled() && context instanceof NoiseChunk chunk
-                && context.blockY() > chunk.preliminarySurfaceLevel(context.blockX(), context.blockZ())
-                        + ULTRA_SKY_MARGIN) {
-            state = Blocks.AIR.defaultBlockState();
+        if (WorldgenApproximation.isUltraEnabled() && context instanceof NoiseChunk chunk) {
+            int surface = chunk.preliminarySurfaceLevel(context.blockX(), context.blockZ());
+            if (context.blockY() > surface + (WorldgenApproximation.isTurboEnabled()
+                    ? TURBO_SKY_MARGIN : ULTRA_SKY_MARGIN)) {
+                state = Blocks.AIR.defaultBlockState();
+            } else if (WorldgenApproximation.isTurboEnabled()
+                    && context.blockY() < surface - TURBO_DEEP_MARGIN) {
+                state = null;
+            } else {
+                state = calculateImmutableList(rules, context);
+            }
         } else {
             state = calculateImmutableList(rules, context);
         }
