@@ -105,9 +105,14 @@ def main():
             continue
         if not any(is_worldgen_class(key[0]) for key in keys):
             continue
-        if keys[0][0].startswith("dev/hyperion/worldgenprofile/"):
-            # Leave is the profiler's own timer plumbing; excluding it keeps
-            # phase shares about the game, not the measuring instrument.
+        if keys[0][0].startswith("dev/hyperion/worldgenprofile/") or (
+            len(keys) > 1 and keys[1][0].startswith("dev/hyperion/worldgenprofile/")
+        ):
+            # Leaf (or its direct parent) is the profiler's own timer
+            # plumbing; excluding it keeps phase shares about the game,
+            # not the measuring instrument. The parent check catches JDK
+            # leaves called from the profiler, e.g. LongAdder.add from
+            # ProfileTimer$Stats.record under contention.
             continue
 
         worldgen_samples += 1

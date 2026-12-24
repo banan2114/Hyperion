@@ -23,6 +23,11 @@ on:
         required: false
         default: false
         type: boolean
+      profile_caches_off:
+        description: Disable exact climate/shift caches in the profile run (probe attribution)
+        required: false
+        default: false
+        type: boolean
       reverse_ab:
         description: Run the optimized or approximation arm before the off arm
         required: false
@@ -594,9 +599,14 @@ jobs:
             profile_mode_flag="-PworldgenProbeSurfaceDigest"
             echo "Profiling at SURFACE status (deterministic surface digest)"
           fi
+          profile_caches_flag=""
+          if [ "${{ inputs.profile_caches_off }}" = "true" ]; then
+            profile_caches_flag="-PworldgenProbeNoClimateCache -PworldgenProbeNoShiftCache"
+            echo "Profiling with exact climate/shift caches disabled (attribution run)"
+          fi
           set +e
           timeout --signal=INT --kill-after=10s 240s \
-            gradle runServer -PworldgenProbe -PworldgenProfile -PworldgenProfileJfr $profile_mode_flag -PworldgenProbeArm=profile $profile_approx_flag \
+            gradle runServer -PworldgenProbe -PworldgenProfile -PworldgenProfileJfr $profile_mode_flag -PworldgenProbeArm=profile $profile_approx_flag $profile_caches_flag \
             --no-daemon --console=plain > /tmp/hyperion-worldgen-profile.log 2>&1
           status=$?
           set -e
