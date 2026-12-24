@@ -13,6 +13,7 @@
     "LevelChunkSectionCountsAccessor",
     "LevelChunkSectionMixin",
     "MaterialRuleListMixin",
+    "MultiNoiseBiomeApproxMixin",
     "NoiseChunkCellFillMixin",
     "NoiseChunkWrapIdentityMixin",
     "NoiseChunkInterpolationMixin",
