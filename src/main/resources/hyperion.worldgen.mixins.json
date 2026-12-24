@@ -13,6 +13,7 @@
     "LevelChunkSectionMixin",
     "MaterialRuleListMixin",
     "NoiseChunkCellFillMixin",
+    "NoiseChunkWrapIdentityMixin",
     "NoiseChunkInterpolationMixin",
     "NoiseSettingsApproximationMixin",
     "NoiseBasedChunkGeneratorMixin",
